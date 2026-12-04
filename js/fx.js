@@ -339,3 +339,93 @@ export class AfterImages {
     this.pool.forEach((g, k) => { if (g && g.src === model) { this.scene.remove(g.root); g.mat.dispose(); this.pool[k] = null; } });
   }
 }
+
+// ---------- Held beams ----------
+// Beams that stay on while a power is held (heat vision, unibeam, freeze/lantern/water beams) are one mesh
+// updated every frame instead of a new beam per tick, so they don't flicker and allocate nothing per frame.
+// The beam tapers to a point where it starts: fired from your eyes or chest in first person it reads as a
+// thin line running into the crosshair rather than a wall of colour, and a breath tapers into a cone.
+// Energy pulses run along it, it glows where it starts and where it lands, and it fades in and out.
+let beamTex = null, glowTex = null;
+function textures() {
+  if (beamTex) return;
+  // Bright and dim bands along the beam; scrolled to make energy run toward the target.
+  const c = document.createElement('canvas'); c.width = 4; c.height = 64; const g = c.getContext('2d');
+  for (let y = 0; y < 64; y++) { const v = 0.62 + 0.38 * (0.5 + 0.5 * Math.sin(y / 64 * Math.PI * 6)) * (0.7 + 0.3 * Math.sin(y / 64 * Math.PI * 14 + 1)); g.fillStyle = `rgb(${v * 255 | 0},${v * 255 | 0},${v * 255 | 0})`; g.fillRect(0, y, 4, 1); }
+  beamTex = new THREE.CanvasTexture(c); beamTex.wrapS = beamTex.wrapT = THREE.RepeatWrapping;
+  const s = document.createElement('canvas'); s.width = s.height = 64; const q = s.getContext('2d');
+  const grd = q.createRadialGradient(32, 32, 0, 32, 32, 32); grd.addColorStop(0, 'rgba(255,255,255,1)'); grd.addColorStop(0.25, 'rgba(255,255,255,0.55)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
+  q.fillStyle = grd; q.fillRect(0, 0, 64, 64); glowTex = new THREE.CanvasTexture(s);
+}
+const RINGS = 6, SEG = 10;
+export class HeldBeam {
+  constructor(scene) {
+    textures();
+    this.scene = scene; this.on = false; this.k = 0; this.t = 0;
+    const n = RINGS * (SEG + 1);
+    this.pos = new Float32Array(n * 3); const uv = new Float32Array(n * 2), idx = [];
+    for (let i = 0; i < RINGS; i++) for (let j = 0; j <= SEG; j++) { uv[(i * (SEG + 1) + j) * 2] = j / SEG; if (i < RINGS - 1 && j < SEG) { const a = i * (SEG + 1) + j, b = a + SEG + 1; idx.push(a, b, a + 1, b, b + 1, a + 1); } }
+    this.uv = uv;
+    const geo = this.geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setIndex(idx);
+    const mat = op => new THREE.MeshBasicMaterial({ map: beamTex, color: 0xffffff, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    this.g = new THREE.Group(); this.g.visible = false; this.g.renderOrder = 4;
+    this.core = new THREE.Mesh(geo, mat(1)); this.halo = new THREE.Mesh(geo, mat(0.3)); this.halo2 = new THREE.Mesh(geo, mat(0.12));
+    this.halo.scale.set(2.6, 2.6, 1); this.halo2.scale.set(6, 6, 1);
+    const sp = op => new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xffffff, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false }));
+    this.hitGlow = sp(0.9); this.srcGlow = sp(0.8);
+    for (const o of [this.core, this.halo, this.halo2]) { o.frustumCulled = false; o.renderOrder = 4; this.g.add(o); }
+    this.hitGlow.renderOrder = this.srcGlow.renderOrder = 5;
+    this.g.add(this.hitGlow, this.srcGlow);
+    this.a = new THREE.Vector3(); this.b = new THREE.Vector3(); this.t1 = new THREE.Vector3(); this.t2 = new THREE.Vector3(); this.col = new THREE.Color(); this.white = new THREE.Color(1, 1, 1);
+    scene.add(this.g);
+  }
+  // o: { fp: seen from your own eyes, cam: camera position (third person), halo: outer glow width (x radius),
+  //      w: end radius, r0: start radius, taper: metres until full width, color: [r,g,b], soft: 0..1 (breath), src: start glow size, hit: end glow size }
+  set(a, b, o) {
+    this.a.copy(a); this.b.copy(b); this.o = o; this.on = true;
+  }
+  off() { this.on = false; }
+  update(dt) {
+    this.t += dt;
+    this.k = Math.max(0, Math.min(1, this.k + (this.on ? dt / 0.07 : -dt / 0.14)));
+    this.on = false; // must be set again every frame to stay on
+    if (this.k <= 0 || !this.o) { this.g.visible = false; return; }
+    const o = this.o, L = Math.max(0.05, this.a.distanceTo(this.b)), g = this.g;
+    g.visible = true; g.position.copy(this.a); g.lookAt(this.b);
+    // Taper profile: start radius r0 grows to w over `taper` metres (eased), then holds; pulses slightly.
+    const tl = Math.min(o.taper ?? 1, L * 0.95), w = o.w * (1 + 0.12 * Math.sin(this.t * 31) + 0.06 * Math.sin(this.t * 53)), r0 = o.r0 ?? w * 0.3;
+    const P = this.pos;
+    for (let i = 0; i < RINGS; i++) {
+      const d = i < RINGS - 1 ? tl * Math.pow(i / (RINGS - 2), 1.6) : L, f = tl > 0 ? Math.min(1, d / tl) : 1;
+      const r = r0 + (w - r0) * (1 - (1 - f) * (1 - f));
+      for (let j = 0; j <= SEG; j++) {
+        const an = j / SEG * Math.PI * 2, p = (i * (SEG + 1) + j) * 3;
+        P[p] = Math.cos(an) * r; P[p + 1] = Math.sin(an) * r; P[p + 2] = d;
+        this.uv[(i * (SEG + 1) + j) * 2 + 1] = d / 1.6;
+      }
+    }
+    this.geo.attributes.position.needsUpdate = true; this.geo.attributes.uv.needsUpdate = true;
+    beamTex.offset.y = -this.t * 4.5;
+    // A third-person camera sitting in the beam's path (front view) would be inside the tube: fade it there.
+    let k = this.k;
+    if (o.cam && !o.fp) {
+      const ab = this.t1.subVectors(this.b, this.a), q = Math.max(0, Math.min(1, this.t2.subVectors(o.cam, this.a).dot(ab) / Math.max(1e-6, ab.lengthSq())));
+      const dist = this.t2.copy(this.a).addScaledVector(ab, q).distanceTo(o.cam);
+      k *= Math.max(0, Math.min(1, (dist - 0.2) / 1.2));
+    }
+    const soft = o.soft || 0, flick = 0.88 + Math.random() * 0.12;
+    this.col.setRGB(o.color[0], o.color[1], o.color[2]);
+    this.core.material.color.copy(this.col).lerp(this.white, 0.65); this.core.material.opacity = k * flick * (1 - soft * 0.8);
+    this.halo.material.color.copy(this.col); this.halo.material.opacity = k * 0.38 * flick * (1 - soft * 0.4);
+    this.halo2.material.color.copy(this.col); this.halo2.material.opacity = k * 0.1 * (1 - soft); this.halo2.visible = soft < 0.5;
+    // Soft beams (breath) are a faint cone: no hard outer shells, the particles carry the look.
+    if (soft) { const hs2 = 1 + 0.6 * (1 - soft); this.halo.scale.set(hs2, hs2, 1); this.core.material.opacity *= 0.5; this.halo.material.opacity *= 0.35; } else this.halo.scale.set(2.6, 2.6, 1);
+    this.hitGlow.position.set(0, 0, L); // In first person a close target would put a huge glow in your face: shrink it with distance.
+    const near = o.fp ? Math.min(1, 0.25 + L / 7) : 1, hs = (o.hit ?? w * 9) * near * (0.85 + Math.random() * 0.3);
+    const hw = (o.halo ?? 6) * (o.fp ? Math.min(1, 0.35 + L / 10) : 1); this.halo2.scale.set(hw, hw, 1); this.hitGlow.scale.set(hs, hs, 1);
+    this.hitGlow.material.color.copy(this.col).lerp(this.white, 0.3); this.hitGlow.material.opacity = k * 0.9 * (1 - soft);
+    const ss = o.src ?? 0; this.srcGlow.visible = ss > 0; this.srcGlow.position.set(0, 0, 0.02); this.srcGlow.scale.set(ss, ss, 1);
+    this.srcGlow.material.color.copy(this.col).lerp(this.white, 0.4); this.srcGlow.material.opacity = k * 0.85;
+  }
+}

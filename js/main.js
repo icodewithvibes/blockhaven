@@ -125,11 +125,16 @@ const localTrail = new PowerTrail(scene, fx, afterImages);
 let shakeAmt = 0;
 const eggHandGeo = new THREE.IcosahedronGeometry(0.22, 1).scale(1, 1.28, 1);
 function blockMesh(id) { return new THREE.Mesh(buildBlockGeometry(id), mats.opaque); }
+const fpPalm = new THREE.Vector3(); fpPalm.ok = false;
+function handPosBody() { const e = eyePos(new THREE.Vector3()), p = G.player; return e.add(new THREE.Vector3(Math.cos(p.yaw) * 0.35, -0.3, -Math.sin(p.yaw) * 0.35)).addScaledVector(lookDir(new THREE.Vector3()), 0.5); }
 const powerCtx = {
   player: () => G.player, world: () => G.world, fx,
+  fp: () => G.camMode === 0,
+  camPos: () => camera.position,
   color: () => myColor(),
   eye: () => eyePos(new THREE.Vector3()), dir: () => lookDir(new THREE.Vector3()),
-  handPos: () => { const e = eyePos(new THREE.Vector3()), p = G.player; return e.add(new THREE.Vector3(Math.cos(p.yaw) * 0.35, -0.3, -Math.sin(p.yaw) * 0.35)).addScaledVector(lookDir(new THREE.Vector3()), 0.5); },
+  // First person: powers come out of the palm you can see on screen.
+  handPos: () => (G.camMode === 0 && fpPalm.ok) ? camera.localToWorld(new THREE.Vector3().copy(fpPalm)) : handPosBody(),
   setBlock: (x, y, z, id) => { if (y < 0 || y >= H) return; G.world.setBlock(x, y, z, id); net.sendBlock(x, y, z, id); },
   send: m => net.sendCustom({ t: 'fx', ...m }),
   shake: a => { shakeAmt = Math.max(shakeAmt, a); },
@@ -1482,8 +1487,10 @@ function updateHand(dt) {
     else if (id) { heldMesh = new THREE.Mesh(buildBlockGeometry(id), mats.opaque); heldMesh.scale.setScalar(0.32); heldMesh.position.set(0.02, 0.02, -0.06); heldMesh.rotation.set(0, Math.PI / 4, 0); handHolder.add(heldMesh); }
     fpArm.visible = !id;
   }
-  // Show the arm (not the item) while using a power so the cast animation reads clearly.
-  const casting = powers.castT > 0 || powers.beamHeld;
+  // Show the arm (not the item) while using a power so the cast animation reads clearly. Eye powers
+  // (heat vision, frost breath) leave your hands alone.
+  const fc = powers.fpCast(), from = fc ? fc.from : null;
+  const casting = (powers.castT > 0 && from !== 'eyes') || (from && from !== 'eyes');
   if (casting) { fpArm.visible = true; if (heldMesh) heldMesh.visible = false; } else { fpArm.visible = !id; if (heldMesh) heldMesh.visible = true; }
   G.fpSwing = Math.min(1, G.fpSwing + dt / 0.28);
   const t = G.fpSwing, sw = t < 1 ? t : 0;
@@ -1491,14 +1498,70 @@ function updateHand(dt) {
   const bx = Math.sin(p.walkDist * Math.PI) * 0.025 * amt, by = -Math.abs(Math.cos(p.walkDist * Math.PI)) * 0.03 * amt;
   handHolder.position.set(0.52 + bx - Math.sin(Math.sqrt(sw) * Math.PI) * 0.22, -0.5 + by + Math.sin(Math.sqrt(sw) * Math.PI * 2) * 0.1, -0.72 - Math.sin(sw * Math.PI) * 0.12);
   handHolder.rotation.set(-Math.sin(sw * Math.PI) * 0.5, -0.25 - Math.sin(Math.sqrt(sw) * Math.PI) * 0.3, 0);
-  if (fpArm) {
-    if (powers.rope) { fpArm.visible = true; if (heldMesh) heldMesh.visible = false; fpArm.position.set(-0.05, 0.25, 0.05); fpArm.rotation.set(2.5, 0.1, 0.1); }
-    else if (casting) {
-      // Arm thrust forward toward the crosshair, with a slight recoil shake.
-      const jit = powers.beamHeld ? (Math.random() - 0.5) * 0.02 : 0;
-      fpArm.position.set(-0.12 + jit, 0.02 + jit, 0.1); fpArm.rotation.set(1.62, 0.12, 0.0);
-    } else { fpArm.position.set(0.12, -0.05, 0.25); fpArm.rotation.set(1.25, 0.35, 0.15); }
+  if (fpArm) armPose(dt, casting, from, fc);
+  fpGlow(fc, dt);
+}
+// First-person arm: each kind of power has its own motion, and the arm eases between poses instead of snapping.
+// Quick casts punch out and glide back; hand beams hold the palm out with a tremor; the chest beam pulls the
+// arm down out of the way; shields come up across the view. The palm glows in the power's colour.
+const armT = { p: new THREE.Vector3(0.12, -0.05, 0.25), r: new THREE.Vector3(1.25, 0.35, 0.15) };
+let castPeak = 0, lastCastT = 0, palmGlow = null;
+function lerp3(v, x, y, z, k) { v.x += (x - v.x) * k; v.y += (y - v.y) * k; v.z += (z - v.z) * k; }
+function armPose(dt, casting, from, fc) {
+  if (powers.castT > lastCastT + 0.02) castPeak = powers.castT;
+  lastCastT = powers.castT;
+  let px = 0.12, py = -0.05, pz = 0.25, rx = 1.25, ry = 0.35, rz = 0.15, glow = 0, k = Math.min(1, dt * 16);
+  const t = performance.now() / 1000, jit = () => (Math.random() - 0.5) * 0.012;
+  if (powers.rope) { fpArm.visible = true; if (heldMesh) heldMesh.visible = false; px = -0.05; py = 0.25; pz = 0.05; rx = 2.5; ry = 0.1; rz = 0.1; k = Math.min(1, dt * 22); }
+  else if (from === 'hand') { px = -0.2 + jit(); py = 0.1 + jit() + Math.sin(t * 9) * 0.006; pz = 0.02; rx = 1.7; ry = 0.18; rz = 0.05; glow = 1; }
+  else if (from === 'chest') { px = 0.3 + jit(); py = -0.75 + jit(); pz = 0.3; rx = 0.6; ry = 0.4; rz = 0.3; } // arm drops out of the way of the chest beam
+  else if (from === 'block') { px = -0.26; py = -0.02 + Math.sin(t * 3) * 0.008; pz = 0.06; rx = 1.5; ry = -0.5; rz = -1.1; glow = 0.4; }
+  else if (casting && castPeak > 0) {
+    // Punch out fast, then glide back.
+    const c = 1 - powers.castT / castPeak, f = c < 0.18 ? 1 - Math.pow(1 - c / 0.18, 2) : 1 - 0.75 * Math.pow((c - 0.18) / 0.82, 1.5);
+    px = 0.12 - 0.26 * f; py = -0.05 + 0.08 * f; pz = 0.25 - 0.25 * f; rx = 1.25 + 0.4 * f; ry = 0.35 - 0.25 * f; rz = 0.15 - 0.15 * f; glow = f; k = Math.min(1, dt * 30);
   }
+  lerp3(armT.p, px, py, pz, k); lerp3(armT.r, rx, ry, rz, k);
+  fpArm.position.copy(armT.p); fpArm.rotation.set(armT.r.x, armT.r.y, armT.r.z);
+  // Where the palm is (camera space): hand powers start there, and it glows.
+  fpArm.updateMatrix(); handHolder.updateMatrix();
+  fpPalm.set(-1, -11.5, 0).applyMatrix4(fpArm.matrix).applyMatrix4(handHolder.matrix); fpPalm.ok = fpArm.visible || casting;
+  if (!palmGlow) {
+    const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+    const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.3, 'rgba(255,255,255,0.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+    palmGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending }));
+    palmGlow.renderOrder = 10; handHolder.add(palmGlow); palmGlow.userData.a = 0;
+  }
+  const show = casting && fpArm.visible && powers.id !== 'none';
+  palmGlow.userData.a += ((show ? glow : 0) - palmGlow.userData.a) * Math.min(1, dt * 14);
+  const ga = palmGlow.userData.a; palmGlow.visible = ga > 0.02;
+  if (palmGlow.visible) {
+    palmGlow.position.set(-1, -11.5, 0).applyMatrix4(fpArm.matrix);
+    const col = fc ? fc.col : myColor(); palmGlow.material.color.setRGB(col[0], col[1], col[2]);
+    palmGlow.material.opacity = ga * (0.75 + Math.random() * 0.25); palmGlow.scale.setScalar(0.12 + 0.1 * ga + Math.sin(t * 20) * 0.01);
+  }
+}
+// A soft glow at the edge of the screen while you hold a beam: red at the eyes for heat vision, frost for
+// breath, from below for the chest beam, from the hand side for hand beams.
+const powerGlow = document.createElement('div'); powerGlow.id = 'powerGlow';
+powerGlow.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:5;opacity:0;mix-blend-mode:screen;';
+document.body.appendChild(powerGlow);
+let glowKey = '', glowA = 0;
+function fpGlow(fc, dt) {
+  const want = fc && fc.from !== 'block' ? 1 : 0;
+  glowA += (want - glowA) * Math.min(1, dt * (want ? 10 : 6));
+  if (fc && fc.from !== 'block') {
+    const c = fc.col.map(v => Math.round(v * 255)).join(','), key = fc.from + c;
+    if (key !== glowKey) {
+      glowKey = key;
+      powerGlow.style.background = fc.from === 'eyes' ? `radial-gradient(ellipse 75% 60% at 50% 50%, transparent 55%, rgba(${c},0.42) 100%), radial-gradient(ellipse 50% 22% at 50% 0%, rgba(${c},0.35), transparent)`
+        : fc.from === 'chest' ? `radial-gradient(ellipse 45% 40% at 50% 112%, rgba(${c},0.6), transparent 70%), radial-gradient(ellipse 80% 70% at 50% 50%, transparent 60%, rgba(${c},0.22) 100%)`
+        : `radial-gradient(ellipse 35% 35% at 78% 100%, rgba(${c},0.5), transparent 70%)`;
+    }
+  }
+  const o = glowA < 0.01 ? 0 : glowA * (0.85 + Math.random() * 0.15);
+  if (Math.abs(o - (+powerGlow.style.opacity || 0)) > 0.02 || o === 0) powerGlow.style.opacity = o.toFixed(2);
 }
 
 function updateParticles(dt) {
@@ -1659,7 +1722,7 @@ function frame(now) {
   if (G.camMode === 0 && G.state === 'playing') {
     updateHand(dt);
     renderer.autoClear = false; renderer.clearDepth(); renderer.render(handScene, handCam); renderer.autoClear = true;
-  }
+  } else fpGlow(null, dt);
 
   if (settings.showFps || settings.showCoords) {
     let t = '';

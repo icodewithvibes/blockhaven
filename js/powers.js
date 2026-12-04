@@ -5,6 +5,7 @@ import { B, BLOCKS, TYPE, LIQUID, PLANT, IS_LEAVES } from './blocks.js';
 import { playTone, playSound } from './audio.js';
 import { spawnConstruct, CONSTRUCT_TIMES } from './constructs.js';
 import { getFire, flammable } from './fire.js';
+import { HeldBeam } from './fx.js';
 
 export const KEYS = ['F', 'G', 'C', 'X'];
 
@@ -401,6 +402,7 @@ export class Powers {
     this.ctx = ctx; this.id = 'none'; this.kit = KITS.none;
     this.cds = [0, 0, 0, 0]; this.on = [false, false, false, false]; this.held = [false, false, false, false]; this.timedT = [0, 0, 0, 0];
     this.castT = 0; this.beamHeld = false; this.blocking = false; this.visQ = []; this.tickT = 0;
+    this.hbeams = []; this.bv = { e: new THREE.Vector3(), d: new THREE.Vector3(), r: new THREE.Vector3(), a: new THREE.Vector3(), b: new THREE.Vector3() };
     this.leaping = false; this.boosting = false; this.rope = null; this.kinetic = 0; this.absorbed = 0; this.punchMul = 1; this.senseT = 0;
     this.xrayBoxes = []; this.iceLevel = null; this.regenT = 0; this.godT = 0; this.stormT = 0; this.handT = 0; this.phaseSafe = null;
   }
@@ -471,6 +473,8 @@ export class Powers {
 
   // Visual (local + queued for the network).
   vis(kind, args) { const e = [kind, ...args]; playVis(this.ctx, [e]); this.visQ.push(e); }
+  // Send to the other players only (we draw our own version locally, e.g. the held beams).
+  visNet(kind, args) { this.visQ.push([kind, ...args]); }
 
   // ---- per-frame ----
   update(dt, input) {
@@ -487,6 +491,7 @@ export class Powers {
     this.blocking = this.held.some((h, i) => h && ['bracers', 'shieldBlock', 'absorb', 'mysticShield'].includes(this.kit.ab[i]));
     this.beamHeld = this.held.some((h, i) => h && ['heatVision', 'freezeBreath', 'unibeam', 'freezeBeam', 'lanternBeam', 'waterJet'].includes(this.kit.ab[i]));
     if (this.beamHeld || this.blocking) this.castT = Math.max(this.castT, 0.15);
+    this.beamFrame(dt);
     // Sonic boom when a flier hits top speed.
     if (p.flying && p.canFly) {
       const boost = input.sprint && input.fwd > 0 && (this.id === 'kryptonian' || this.id === 'amazon' || this.id === 'armor' || this.id === 'storm' || this.id === 'cosmic' || this.id === 'thunder' || this.id === 'lantern' || this.id === 'pyro');
@@ -965,13 +970,67 @@ export class Powers {
     if (spread) for (const [a, d] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (Math.random() < 0.6) { for (let dy = 1; dy >= -1; dy--) { const t = w.getBlock(x + a, y + dy, z + d); if (t) { one(x + a, y + dy, z + d); break; } } }
   }
 
+  // Held beams, drawn every frame from where they really start (eyes, chest or hand) to what you're aiming at.
+  // First person: they start as a hairline just under your view so they run into the crosshair.
+  beamFrame(dt) {
+    const c = this.ctx;
+    let n = 0;
+    if (this.beamHeld) {
+      const fp = !!(c.fp && c.fp()), p = c.player(), V = this.bv, e = V.e.copy(c.eye()), d = V.d.copy(c.dir());
+      const right = V.r.set(Math.cos(p.yaw), 0, -Math.sin(p.yaw));
+      // Exactly where the crosshair ray lands (aim() gives block centres, which sit below the crosshair).
+      const spot = max => { const a = this.aim(max); return V.b.copy(e).addScaledVector(d, Math.max(0.5, a.dist - 0.05)); };
+      const cam = c.camPos ? c.camPos() : null;
+      const beam = (a, b, o) => { o.fp = fp; o.cam = cam; const hb = this.hbeams[n] || (this.hbeams[n] = new HeldBeam(c.scene)); hb.set(a, b, o); n++; };
+      for (let i = 0; i < 4; i++) {
+        if (!this.held[i]) continue;
+        const name = this.kit.ab[i];
+        if (name === 'heatVision') {
+          const t = spot(60);
+          for (const sd of [-1, 1]) {
+            V.a.copy(e).addScaledVector(right, sd * (fp ? 0.04 : 0.1)).addScaledVector(d, fp ? 0.4 : 0.25); V.a.y += fp ? -0.05 : 0.02;
+            beam(V.a, t, { w: 0.03, r0: fp ? 0.001 : 0.012, taper: fp ? 5 : 0.5, color: [1, 0.12, 0.04], src: fp ? 0 : 0.22, hit: 0.55 });
+          }
+        } else if (name === 'freezeBreath') {
+          V.a.copy(e).addScaledVector(d, fp ? 0.7 : 0.45); V.a.y -= 0.18;
+          // In first person the gale is all particles and screen frost (a cone around the camera just draws rings).
+          if (fp) continue;
+          const a = this.aim(9);
+          beam(V.a, spot(9), { w: 0.9 * Math.min(1, a.dist / 9) + 0.2, r0: 0.04, taper: 9, color: [0.6, 0.85, 1], soft: 0.85, hit: 1.4 });
+        } else if (name === 'unibeam') {
+          V.a.set(p.pos.x, p.pos.y + 1.25, p.pos.z).addScaledVector(d, 0.4);
+          beam(V.a, spot(60), { w: fp ? 0.09 : 0.14, r0: fp ? 0.01 : 0.07, taper: fp ? 3 : 0.6, color: [0.6, 0.9, 1], src: fp ? 0 : 0.7, hit: 1.3, halo: 3.5 });
+        } else {
+          const cfg = name === 'freezeBeam' ? [[0.6, 0.9, 1], 0.045, 30] : name === 'lanternBeam' ? [[0.2, 1, 0.35], 0.065, 50] : name === 'waterJet' ? [[0.35, 0.65, 1], 0.06, 18] : null;
+          if (!cfg) continue;
+          beam(c.handPos(), spot(cfg[2]), { w: cfg[1], r0: fp ? 0.008 : 0.025, taper: fp ? 1.6 : 0.3, color: cfg[0], src: fp ? 0.3 : 0.35, hit: 0.75 });
+        }
+      }
+    }
+    for (const hb of this.hbeams) hb.update(dt);
+  }
+  // What a held power looks like from your own eyes (main.js uses this for the first-person arm and screen glow).
+  fpCast() {
+    for (let i = 0; i < 4; i++) {
+      if (!this.held[i]) continue;
+      const n = this.kit.ab[i];
+      if (n === 'heatVision') return { from: 'eyes', col: [1, 0.15, 0.05] };
+      if (n === 'freezeBreath') return { from: 'eyes', col: [0.6, 0.85, 1] };
+      if (n === 'unibeam') return { from: 'chest', col: [0.6, 0.9, 1] };
+      if (n === 'freezeBeam') return { from: 'hand', col: [0.6, 0.9, 1] };
+      if (n === 'lanternBeam') return { from: 'hand', col: [0.2, 1, 0.35] };
+      if (n === 'waterJet') return { from: 'hand', col: [0.35, 0.65, 1] };
+      if (n === 'bracers' || n === 'shieldBlock' || n === 'absorb' || n === 'mysticShield') return { from: 'block', col: this.color };
+    }
+    return null;
+  }
   heatVisionTick() {
     const c = this.ctx, a = this.aim(60), e = c.eye(), p = c.player();
     const right = V3(Math.cos(p.yaw), 0, -Math.sin(p.yaw)).multiplyScalar(0.1);
     for (const s of [-1, 1]) {
       const o = e.clone().addScaledVector(right, s).add(V3(0, 0.02, 0)).addScaledVector(c.dir(), 0.25);
-      this.vis('beam', [o.x, o.y, o.z, a.point.x, a.point.y, a.point.z, [1, 0.1, 0.03], 0.075, 0.12]);
-      this.vis('beam', [o.x, o.y, o.z, a.point.x, a.point.y, a.point.z, [1, 0.85, 0.7], 0.022, 0.12]);
+      this.visNet('beam', [o.x, o.y, o.z, a.point.x, a.point.y, a.point.z, [1, 0.1, 0.03], 0.075, 0.12]);
+      this.visNet('beam', [o.x, o.y, o.z, a.point.x, a.point.y, a.point.z, [1, 0.85, 0.7], 0.022, 0.12]);
     }
     this.vis('burst', [a.point.x, a.point.y, a.point.z, [[1, 0.35, 0.05], [1, 0.9, 0.4], [1, 1, 1]], 9, 3.5, { grav: 5, life: 0.45 }]);
     if (Math.random() < 0.5) this.vis('burst', [a.point.x, a.point.y + 0.3, a.point.z, [0.25, 0.24, 0.23], 2, 0.8, { glow: false, grav: -1.5, life: 1.2 }]);
@@ -985,11 +1044,14 @@ export class Powers {
   }
   breathTick() {
     const c = this.ctx, e = c.eye(), d = c.dir(), w = c.world();
-    const mouth = e.clone().add(V3(0, -0.18, 0)).addScaledVector(d, 0.45);
+    // In first person the frost starts a little further out so it doesn't fill the screen.
+    const mouth = e.clone().add(V3(0, -0.18, 0)).addScaledVector(d, c.fp && c.fp() ? 1.0 : 0.45);
     for (let i = 0; i < 7; i++) { const s = 11 + Math.random() * 8; c.fx.emit({ x: mouth.x, y: mouth.y, z: mouth.z, vx: d.x * s + rnd(3), vy: d.y * s + rnd(3), vz: d.z * s + rnd(3), life: 0.75, color: Math.random() < 0.4 ? [1, 1, 1] : [0.75, 0.9, 1], grav: 0.5, drag: 1.6, glow: true }); }
-    for (let i = 0; i < 3; i++) { const s = 6 + Math.random() * 5; c.fx.emit({ x: mouth.x, y: mouth.y, z: mouth.z, vx: d.x * s + rnd(2), vy: d.y * s + rnd(2), vz: d.z * s + rnd(2), life: 1.1, color: [0.88, 0.94, 1], grav: 1.5, drag: 1.2, glow: false }); }
+    // Frost flakes (solid) start further out in first person so they don't splat over the view.
+    const fl = c.fp && c.fp() ? mouth.clone().addScaledVector(d, 1.5) : mouth;
+    for (let i = 0; i < 3; i++) { const s = 6 + Math.random() * 5; c.fx.emit({ x: fl.x, y: fl.y, z: fl.z, vx: d.x * s + rnd(2), vy: d.y * s + rnd(2), vz: d.z * s + rnd(2), life: 1.1, color: [0.88, 0.94, 1], grav: 1.5, drag: 1.2, glow: fl !== mouth }); }
     this.visQ.push(['burst', e.x + d.x * 3, e.y + d.y * 3, e.z + d.z * 3, [[0.85, 0.95, 1], [1, 1, 1]], 8, 4, { grav: 0, life: 0.6 }]);
-    this.vis('beam', [mouth.x, mouth.y, mouth.z, e.x + d.x * 9, e.y + d.y * 9, e.z + d.z * 9, [0.55, 0.8, 1], 0.35, 0.12]);
+    this.visNet('beam', [mouth.x, mouth.y, mouth.z, e.x + d.x * 9, e.y + d.y * 9, e.z + d.z * 9, [0.55, 0.8, 1], 0.35, 0.12]);
     this.cone(11, 0.42, m => { c.statusMob(m, 'freeze', 4); c.hitMob(m, 0.8, 3.5, [e.x, e.y, e.z]); });
     // Frost everything the gale touches: a spread of rays through the cone.
     const up = V3(0, 1, 0), side = V3().crossVectors(d, up).normalize(), vup = V3().crossVectors(side, d).normalize();
@@ -1004,20 +1066,20 @@ export class Powers {
     const c = this.ctx, p = c.player(), d = c.dir(), o = p.pos.clone().add(V3(0, 1.25, 0)).addScaledVector(d, 0.4);
     const hit = c.world().raycast(o, d, 60); const mh = c.mobRay(o, d, 60);
     const end = mh && (!hit || mh.dist < hit.t) ? o.clone().addScaledVector(d, mh.dist) : hit ? V3(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5) : o.clone().addScaledVector(d, 60);
-    this.vis('beam', [o.x, o.y, o.z, end.x, end.y, end.z, [0.6, 0.9, 1], 0.35, 0.1]);
-    this.vis('beam', [o.x, o.y, o.z, end.x, end.y, end.z, [1, 1, 1], 0.14, 0.1]);
+    this.visNet('beam', [o.x, o.y, o.z, end.x, end.y, end.z, [0.6, 0.9, 1], 0.35, 0.1]);
+    this.visNet('beam', [o.x, o.y, o.z, end.x, end.y, end.z, [1, 1, 1], 0.14, 0.1]);
     this.vis('burst', [end.x, end.y, end.z, [[0.7, 0.95, 1], [1, 1, 1]], 10, 5, { grav: 1, life: 0.3 }]);
     c.shake(0.08);
     if (mh && (!hit || mh.dist < hit.t)) c.hitMob(mh.mob, 4.5, 9, [o.x, o.y, o.z]);
     else if (hit) { breakSphere(c, end.x, end.y, end.z, 1.6); if (Math.random() < 0.3) this.fire.igniteArea(end.x, end.y, end.z, 2.2, 0.35); }
-    this.vis('beam', [o.x, o.y, o.z, end.x, end.y, end.z, [0.4, 0.75, 1], 0.8, 0.1]);
+    this.visNet('beam', [o.x, o.y, o.z, end.x, end.y, end.z, [0.4, 0.75, 1], 0.8, 0.1]);
     if (Math.random() < 0.4) playTone(180 + Math.random() * 40, 0.1, 'sawtooth', 0.04);
   }
   freezeBeamTick() {
     const c = this.ctx, o = c.handPos(), d = c.dir(), w = c.world();
     const hit = w.raycast(c.eye(), d, 30, true); const mh = c.mobRay(c.eye(), d, 30);
     const end = mh && (!hit || mh.dist < hit.t) ? c.eye().addScaledVector(d, mh.dist) : hit ? V3(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5) : c.eye().addScaledVector(d, 30);
-    this.vis('beam', [o.x, o.y, o.z, end.x, end.y, end.z, [0.6, 0.9, 1], 0.09, 0.1]); this.vis('beam', [o.x, o.y, o.z, end.x, end.y, end.z, [1, 1, 1], 0.035, 0.1]);
+    this.visNet('beam', [o.x, o.y, o.z, end.x, end.y, end.z, [0.6, 0.9, 1], 0.09, 0.1]); this.visNet('beam', [o.x, o.y, o.z, end.x, end.y, end.z, [1, 1, 1], 0.035, 0.1]);
     this.vis('burst', [end.x, end.y, end.z, [0.85, 0.95, 1], 4, 3, { grav: 4, life: 0.5 }]);
     if (Math.random() < 0.5) playTone(1800 + Math.random() * 600, 0.05, 'sine', 0.03);
     if (mh && (!hit || mh.dist < hit.t)) { c.statusMob(mh.mob, 'freeze', 5); c.hitMob(mh.mob, 0.7, 0.5, [o.x, o.y, o.z]); return; }
@@ -1028,7 +1090,7 @@ export class Powers {
   }
   simpleBeam(col, w, dmg, max) {
     const c = this.ctx, o = c.handPos(), a = this.aim(max);
-    this.vis('beam', [o.x, o.y, o.z, a.point.x, a.point.y, a.point.z, col, w * 0.08, 0.12]); this.vis('beam', [o.x, o.y, o.z, a.point.x, a.point.y, a.point.z, [1, 1, 1], w * 0.025, 0.12]);
+    this.visNet('beam', [o.x, o.y, o.z, a.point.x, a.point.y, a.point.z, col, w * 0.08, 0.12]); this.visNet('beam', [o.x, o.y, o.z, a.point.x, a.point.y, a.point.z, [1, 1, 1], w * 0.025, 0.12]);
     if (a.hit && Math.random() < 0.3) breakSphere(c, a.point.x, a.point.y, a.point.z, 0.8, id => IS_LEAVES(id) || TYPE[id] === PLANT || id === B.GLASS);
     this.vis('burst', [a.point.x, a.point.y, a.point.z, col, 5, 3, { grav: 0, life: 0.3 }]);
     if (a.mob) c.hitMob(a.mob, dmg * 6, 5, [o.x, o.y, o.z]);
@@ -1038,7 +1100,7 @@ export class Powers {
     const c = this.ctx, o = c.handPos(), d = c.dir();
     for (let i = 0; i < 4; i++) { const s = 18 + Math.random() * 6; c.fx.emit({ x: o.x, y: o.y, z: o.z, vx: d.x * s + rnd(1), vy: d.y * s + rnd(1), vz: d.z * s + rnd(1), life: 0.8, color: [0.4, 0.75, 1], grav: 9, drag: 0.5, glow: false }); }
     const a = this.aim(18);
-    this.vis('beam', [o.x, o.y, o.z, a.point.x, a.point.y, a.point.z, [0.35, 0.65, 1], 0.12, 0.12]);
+    this.visNet('beam', [o.x, o.y, o.z, a.point.x, a.point.y, a.point.z, [0.35, 0.65, 1], 0.12, 0.12]);
     this.vis('burst', [a.point.x, a.point.y, a.point.z, [[0.5, 0.8, 1], [0.9, 0.97, 1]], 8, 4, { glow: false, grav: 9, life: 0.6 }]);
     this.fire.douse(a.point.x, a.point.y, a.point.z, 2.5);
     if (a.hit) { const h = a.hit, w = c.world(), up = w.getBlock(h.x, h.y + 1, h.z); if (TYPE[up] === PLANT && up !== B.WEB && Math.random() < 0.3) c.setBlock(h.x, h.y + 1, h.z, 0); }
