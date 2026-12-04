@@ -4,31 +4,33 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { PlayerModel, processSkin, loadImage } from './skin.js';
 import { KITS, ABILITIES, KEYS, kitId, powerColor } from './powers.js';
+import { FX } from './fx.js';
+import { SHOW } from './heroshow.js';
 
-// What each power set is about, how it plays (1–5), and the poses the stage shows off.
+// What each power set is about and how it plays (1–5). The power showcase on the stage is in heroshow.js.
 const INFO = {
-  none: { desc: 'Just you, your fists and whatever you can build. Pick a hero below to get a power set.', stats: [1, 2, 1, 2, 1], poses: ['run', 'flip'] },
-  speedster: { desc: 'The fastest thing alive. Outrun anything, run up walls and across water, phase through solid rock and slow time to a crawl.', stats: [3, 5, 4, 2, 3], poses: ['run', 'flip'] },
-  spider: { desc: 'Swing between trees and towers on your webs, stick to any wall, and tie enemies up before they know you are there.', stats: [3, 4, 5, 3, 4], poses: ['land_spider', 'swing'] },
-  kryptonian: { desc: 'Faster than a speeding bullet. Fly anywhere, melt rock with heat vision, freeze water with your breath and see through walls.', stats: [5, 4, 5, 5, 4], poses: ['hover', 'stare', 'land_hero'] },
-  amazon: { desc: 'A warrior princess. Fly into battle, catch foes in the golden lasso, deflect blows with your bracers and shake the ground.', stats: [4, 3, 4, 5, 3], poses: ['hover_hips', 'bracers', 'land_hero'] },
-  armor: { desc: 'A flying suit of armour packed with tech: jet boots, palm repulsors, a chest beam and a rack of homing missiles.', stats: [4, 4, 5, 4, 5], poses: ['hover_jet', 'unibeam', 'missiles'] },
-  hulk: { desc: 'The angrier you get, the stronger you get. Leap across valleys, clap out shockwaves and smash any block in one punch.', stats: [5, 2, 3, 5, 2], poses: ['land_smash', 'clap', 'lift'] },
-  panther: { desc: 'A king in a vibranium suit. Pounce from the shadows, slash with claws, climb walls and release stored kinetic energy.', stats: [3, 4, 4, 4, 2], poses: ['land_spider', 'slash', 'pounce'] },
-  captain: { desc: 'A super-soldier with an unbreakable shield. Throw it, block with it, charge in behind it and slam it into the ground.', stats: [3, 3, 2, 4, 3], poses: ['block', 'throw', 'land_hero'] },
-  thunder: { desc: 'The god of thunder. Spin your hammer to fly, throw it and call it back, and bring lightning down on your enemies.', stats: [5, 3, 4, 5, 4], poses: ['hover_hammer', 'raise', 'land_hero'] },
-  storm: { desc: 'Command the weather. Ride the wind, blast foes with gusts and lightning, and call down a full thunderstorm.', stats: [4, 3, 5, 2, 5], poses: ['hover_wind', 'cast', 'raise'] },
-  pyro: { desc: 'Flame on! Burst into fire and fly, hurl fireballs, set the ground ablaze and go supernova.', stats: [4, 4, 4, 3, 4], poses: ['hover_flame', 'nova', 'throw'] },
-  hellfire: { desc: 'A burning skull on a blazing ride. Whip a flaming chain, leave fire in your wake and stare sinners into submission.', stats: [4, 4, 3, 4, 3], poses: ['sweep', 'stare', 'land_crouch'] },
-  cryo: { desc: 'Make ice out of thin air. Slide on ice ramps, freeze enemies solid, raise ice walls and blast out a frost nova.', stats: [3, 4, 4, 3, 4], poses: ['surf', 'palm', 'conjure'] },
-  teleporter: { desc: 'Bamf! Blink from place to place, strike from behind, crawl on walls and vanish in a puff of smoke.', stats: [3, 5, 5, 2, 2], poses: ['land_spider', 'flip'] },
-  gadgets: { desc: 'No powers, just the best gear. Grapple up buildings, throw batarangs, drop smoke bombs and glide on your cape.', stats: [2, 3, 4, 3, 4], poses: ['land_crouch', 'throw', 'glide'] },
-  cosmic: { desc: 'Powered by a star. Fly on photon blasts, soak up energy and unleash it in a binary nova.', stats: [5, 4, 5, 4, 5], poses: ['hover_glow', 'beam', 'nova'] },
-  mystic: { desc: 'Master of the mystic arts. Levitate, cast eldritch bolts, open portals and raise glowing shields of runes.', stats: [4, 3, 5, 3, 5], poses: ['meditate', 'ward', 'conjure'] },
-  claws: { desc: 'Claws out and healing fast. Pounce, slash, spin through crowds and go berserk when the fight gets close.', stats: [4, 3, 3, 5, 1], poses: ['land_crouch', 'slash', 'spin'] },
-  lantern: { desc: 'Willpower made solid. Fly on your ring and build glowing constructs: giant fists, shields and beams.', stats: [4, 4, 5, 4, 4], poses: ['hover_ring', 'construct', 'beam'] },
-  sizeshift: { desc: 'Shrink to the size of an ant or grow into a giant. Call an ant swarm and throw discs that resize anything.', stats: [3, 3, 3, 3, 3], poses: ['flip', 'throw', 'land_crouch'] },
-  ocean: { desc: 'King of the seas. Throw your trident, ride tidal waves, blast water jets and leap out of the ocean like a dolphin.', stats: [4, 4, 3, 4, 3], poses: ['raise', 'throw', 'land_hero'] },
+  none: { desc: 'Just you, your fists and whatever you can build. Pick a hero below to get a power set.', stats: [1, 2, 1, 2, 1] },
+  speedster: { desc: 'The fastest thing alive. Outrun anything, run up walls and across water, phase through solid rock and slow time to a crawl.', stats: [3, 5, 4, 2, 3] },
+  spider: { desc: 'Swing between trees and towers on your webs, stick to any wall, and tie enemies up before they know you are there.', stats: [3, 4, 5, 3, 4] },
+  kryptonian: { desc: 'Faster than a speeding bullet. Fly anywhere, melt rock with heat vision, freeze water with your breath and see through walls.', stats: [5, 4, 5, 5, 4] },
+  amazon: { desc: 'A warrior princess. Fly into battle, catch foes in the golden lasso, deflect blows with your bracers and shake the ground.', stats: [4, 3, 4, 5, 3] },
+  armor: { desc: 'A flying suit of armour packed with tech: jet boots, palm repulsors, a chest beam and a rack of homing missiles.', stats: [4, 4, 5, 4, 5] },
+  hulk: { desc: 'The angrier you get, the stronger you get. Leap across valleys, clap out shockwaves and smash any block in one punch.', stats: [5, 2, 3, 5, 2] },
+  panther: { desc: 'A king in a vibranium suit. Pounce from the shadows, slash with claws, climb walls and release stored kinetic energy.', stats: [3, 4, 4, 4, 2] },
+  captain: { desc: 'A super-soldier with an unbreakable shield. Throw it, block with it, charge in behind it and slam it into the ground.', stats: [3, 3, 2, 4, 3] },
+  thunder: { desc: 'The god of thunder. Spin your hammer to fly, throw it and call it back, and bring lightning down on your enemies.', stats: [5, 3, 4, 5, 4] },
+  storm: { desc: 'Command the weather. Ride the wind, blast foes with gusts and lightning, and call down a full thunderstorm.', stats: [4, 3, 5, 2, 5] },
+  pyro: { desc: 'Flame on! Burst into fire and fly, hurl fireballs, set the ground ablaze and go supernova.', stats: [4, 4, 4, 3, 4] },
+  hellfire: { desc: 'A burning skull on a blazing ride. Whip a flaming chain, leave fire in your wake and stare sinners into submission.', stats: [4, 4, 3, 4, 3] },
+  cryo: { desc: 'Make ice out of thin air. Slide on ice ramps, freeze enemies solid, raise ice walls and blast out a frost nova.', stats: [3, 4, 4, 3, 4] },
+  teleporter: { desc: 'Bamf! Blink from place to place, strike from behind, crawl on walls and vanish in a puff of smoke.', stats: [3, 5, 5, 2, 2] },
+  gadgets: { desc: 'No powers, just the best gear. Grapple up buildings, throw batarangs, drop smoke bombs and glide on your cape.', stats: [2, 3, 4, 3, 4] },
+  cosmic: { desc: 'Powered by a star. Fly on photon blasts, soak up energy and unleash it in a binary nova.', stats: [5, 4, 5, 4, 5] },
+  mystic: { desc: 'Master of the mystic arts. Levitate, cast eldritch bolts, open portals and raise glowing shields of runes.', stats: [4, 3, 5, 3, 5] },
+  claws: { desc: 'Claws out and healing fast. Pounce, slash, spin through crowds and go berserk when the fight gets close.', stats: [4, 3, 3, 5, 1] },
+  lantern: { desc: 'Willpower made solid. Fly on your ring and build glowing constructs: giant fists, shields and beams.', stats: [4, 4, 5, 4, 4] },
+  sizeshift: { desc: 'Shrink to the size of an ant or grow into a giant. Call an ant swarm and throw discs that resize anything.', stats: [3, 3, 3, 3, 3] },
+  ocean: { desc: 'King of the seas. Throw your trident, ride tidal waves, blast water jets and leap out of the ocean like a dolphin.', stats: [4, 4, 3, 4, 3] },
 };
 const STAT_NAMES = ['Power', 'Speed', 'Mobility', 'Toughness', 'Range'];
 const PROP = { claws: 'claws', panther: 'pclaws', lantern: 'ring', thunder: 'hammer', captain: 'shield' };
@@ -46,7 +48,7 @@ function faceCanvas(src) {
 // The 3D stage.
 class Stage {
   constructor(box) {
-    this.box = box; this.running = false; this.spin = 0.5; this.vel = 0; this.idleT = 0; this.poseI = -1; this.poseT = 0; this.poses = [];
+    this.box = box; this.running = false; this.spin = 0.5; this.vel = 0; this.idleT = 0; this.poseI = -1; this.poseT = 0; this.act = null;
     this.cv = document.createElement('canvas'); this.cv.className = 'stagecv'; box.prepend(this.cv);
     const r = this.renderer = new THREE.WebGLRenderer({ canvas: this.cv, antialias: true, alpha: true, powerPreference: 'low-power' });
     r.setClearColor(0x000000, 0);
@@ -74,6 +76,11 @@ class Stage {
     this.moteMat = new THREE.PointsMaterial({ color: this.pc, size: 0.045, transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending });
     this.points = new THREE.Points(pg, this.moteMat); s.add(this.points);
     this.turn = new THREE.Group(); s.add(this.turn);
+    // Power effects use the game's own effects code, drawn into this scene (no world to collide with).
+    this.fx = new FX(s, () => null); this.col = [1, 1, 1]; this.acts = SHOW.none;
+    const V = () => new THREE.Vector3();
+    this.sp = { eye: V(), eyeL: V(), eyeR: V(), mouth: V(), fwd: V(), side: V(), up: new THREE.Vector3(0, 1, 0), rh: V(), lh: V(), chest: V(), feet: V(), col: null };
+    this.cap = document.createElement('div'); this.cap.className = 'stagecap'; box.appendChild(this.cap);
     this.model = null;
     // Drag to spin (mouse and touch), with a little momentum; it turns by itself again after a moment.
     let down = false, lastX = 0, lastT = 0;
@@ -103,20 +110,45 @@ class Stage {
     c.position.set(0, 1.4 + d * 0.1, d); c.lookAt(0, 1.2, 0); c.updateProjectionMatrix();
   }
   setColor(rgb) {
-    this.pc.setRGB(rgb[0], rgb[1], rgb[2]);
+    this.pc.setRGB(rgb[0], rgb[1], rgb[2]); this.col = rgb;
     this.ringMat.color.copy(this.pc); this.glowMat.color.copy(this.pc); this.moteMat.color.copy(this.pc); this.rim.color.copy(this.pc).lerp(new THREE.Color(1, 1, 1), 0.35);
   }
   show(canvas, slim, kit) {
     if (!this.model) { this.model = new PlayerModel(canvas, slim); this.turn.add(this.model.root); }
     else this.model.setSkin(canvas, slim);
-    this.kit = kit; this.poses = (INFO[kit] || INFO.none).poses; this.poseI = -1; this.poseT = 1.4; this.pose = null;
+    this.endAct();
+    this.kit = kit; this.acts = SHOW[kit] || SHOW.none; this.poseI = -1; this.poseT = 1.2; this.pose = null; this.act = null;
   }
-  nextPose() { this.poseI = (this.poseI + 1) % (this.poses.length * 2); this.pose = this.poseI % 2 ? this.poses[(this.poseI - 1) / 2] : null; this.poseT = this.pose ? 3.2 : 2.2; }
+  // Alternate a short idle with each of the hero's power acts in turn.
+  nextPose() {
+    this.endAct();
+    this.poseI = (this.poseI + 1) % (this.acts.length * 2);
+    const act = this.poseI % 2 ? this.acts[(this.poseI - 1) / 2] : null;
+    this.act = act; this.pose = act ? act.p : null; this.poseT = act ? 3.4 : 1.6; this.actT = 0; this.fireT = act ? act.delay ?? 0 : 0; this.fireN = 0;
+    if (act) {
+      const K = KITS[this.kit], name = act.ab >= 0 && K.ab[act.ab] ? ABILITIES[K.ab[act.ab]].name : K.passive ? 'Passive' : '';
+      this.cap.innerHTML = name ? `${act.ab >= 0 ? `<kbd>${KEYS[act.ab]}</kbd>` : '<kbd>★</kbd>'}${esc(name)}` : '';
+      this.cap.classList.toggle('show', !!name);
+    } else this.cap.classList.remove('show');
+  }
+  endAct() { if (this.act && this.act.stop && this.actSt) this.act.stop(this.actSt); this.actSt = null; if (this.model) this.model.root.scale.setScalar(1); }
+  // Where the hero's eyes, hands, chest and feet are right now, in world space (reuses the same vectors).
+  bodyPoints() {
+    const P = this.model.parts, s = this.sp;
+    this.model.root.updateMatrixWorld(true);
+    P.head.localToWorld(s.eye.set(0, 3.6, 4.3)); P.head.localToWorld(s.eyeL.set(-2, 3.6, 4.3)); P.head.localToWorld(s.eyeR.set(2, 3.6, 4.3));
+    P.head.localToWorld(s.mouth.set(0, 1.5, 4.3)); P.head.localToWorld(s.fwd.set(0, 3.6, 24)); s.fwd.sub(s.eye).normalize();
+    s.side.crossVectors(s.fwd, s.up).normalize();
+    P.rightArm.localToWorld(s.rh.set(-1, -10, 0)); P.leftArm.localToWorld(s.lh.set(1, -10, 0));
+    P.body.localToWorld(s.chest.set(0, -4, 0)); P.rightLeg.localToWorld(s.feet.set(1.9, -12, 0));
+    s.col = this.col;
+    return s;
+  }
   start() {
     if (this.running) return; this.running = true; this.last = performance.now(); this.resize();
     const loop = now => {
       // Stop as soon as the screen is closed.
-      if (!this.running || this.box.offsetParent === null) { this.running = false; return; }
+      if (!this.running || this.box.offsetParent === null) { this.running = false; this.endAct(); this.act = null; return; }
       const dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
       this.frame(dt);
       requestAnimationFrame(loop);
@@ -125,19 +157,33 @@ class Stage {
   }
   frame(dt) {
     if (this.idleT > 0) { this.idleT -= dt; this.vel *= Math.pow(0.04, dt); this.spin += this.vel * dt; }
-    else this.spin += dt * 0.45;
+    else this.spin += dt * (this.act ? 0.25 : 0.45);
     this.turn.rotation.y = this.spin;
     const m = this.mote, p = m.pos;
     for (let i = 0; i < m.N; i++) { p[i * 3 + 1] += m.sp[i] * dt; if (p[i * 3 + 1] > 2.6) this.resetMote(i, false); }
     this.points.geometry.attributes.position.needsUpdate = true;
     if (this.model) {
       this.poseT -= dt; if (this.poseT <= 0) this.nextPose();
-      const pose = this.pose;
+      const pose = this.pose, act = this.act;
       this.model.animate(dt, { yaw: 0, pitch: pose === 'stare' || pose === 'beam' ? 0.1 : 0, speed: pose === 'run' ? 6 : 0, moveYaw: 0, sneak: false, swinging: false, pose, prop: PROP[this.kit] || null, mask: false });
       // Hover poses float a little above the platform.
       const lift = pose && (pose.startsWith('hover') || pose === 'meditate') ? 0.35 + Math.sin(performance.now() / 600) * 0.06 : 0;
       this.model.root.position.y += (lift - this.model.root.position.y) * Math.min(1, dt * 4);
+      // The power in action.
+      if (act) {
+        this.actT += dt;
+        if (act.scale) this.model.root.scale.setScalar(act.scale(this.actT / 3.4));
+        if (act.fire || act.start || act.tick) {
+          const s = this.bodyPoints();
+          if (act.start && !this.actSt && this.actT > (act.delay ?? 0.2)) this.actSt = act.start(this.fx, s);
+          if (act.tick && this.actSt) act.tick(this.fx, s, this.actSt, dt);
+          // Effects stop half a second before the pose ends so it can settle.
+          if (act.fire && this.poseT > 0.5) { this.fireT -= dt; if (this.fireT <= 0) { this.fireT += act.every ?? 0.5; act.fire(this.fx, s, this.fireN++); } }
+          if (this.actSt && this.poseT <= 0.5) this.endAct();
+        }
+      }
     }
+    this.fx.update(dt);
     this.renderer.render(this.scene, this.cam);
   }
 }
@@ -162,7 +208,7 @@ export class HeroSelect {
     return this.cache.get(file);
   }
   open() {
-    if (!this.stage) this.stage = new Stage(this.el.stage);
+    if (!this.stage) window.__heroStage = this.stage = new Stage(this.el.stage);
     const cur = this.ctx.current();
     const g = cur.file && this.groups.find(g => g.skins.some(s => s.file === cur.file));
     if (g) this.select(g, g.skins.find(s => s.file === cur.file));
