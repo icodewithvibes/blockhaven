@@ -35,7 +35,7 @@ export function makeBlockMaterials(tex) {
         float ph = wp.x * 0.7 + wp.z * 0.6;
         wp.x += (sin(uTime * 2.2 + ph) * 0.11 + 0.05) * uWind; wp.z += cos(uTime * 1.8 + ph) * 0.08 * uWind;
       } else if (vFlag > 3.5 && vFlag < 4.5) {
-        wp.y += (sin(wp.x * 0.9 + uTime * 1.6) + sin(wp.z * 0.7 + uTime * 1.3)) * 0.025;
+        wp.y += (sin(wp.x * 0.9 + uTime * 1.6) + sin(wp.z * 0.7 + uTime * 1.3)) * 0.03 + sin(wp.x * 0.31 - wp.z * 0.27 + uTime * 0.9) * 0.025;
       }
       vWorld = wp.xyz;
       vec4 mv = viewMatrix * wp;
@@ -61,6 +61,9 @@ export function makeBlockMaterials(tex) {
       return mix(1.0, r * 0.25, edge);
     }
     varying vec2 vUv; varying float vLayer; varying float vAO; varying float vFlag; varying vec3 vWorld; varying float vDist;
+    // Slope of one travelling wave (for an analytic water normal).
+    vec2 waveG(vec2 p, vec2 d, float fr, float sp, float amp) { return d * fr * amp * cos(dot(p, d) * fr + uTime * sp); }
+    float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     void main(){
       vec2 f = vec2(fract(vUv.x), 1.0 - fract(vUv.y));
       bool water = uAlphaMode > 0.5 && vFlag > 3.5 && vFlag < 6.5 && vFlag != 5.0;
@@ -83,8 +86,46 @@ export function makeBlockMaterials(tex) {
         vec3 amb = skyAmb * (0.7 + 0.3 * up) + uSunCol * 0.07 * uDay * uShadowOn * (1.0 - up);
         vec3 lit = amb + uSunCol * sunL * mix(0.62, 1.0, uShadowOn) * sh * uDay + vec3(0.14, 0.17, 0.3) * moonL * (1.0 - uDay);
         col = c.rgb * lit * mix(vAO, vAO * vAO, uShadowOn * 0.6) * 1.18;
-        if (water) {
-          // Fake reflections: ripple normal + fresnel mix toward the sky + a sun glint.
+        if (water && vFlag < 4.5) {
+          // Water surface. vUv carries (depth in blocks, shore amount) per corner from the mesher.
+          float depth = vUv.x, shore = vUv.y;
+          vec2 p = vWorld.xz;
+          vec2 g = waveG(p, vec2(0.80, 0.60), 0.55, 1.10, 0.55) + waveG(p, vec2(-0.45, 0.89), 0.90, 1.55, 0.30)
+                 + waveG(p, vec2(0.97, -0.24), 1.70, 2.30, 0.13) + waveG(p, vec2(-0.70, -0.71), 3.10, 3.20, 0.06)
+                 + waveG(p, vec2(0.20, 0.98), 5.30, 4.10, 0.03);
+          g *= 1.0 / (1.0 + vDist * 0.025);
+          vec3 wn = normalize(vec3(-g.x, 1.0, -g.y));
+          vec3 V = normalize(cameraPosition - vWorld);
+          float ndv = abs(dot(V, wn));
+          float fres = 0.03 + 0.97 * pow(1.0 - ndv, 5.0);
+          fres = clamp(fres * 1.15 + 0.06, 0.0, 1.0);
+          vec3 R = reflect(-V, wn); R.y = abs(R.y);
+          float wsh = uShadowOn > 0.01 ? mix(1.0, sunShadow(vWorld), uShadowOn) : 1.0;
+          float dk = smoothstep(0.4, 7.0, depth);
+          vec3 shallow = vec3(0.10, 0.66, 0.64), mid = vec3(0.04, 0.38, 0.55), deepC = vec3(0.015, 0.13, 0.32);
+          vec3 body = mix(mix(shallow, mid, smoothstep(0.0, 0.45, dk)), deepC, smoothstep(0.45, 1.0, dk));
+          float light = mix(0.12, 1.0, uDay) * (0.65 + 0.35 * wsh);
+          body *= light;
+          // Caustic shimmer over shallow beds.
+          float ca = abs(sin(p.x * 2.3 + sin(p.y * 1.9 + uTime * 0.9) * 1.4) * sin(p.y * 2.1 + sin(p.x * 1.6 - uTime * 0.8) * 1.4));
+          body += vec3(0.25, 0.38, 0.3) * pow(ca, 6.0) * (1.0 - dk) * uDay * wsh * 0.9;
+          vec3 sky = mix(uFogColor, uSkyTop, clamp(R.y * 1.6 + 0.1, 0.0, 1.0)) * (0.25 + 0.75 * uDay);
+          col = mix(body, sky, fres);
+          // Sun: a tight hot glint plus a broad sheen, with glitter on the wave tips.
+          float sd = max(dot(reflect(-uSunDir, wn), V), 0.0);
+          float spec = (pow(sd, 380.0) * 5.0 + pow(sd, 36.0) * 0.18) * uDay * wsh;
+          float glit = step(0.965, h21(floor(p * 8.0) + floor(uTime * 5.0))) * pow(sd, 12.0) * uDay * wsh;
+          col += uSunCol * (spec + glit * 0.8) * mix(1.0, 1.6, uShadowOn);
+          col += vec3(0.15, 0.18, 0.3) * pow(max(dot(reflect(uSunDir, wn), V), 0.0), 200.0) * (1.0 - uDay) * 2.0;
+          // Shore foam: lapping bands that drift toward the land, broken up by noise.
+          float fn = h21(floor(p * 4.0)) * 0.35 + (sin(p.x * 3.1 + uTime * 0.7) * sin(p.y * 2.7 - uTime * 0.6)) * 0.25;
+          float foam = smoothstep(0.15, 0.6, shore + fn - 0.1);
+          foam *= 0.55 + 0.45 * smoothstep(-0.2, 0.9, sin(shore * 16.0 - uTime * 2.2 + fn * 4.0));
+          foam = max(foam, smoothstep(0.9, 1.6, g.x + g.y) * 0.35 * dk);
+          col = mix(col, vec3(0.93, 0.97, 1.0) * (0.2 + 0.8 * uDay) * (0.75 + 0.25 * wsh), clamp(foam, 0.0, 1.0) * 0.9);
+          alpha = clamp(mix(0.7, 0.95, max(dk, fres)) + foam * 0.5, 0.0, 1.0);
+        } else if (water) {
+          // Water sides/undersides: fake reflections: ripple normal + fresnel mix toward the sky + a sun glint.
           vec2 p = vWorld.xz;
           float w1 = sin(p.x * 1.7 + uTime * 1.4 + sin(p.y * 1.3)) + 0.5 * sin(p.x * 4.3 - uTime * 2.3 + p.y * 2.9);
           float w2 = sin(p.y * 2.1 - uTime * 1.1 + sin(p.x * 0.9)) + 0.5 * sin(p.y * 5.1 + uTime * 2.7 - p.x * 3.3);
@@ -103,8 +144,8 @@ export function makeBlockMaterials(tex) {
       }
       // Colour grading: a little extra saturation, warm highlights, cool shadows.
       float l = dot(col, vec3(0.299, 0.587, 0.114));
-      col = mix(vec3(l), col, 1.15);
-      col = mix(col * vec3(0.92, 0.96, 1.08), col * vec3(1.05, 1.0, 0.94), smoothstep(0.15, 0.7, l));
+      col = mix(vec3(l), col, 1.2);
+      col = mix(col * vec3(0.9, 0.96, 1.1), col * vec3(1.07, 1.01, 0.92), smoothstep(0.15, 0.7, l));
       float fog = smoothstep(uFogNear, uFogFar, vDist);
       vec3 vd = normalize(vWorld - cameraPosition);
       vec3 fogC = mix(uFogColor, uSunCol * 1.1, pow(max(dot(vd, uSunDir), 0.0), 6.0) * 0.45 * uDay);
@@ -173,6 +214,27 @@ function emitQuad(b, d, dir, px, py, pz, w, h, tile, ao, flag, yDrop, off) {
     if (flip) b.idx.push(i, i + 3, i + 1, i + 1, i + 3, i + 2);
     else b.idx.push(i, i + 2, i + 1, i, i + 3, i + 2);
   }
+  b.n += 4;
+}
+// Water surface tile: per corner, uv = (water depth below, how much non-water touches the corner)
+// so the shader can tint shallows and draw shore foam.
+function emitWaterTop(b, x, y, z, tile, drop, get) {
+  const Y = y + 1 - drop, i = b.n, dv = [];
+  for (const [cx, cz] of [[0, 0], [0, 1], [1, 1], [1, 0]]) {
+    let dep = 0, shore = 0;
+    for (const ox of [-1, 0]) for (const oz of [-1, 0]) {
+      const X = x + cx + ox, Z = z + cz + oz;
+      if (get(X, y, Z) !== B.WATER) { shore++; continue; }
+      let k = 0; while (k < 8 && get(X, y - k, Z) === B.WATER) k++;
+      dep += k;
+    }
+    b.pos.push(x + cx + (cx ? EPS : -EPS), Y, z + cz + (cz ? EPS : -EPS));
+    b.uv.push(dep / 4, shore / 4); dv.push(dep / 4 + shore);
+    b.data.push(tile, 1, 4);
+  }
+  // Split along the diagonal whose ends match best, so depth/foam blends without saw-tooth triangles.
+  if (Math.abs(dv[0] - dv[2]) <= Math.abs(dv[1] - dv[3])) b.idx.push(i, i + 1, i + 2, i, i + 2, i + 3);
+  else b.idx.push(i, i + 1, i + 3, i + 1, i + 2, i + 3);
   b.n += 4;
 }
 // Plants: two crossed quads, both windings (the terrain material is single-sided).
@@ -583,6 +645,7 @@ export class World {
               a0 = aoV(sum, svm, occ(-1, -1)); a1 = aoV(sup, svm, occ(1, -1));
               a2 = aoV(sup, svp, occ(1, 1)); a3 = aoV(sum, svp, occ(-1, 1));
             }
+            if (liquid && d === 1 && dir > 0) { emitWaterTop(wt, pos[0], pos[1], pos[2], tile, get(pos[0], pos[1] + 1, pos[2]) !== B.WATER ? 0.12 : 0, get); mask[n] = 0; continue; }
             const flag = blk.emissive ? 5 : liquid ? (d === 1 && dir > 0 ? 4 : 6) : IS_LEAVES(a) ? 1 : 0;
             mask[n] = (tile + 1) | (a0 << 8) | (a1 << 10) | (a2 << 12) | (a3 << 14) |
               ((liquid || TYPE[a] === TRANSLUCENT ? 1 : 0) << 16) | (flag << 17) |

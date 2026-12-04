@@ -1339,9 +1339,9 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 
-const skyDay = new THREE.Color(0.53, 0.72, 1.0), skyNight = new THREE.Color(0.02, 0.03, 0.08), skyWater = new THREE.Color(0.08, 0.2, 0.55);
-const sunset = new THREE.Color(0.95, 0.55, 0.3);
-const topDay = new THREE.Color(0.22, 0.42, 0.92), topNight = new THREE.Color(0.005, 0.008, 0.03), topDusk = new THREE.Color(0.25, 0.25, 0.55);
+const skyDay = new THREE.Color(0.55, 0.76, 1.0), skyNight = new THREE.Color(0.02, 0.03, 0.08), skyWater = new THREE.Color(0.08, 0.2, 0.55);
+const sunset = new THREE.Color(1.0, 0.52, 0.28);
+const topDay = new THREE.Color(0.16, 0.4, 0.95), topNight = new THREE.Color(0.005, 0.008, 0.03), topDusk = new THREE.Color(0.25, 0.25, 0.55);
 const sunWarm = new THREE.Color(1, 0.96, 0.86), sunDusk = new THREE.Color(1, 0.5, 0.22), moonCol = new THREE.Color(0.32, 0.38, 0.6);
 const skyTop = new THREE.Color(), sunCol = new THREE.Color(), sunDirV = new THREE.Vector3();
 let skyT = 0;

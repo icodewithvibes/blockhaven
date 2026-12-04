@@ -59,7 +59,7 @@ function painterKit(d, r) {
 }
 
 const DIRT = [134, 96, 67], STONE = [126, 126, 126];
-const GRASS = { grass: [98, 162, 58], dry: [176, 168, 86], lush: [62, 152, 44], swamp: [88, 112, 58] };
+const GRASS = { grass: [92, 168, 54], dry: [184, 172, 80], lush: [56, 162, 40], swamp: [84, 120, 54] };
 
 function grassTop(col) {
   return k => {
@@ -208,8 +208,8 @@ const PAINT = {
   jungle_side: k => { logSide([118, 92, 50], [80, 62, 30])(k); for (let i = 0; i < 10; i++) k.set(Math.floor(k.r() * 16), Math.floor(k.r() * 16), [92, 120, 50]); },
   jungle_top: logTop([178, 132, 84], [156, 112, 66], [118, 92, 50]),
   acacia_side: logSide([108, 100, 92], [74, 68, 62]), acacia_top: logTop([196, 108, 56], [172, 90, 44], [108, 100, 92]),
-  leaves: leaves([60, 132, 40]), birch_leaves: leaves([110, 150, 70], 0.16), spruce_leaves: leaves([44, 92, 60], 0.14),
-  jungle_leaves: leaves([46, 140, 30], 0.12), acacia_leaves: leaves([110, 140, 40], 0.2),
+  leaves: leaves([52, 146, 36]), birch_leaves: leaves([112, 164, 64], 0.16), spruce_leaves: leaves([38, 98, 58], 0.14),
+  jungle_leaves: leaves([38, 158, 28], 0.12), acacia_leaves: leaves([118, 152, 36], 0.2),
   planks: k => {
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
       const row = y >> 2, seamX = row % 2 ? 4 : 12;
@@ -308,7 +308,7 @@ const PAINT = {
   pumpkin_top: k => { PAINT.pumpkin_side(k); for (let y = 6; y < 10; y++) for (let x = 6; x < 10; x++) k.set(x, y, [96, 74, 30]); },
   melon_side: k => { for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) k.set(x, y, k.vary((x + Math.floor(y / 3)) % 4 === 0 ? [140, 180, 60] : [92, 148, 40], 0.1)); },
   melon_top: k => { k.fill([110, 160, 46], 0.12); for (let i = 0; i < 16; i++) k.set(i, i, [150, 190, 70]); },
-  tall_grass: blades([[70, 130, 40], [96, 162, 56], [120, 186, 70]]),
+  tall_grass: blades([[62, 140, 36], [88, 176, 50], [118, 200, 66]]),
   dry_tall_grass: blades([[150, 140, 70], [180, 168, 90], [200, 190, 110]], 8),
   fern: k => {
     k.clear();

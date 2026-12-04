@@ -76,7 +76,7 @@ export class Post {
         float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); c = mix(vec3(l), c, sat);
         vec2 q = vUv - 0.5; c *= 1.0 - dot(q, q) * vig;
         gl_FragColor = vec4(c, 1.0);
-      }`, { tS: { value: null }, tB: { value: null }, tR: { value: null }, bloom: { value: 0.4 }, rays: { value: 0 }, exposure: { value: 1.04 }, sat: { value: 0.97 }, vig: { value: 0.7 }, tint: { value: new THREE.Color(1, 0.9, 0.7) }, ldr: { value: half ? 0 : 1 } });
+      }`, { tS: { value: null }, tB: { value: null }, tR: { value: null }, bloom: { value: 0.4 }, rays: { value: 0 }, exposure: { value: 1.07 }, sat: { value: 1.06 }, vig: { value: 0.7 }, tint: { value: new THREE.Color(1, 0.9, 0.7) }, ldr: { value: half ? 0 : 1 } });
     this.w = 0; this.h = 0;
   }
   setSize(w, h) {
