@@ -24,6 +24,7 @@ import { chestLoot, doomPos, ITEM_DOOM_SHARD, structuresIn, villagePlan, inVilla
 import { hash3 } from './noise.js';
 import { Talk } from './talk.js';
 import { Arena } from './pvp.js';
+import { Friends } from './friends.js';
 import { SpaceView, PLANETS, SPACE_Y, GRAVITY, DIM_NAMES, alienPos, alienSpots, alienProfile, alienTree } from './space.js';
 
 THREE.ColorManagement.enabled = false;
@@ -395,6 +396,8 @@ const net = new Net({
     const m = G.pendingWelcome; if (!m) return;
     G.isClient = true;
     startWorld({ seed: m.seed, mode: m.mode, time: m.time, edits: G.pendingEdits, inv: null, player: null });
+    // Join right next to whoever is hosting, not at the far-off world spawn.
+    const h = G.remotes.get('host'); if (h && h.seen && h.t.y > 0) { G.player.pos.set(h.t.x + 2, h.t.y, h.t.z + 2); G.needSpawn = true; G.spawnNearHost = true; }
     G.pendingEdits = [];
   },
   onDisconnect: reason => { toast(reason); quitToTitle(false); },
@@ -581,7 +584,7 @@ function finishLoading() {
 
 function quitToTitle(save = true) {
   if (save) saveWorld();
-  net.close(); clearRemotes(); mobs.clear(); bosses.clear(); watchers.clear(); clearOverlays(); G.riding = null; beacon.visible = false;
+  net.close(); clearRemotes(); friends.clear(); mobs.clear(); bosses.clear(); watchers.clear(); clearOverlays(); G.riding = null; beacon.visible = false;
   if (G.world) { G.world.dispose(); G.world = null; }
   G.isClient = false; G.state = 'title';
   $('hud').classList.add('hidden'); localModel.root.visible = false;
@@ -1156,7 +1159,8 @@ function runCommand(a) {
     case 'tp': if (a.length >= 4) { p.pos.set(+a[1], +a[2], +a[3]); p.vel.set(0, 0, 0); addChat(null, 'Teleported.'); } break;
     case 'seed': addChat(null, 'Seed: ' + G.seed); break;
     case 'pvp': arena.setRule(a[1] ? !/^(off|0|false)$/.test(a[1]) : !arena.enabled); break;
-    default: addChat(null, 'Commands: /time day|night, /gamemode creative|survival, /tp x y z, /seed, /pvp on|off');
+    case 'friend': case 'find': case 'warp': friends.goTo(); break;
+    default: addChat(null, 'Commands: /time day|night, /gamemode creative|survival, /tp x y z, /warp (to a friend, or press H), /seed, /pvp on|off');
   }
 }
 
@@ -1601,7 +1605,7 @@ function frame(now) {
     updateSurvival(dt);
     tickFurnaces(dt);
     net.update(dt);
-    updateRemotes(dt);
+    updateRemotes(dt); friends.update(dt);
     const dts = dt * (G.timeScale || 1);
     mobs.update(dts, camera.position);
     bosses.update(dts);
@@ -1803,6 +1807,13 @@ const journey = new Journey({
   talkedToVillager: () => Object.keys(talk.state.met || {}).some(k => k.startsWith('v:') || k.startsWith('k:')),
   villagers: () => [...mobs.mobs.values()].filter(m => m.type === 'villager' && m.deadT < 0), npcName: m => talk.profile(m).name,
 });
+// Friend finder: markers, beacons and H to warp to a friend.
+const friends = new Friends({
+  scene, camera, remotes: () => G.remotes, player: () => G.player, playing: () => G.state === 'playing' && !!G.world,
+  blocked: () => arena.active && [...arena.recent.values()].some(t => t > performance.now() - 6000),
+  teleport: q => { const p = G.player; fx.burst(p.pos.x, p.pos.y + 1, p.pos.z, [0.6, 0.9, 1], 30, 4, { grav: 0, life: 0.5 }); p.pos.set(q.x + 0.7, q.y + 0.05, q.z + 0.7); p.vel.set(0, 0, 0); p.maxFallY = null; fx.ring(p.pos.x, p.pos.y + 0.1, p.pos.z, [0.6, 0.9, 1], 3, 0.4); playTone(1200, 0.12, 'sine', 0.08); playTone(600, 0.25, 'triangle', 0.06); },
+});
+window.__friends = friends;
 function talkTo(m) { if (talk.open || G.state !== 'playing') return; G.mouseL = G.mouseR = false; talk.talk(m); }
 function npcHurt(m) {
   if (m.type === 'alien') say(m, pick(['ow. demon. rude.', 'whoa whoa whoa, chill', '*coughs* not cool, demon', 'violence is so not the word']));

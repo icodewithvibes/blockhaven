@@ -296,7 +296,7 @@ export function launchProj(c, s) {
       if (s.owner) {
         if (mobHit) { c.hitMob(mobHit.mob, s.dmg || 4, s.knock ?? 6, [pr.pos.x - pr.vel.x * 0.05, pr.pos.y, pr.pos.z - pr.vel.z * 0.05]); if (s.status) c.statusMob(mobHit.mob, s.status, s.statusT || 3); if (s.pull) c.pullMob(mobHit.mob, s.pull()); }
         if (s.aoe) for (const m of c.mobsNear(pr.pos.x, pr.pos.y, pr.pos.z, s.aoe)) if (!mobHit || m !== mobHit.mob) { c.hitMob(m, (s.dmg || 4) * 0.7, s.knock ?? 6, [pr.pos.x, pr.pos.y, pr.pos.z]); if (s.status) c.statusMob(m, s.status, s.statusT || 3); }
-        if (s.blocks && hit) breakSphere(c, pr.pos.x, pr.pos.y, pr.pos.z, s.blocks);
+        if (s.blocks && hit) breakSphere(c, pr.pos.x, pr.pos.y, pr.pos.z, s.blocks, s.blockFilter);
         if (s.ignite) getFire(c).igniteArea(pr.pos.x, pr.pos.y, pr.pos.z, s.ignite, 0.55);
         if (s.onBlock && hit && !mobHit) s.onBlock(hit, pr);
       }
@@ -511,6 +511,7 @@ export class Powers {
 
   passives(dt) {
     const c = this.ctx, p = c.player();
+    this.envTick(dt);
     if (this.id === 'claws' || this.id === 'cosmic') { this.regenT -= dt; if (this.regenT <= 0) { this.regenT = this.id === 'claws' ? 0.7 : 2.5; c.heal(1); } }
     if (this.id === 'spider') {
       this.senseT -= dt;
@@ -523,6 +524,31 @@ export class Powers {
     if (this.isOn('phase') || this.held[this.kit.ab.indexOf('phase')]) {
       if (Math.random() < dt * 12) c.ghost();
     }
+  }
+
+  // How a hero's body touches the world as they move.
+  envTick(dt) {
+    const c = this.ctx, p = c.player(), w = c.world(), x = Math.floor(p.pos.x), y = Math.floor(p.pos.y), z = Math.floor(p.pos.z);
+    // Speedsters run across water.
+    if (this.isOn('speedForce') && p.speed > 9 && !p.flying) {
+      const below = w.getBlock(x, Math.floor(p.pos.y - 0.6), z), top = Math.floor(p.pos.y - 0.6);
+      if (below === B.WATER && w.getBlock(x, top + 1, z) !== B.WATER && p.pos.y < top + 1.3 && p.vel.y <= 0.5) {
+        p.pos.y = top + 1.02; p.vel.y = Math.max(0, p.vel.y); p.onGround = true; p.inWater = false;
+        if (Math.random() < 0.6) c.fx.emit({ x: p.pos.x + rnd(0.4), y: top + 1, z: p.pos.z + rnd(0.4), vx: -p.vel.x * 0.15 + rnd(1.5), vy: 3 + Math.random() * 2, vz: -p.vel.z * 0.15 + rnd(1.5), life: 0.6, color: [0.75, 0.9, 1], grav: 9, drag: 0.5, glow: false });
+      }
+    }
+    this.envT = (this.envT || 0) - dt; if (this.envT > 0) return; this.envT = 0.15;
+    // Burning heroes scorch the ground and set what they touch alight.
+    if (this.isOn('flameOn') || this.isOn('hellRide')) {
+      const F = this.fire;
+      for (const [dx, dy, dz] of [[0, -1, 0], [0, 0, 0], [0, 1, 0]]) { const id = w.getBlock(x + dx, y + dy, z + dz); if (id && flammable(id) && Math.random() < (dy < 0 ? 0.5 : 0.8)) F.ignite(x + dx, y + dy, z + dz); }
+      if (p.flying) for (let i = 0; i < 2; i++) { const ax = x + Math.round(rnd(1.5)), ay = y + Math.round(Math.random() * 2), az = z + Math.round(rnd(1.5)), id = w.getBlock(ax, ay, az); if (id && flammable(id)) F.ignite(ax, ay, az); }
+      for (const m of c.mobsNear(p.pos.x, p.pos.y + 1, p.pos.z, 1.8)) c.statusMob(m, 'burn', 2);
+    }
+    // Giants and raging brutes crash through leaves, plants and glass.
+    if ((p.sizeMul > 1 || this.isOn('rage')) && p.speed > 2) { const r = p.sizeMul > 1 ? 2.4 : 1.4; breakSphere(c, p.pos.x + p.vel.x * 0.08, p.pos.y + r * 0.6, p.pos.z + p.vel.z * 0.08, r, SOFT); }
+    // Speed Force: the slipstream at full tilt rips up flowers and grass tufts.
+    if (this.isOn('speedForce') && p.speed > 14 && p.onGround) { const id = w.getBlock(x, y, z); if (TYPE[id] === PLANT && id !== B.WEB) c.setBlock(x, y, z, 0); }
   }
 
   // Punch strength for melee hits (main.js uses this).
@@ -725,10 +751,12 @@ export class Powers {
     } else if (this.leapKind === 'amazon' || this.leapKind === 'captain') {
       this.vis('slam', [q.x, q.y, q.z, 1]); this.vis('ring', [q.x, q.y + 0.2, q.z, this.leapKind === 'captain' ? [0.8, 0.85, 1] : [1, 0.85, 0.4], 9, 0.6]); c.shake(0.8);
       playTone(60, 0.7, 'sawtooth', 0.2); this.aoe(q.x, q.y + 0.5, q.z, 7, 7, 16, 'stun', 2);
+      breakSphere(c, q.x, q.y + 0.6, q.z, 3, SOFT); breakSphere(c, q.x, q.y - 1, q.z, 1.6, CRACK);
     } else if (this.leapKind === 'pounce') {
-      this.vis('burst', [q.x, q.y + 0.2, q.z, [0.5, 0.45, 0.4], 16, 3, { glow: false, grav: 9 }]); this.aoe(q.x, q.y + 0.8, q.z, 2.6, 7, 8, 'stun', 1);
+      this.vis('burst', [q.x, q.y + 0.2, q.z, [0.5, 0.45, 0.4], 16, 3, { glow: false, grav: 9 }]); this.aoe(q.x, q.y + 0.8, q.z, 2.6, 7, 8, 'stun', 1); breakSphere(c, q.x, q.y + 0.6, q.z, 1.6, SOFT);
     } else {
       this.vis('ring', [q.x, q.y + 0.1, q.z, [0.6, 0.9, 1], 4, 0.4]);
+      if (this.leapKind === 'sea') { this.vis('burst', [q.x, q.y + 0.3, q.z, [[0.4, 0.7, 1], [0.9, 0.95, 1]], 40, 6, { glow: false, grav: 12, up: 4, life: 1 }]); this.fire.douse(q.x, q.y + 0.5, q.z, 4); this.aoe(q.x, q.y + 0.5, q.z, 4, 5, 12, 'stun', 1); }
     }
     this.leapKind = null;
   }
@@ -744,6 +772,7 @@ export class Powers {
       this.vis('burst', [a.point.x, a.point.y, a.point.z, [col, [1, 1, 1]], 40, 6, { grav: 2, life: 0.5 }]);
       this.vis('ring', [a.point.x, a.point.y, a.point.z, col, 3, 0.35]);
       this.aoe(a.point.x, a.point.y, a.point.z, 2.5, 10, 10, 'stun', 2);
+      if (a.hit) { const H = a.hit; if (H.id === B.SAND || H.id === B.RED_SAND) c.setBlock(H.x, H.y, H.z, B.GLASS); else breakSphere(c, H.x + 0.5, H.y + 0.5, H.z + 0.5, 1.2, id => id !== B.SAND); this.fire.igniteArea(a.point.x, a.point.y, a.point.z, 1.8, 0.5); }
       c.fx.flash = Math.max(c.fx.flash, 0.6); playTone(55, 0.6, 'sawtooth', 0.2); c.shake(0.3);
     });
     this.castT = 0.4; playTone(900, 0.12, 'sawtooth', 0.05);
@@ -969,12 +998,12 @@ export class Powers {
     if (!p.onGround) { p.vel.set(p.vel.x * 0.3, -45, p.vel.z * 0.3); p.flying = false; this.leaping = true; this.leapKind = 'amazon'; p.ballistic = true; p.keepBallistic = true; return; }
     this.leapKind = 'amazon'; this.land();
   }
-  repulsor() { this.shoot('orb', { speed: 45, dmg: 5, knock: 10, col: [0.7, 0.95, 1], o: this.ctx.handPos() }); playTone(1100, 0.12, 'sine', 0.06); playTone(500, 0.15, 'triangle', 0.05); }
+  repulsor() { this.shoot('orb', { speed: 45, dmg: 5, knock: 10, blocks: 1.1, blockFilter: id => SOFT(id) || CRACK(id), col: [0.7, 0.95, 1], o: this.ctx.handPos() }); playTone(1100, 0.12, 'sine', 0.06); playTone(500, 0.15, 'triangle', 0.05); }
   missiles() {
     const c = this.ctx, p = c.player(), targets = c.mobsNear(p.pos.x, p.pos.y, p.pos.z, 40).sort((a, b) => a.pos.distanceTo(p.pos) - b.pos.distanceTo(p.pos));
     for (let i = 0; i < 8; i++) c.fx.after(i * 0.07, () => {
       const o = p.pos.clone().add(V3(rnd(0.5), 1.6, rnd(0.5))), d = c.dir().add(V3(rnd(0.5), 0.6, rnd(0.5))).normalize();
-      this.shoot('missile', { o, d, speed: 22, dmg: 4, knock: 8, explode: true, aoe: 2, blocks: 1.3, homing: true, target: targets[i % Math.max(1, targets.length)] || null, life: 4 });
+      this.shoot('missile', { o, d, speed: 22, dmg: 4, knock: 8, explode: true, aoe: 2, blocks: 1.3, ignite: 1.2, homing: true, target: targets[i % Math.max(1, targets.length)] || null, life: 4 });
       playTone(700 - i * 30, 0.08, 'sawtooth', 0.04);
     });
   }
@@ -990,7 +1019,7 @@ export class Powers {
     const c = this.ctx, p = c.player(), d = c.dir(), q = p.pos.clone().add(V3(0, 1.3, 0)).addScaledVector(d, 1.2);
     this.vis('shell', [q.x, q.y, q.z, [1, 1, 1], 4, 0.3, 0.5]);
     this.vis('boom', [q.x, q.y, q.z, d.x, d.y, d.z]);
-    for (let k = 2; k <= 12; k += 2) { const x = q.x + d.x * k, y = q.y + d.y * k, z = q.z + d.z * k; c.fx.after(k * 0.02, () => this.vis('ring', [x, y, z, [1, 1, 1], 1 + k * 0.3, 0.3])); breakSphere(c, x, y, z, 1, id => IS_LEAVES(id) || TYPE[id] === PLANT || id === B.GLASS); }
+    for (let k = 2; k <= 12; k += 2) { const x = q.x + d.x * k, y = q.y + d.y * k, z = q.z + d.z * k; c.fx.after(k * 0.02, () => this.vis('ring', [x, y, z, [1, 1, 1], 1 + k * 0.3, 0.3])); breakSphere(c, x, y, z, 1.3, SOFT); this.fire.douse(x, y, z, 2.5); }
     this.cone(14, 0.6, (m, l) => { c.hitMob(m, 8 - l * 0.3, 24, [p.pos.x, p.pos.y, p.pos.z]); c.statusMob(m, 'stun', 2); });
     c.shake(0.9); c.fovKick(8); playTone(45, 0.8, 'sawtooth', 0.25); playTone(120, 0.3, 'square', 0.12); this.castT = 0.4;
   }
@@ -1009,6 +1038,7 @@ export class Powers {
     this.vis('shell', [q.x, q.y + 1, q.z, [0.7, 0.4, 1], 6 * k, 0.45, 0.5]); this.vis('ring', [q.x, q.y + 0.1, q.z, [0.7, 0.4, 1], 8 * k, 0.5]);
     this.vis('burst', [q.x, q.y + 1, q.z, [[0.7, 0.4, 1], [1, 1, 1]], 60, 8 * k, { grav: 0, life: 0.5 }]);
     this.aoe(q.x, q.y + 1, q.z, 7 * k, 5 + 8 * this.kinetic, 18 * k, 'stun', 1.5);
+    breakSphere(c, q.x, q.y + 1, q.z, 2.6 * k, id => SOFT(id) || (k > 0.9 && CRACK(id)));
     c.shake(0.5 * k); playTone(90, 0.6, 'sawtooth', 0.15); playTone(400, 0.3, 'sine', 0.08);
     this.kinetic = 0;
   }
@@ -1019,6 +1049,7 @@ export class Powers {
       const a = e.clone().addScaledVector(d, 1.2).addScaledVector(right, s * 0.8).add(V3(0, 0.5, 0)), b = e.clone().addScaledVector(d, 1.6).addScaledVector(right, -s * 0.8).add(V3(0, -0.5, 0));
       for (let j = 0; j < 3; j++) this.vis('beam', [a.x, a.y + j * 0.12, a.z, b.x, b.y + j * 0.12, b.z, col, 0.03, 0.12]);
       this.cone(3.5, 0.8, m => c.hitMob(m, this.isOn('berserker') ? 6 : 4, 4, [p.pos.x, p.pos.y, p.pos.z]));
+      breakSphere(c, e.x + d.x * 1.8, e.y + d.y * 1.8, e.z + d.z * 1.8, 1.3, SOFT);
       playTone(1500 - i * 200, 0.05, 'sawtooth', 0.05); playSound('cloth', 'hit');
     });
     this.castT = 0.4;
@@ -1028,11 +1059,11 @@ export class Powers {
     const c = this.ctx, q = c.player().pos;
     for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; this.vis('beam', [q.x, q.y + 1, q.z, q.x + Math.cos(a) * 3, q.y + 1, q.z + Math.sin(a) * 3, [0.9, 0.9, 1], 0.03, 0.2]); }
     this.vis('ring', [q.x, q.y + 1, q.z, [0.9, 0.9, 1], 4, 0.3]);
-    this.aoe(q.x, q.y + 1, q.z, 4, 7, 10, 'stun', 1); playTone(900, 0.2, 'sawtooth', 0.08);
+    this.aoe(q.x, q.y + 1, q.z, 4, 7, 10, 'stun', 1); breakSphere(c, q.x, q.y + 1, q.z, 3.2, SOFT); playTone(900, 0.2, 'sawtooth', 0.08);
   }
   shieldThrow() {
     const c = this.ctx;
-    this.shoot('shield', { speed: 34, dmg: 6, knock: 10, status: 'stun', statusT: 1.5, bounces: 3, boomerang: () => c.handPos(), col: [0.9, 0.9, 1], life: 1.2 });
+    this.shoot('shield', { speed: 34, dmg: 6, knock: 10, status: 'stun', statusT: 1.5, bounces: 3, blocks: 1, blockFilter: SOFT, boomerang: () => c.handPos(), col: [0.9, 0.9, 1], life: 1.2 });
     playTone(600, 0.1, 'triangle', 0.06);
   }
   charge() { const c = this.ctx, d = c.dir(); this.dashDir = V3(d.x, 0, d.z).normalize(); this.dashT = 0.45; this.dashHit = new Set(); c.fovKick(10); playTone(150, 0.3, 'sawtooth', 0.08); this.castT = 0.45; }
@@ -1044,7 +1075,7 @@ export class Powers {
   }
   hammerThrow() {
     const c = this.ctx;
-    this.shoot('hammer', { speed: 36, dmg: 8, knock: 14, status: 'stun', statusT: 1, boomerang: () => c.handPos(), life: 1.1 });
+    this.shoot('hammer', { speed: 36, dmg: 8, knock: 14, status: 'stun', statusT: 1, blocks: 1.4, blockFilter: id => SOFT(id) || CRACK(id), onBlock: (h, pr) => { const P = pr.pos; this.vis('bolt', [P.x + rnd(2), P.y + 14, P.z + rnd(2), P.x, P.y, P.z, this.color, 0.25, 0.6, 1, 0.1]); c.shake(0.3); if (Math.random() < 0.5) this.fire.igniteArea(P.x, P.y, P.z, 1.6, 0.5); }, boomerang: () => c.handPos(), life: 1.1 });
     playTone(200, 0.2, 'sawtooth', 0.08);
   }
   lightning() {
@@ -1080,7 +1111,7 @@ export class Powers {
     for (let i = 0; i < 40; i++) { const s = 18 + Math.random() * 10; c.fx.emit({ x: e.x + rnd(0.8), y: e.y + rnd(0.8), z: e.z + rnd(0.8), vx: d.x * s + rnd(3), vy: d.y * s + rnd(3), vz: d.z * s + rnd(3), life: 0.6, color: [0.85, 0.9, 1], grav: 0, drag: 1, glow: false }); }
     this.visQ.push(['burst', e.x + d.x * 4, e.y, e.z + d.z * 4, [0.85, 0.9, 1], 30, 10, { glow: false, grav: 0, life: 0.5 }]);
     this.cone(16, 0.6, m => { c.hitMob(m, 2, 26, [e.x, e.y - 1, e.z]); });
-    for (let k = 2; k < 12; k += 2) breakSphere(c, e.x + d.x * k, e.y + d.y * k, e.z + d.z * k, 1, id => TYPE[id] === PLANT && id !== B.WEB);
+    for (let k = 2; k < 14; k += 2) { breakSphere(c, e.x + d.x * k, e.y + d.y * k, e.z + d.z * k, 1.3, id => (TYPE[id] === PLANT && id !== B.WEB) || IS_LEAVES(id)); this.fire.douse(e.x + d.x * k, e.y + d.y * k, e.z + d.z * k, 2.5); }
     playSound('sand', 'dig'); playTone(200, 0.4, 'sine', 0.06);
   }
   fireball() {
@@ -1121,6 +1152,7 @@ export class Powers {
     const e = c.eye(), t = V3(a.mob.pos.x, a.mob.pos.y + a.mob.h * 0.7, a.mob.pos.z);
     for (let i = 0; i < 3; i++) c.fx.after(i * 0.25, () => { this.vis('beam', [e.x, e.y, e.z, t.x, t.y, t.z, [1, 0.45, 0.05], 0.14, 0.3]); this.vis('burst', [t.x, t.y, t.z, [[1, 0.6, 0.1], [0.3, 0.3, 0.3]], 20, 3, { grav: -2, life: 0.6 }]); c.hitMob(a.mob, 5, 0, [e.x, e.y, e.z]); });
     c.statusMob(a.mob, 'stun', 4); c.statusMob(a.mob, 'burn', 6); c.overlay('flashred');
+    c.fx.after(0.5, () => this.fire.igniteArea(a.mob.pos.x, a.mob.pos.y, a.mob.pos.z, 1.8, 0.7));
     playTone(50, 1.2, 'sawtooth', 0.15); playTone(66, 1.2, 'sawtooth', 0.1); c.toast('Look into my eyes...'); this.castT = 0.8;
   }
   iceTick(dt) {
@@ -1175,24 +1207,25 @@ export class Powers {
   smokeBomb() {
     const c = this.ctx, q = c.player().pos;
     this.vis('smoke', [q.x, q.y + 1, q.z, 2.5]);
-    this.aoe(q.x, q.y + 1, q.z, 6, 1, 3, 'stun', 3);
+    this.aoe(q.x, q.y + 1, q.z, 6, 1, 3, 'stun', 3); this.fire.douse(q.x, q.y + 1, q.z, 4);
     c.overlay('smoke'); playTone(180, 0.4, 'triangle', 0.1); playSound('sand', 'dig');
   }
   batarang() {
     const c = this.ctx;
-    this.shoot('bat', { speed: 30, dmg: 3, knock: 3, status: 'stun', statusT: 2, boomerang: () => c.handPos(), col: [0.2, 0.2, 0.25], life: 1 });
+    this.shoot('bat', { speed: 30, dmg: 3, knock: 3, status: 'stun', statusT: 2, blocks: 0.8, blockFilter: SOFT, boomerang: () => c.handPos(), col: [0.2, 0.2, 0.25], life: 1 });
     playTone(1000, 0.08, 'triangle', 0.05);
   }
-  photon() { this.shoot('orb', { speed: 48, dmg: 6, knock: 10, aoe: 1.8, col: [1, 0.8, 0.3] }); this.vis('ring', [...this.ctx.handPos().toArray(), [1, 0.8, 0.3], 0.8, 0.2]); playTone(800, 0.15, 'sawtooth', 0.06); }
+  photon() { this.shoot('orb', { speed: 48, dmg: 6, knock: 10, aoe: 1.8, blocks: 1.4, ignite: 1.3, col: [1, 0.8, 0.3] }); this.vis('ring', [...this.ctx.handPos().toArray(), [1, 0.8, 0.3], 0.8, 0.2]); playTone(800, 0.15, 'sawtooth', 0.06); }
   binaryNova() {
     const c = this.ctx, q = c.player().pos, k = 0.6 + this.absorbed;
     this.vis('shell', [q.x, q.y + 1, q.z, [1, 0.8, 0.3], 10 * k, 0.6, 0.6]); this.vis('ring', [q.x, q.y + 0.3, q.z, [1, 0.7, 0.2], 14 * k, 0.8]);
     this.vis('burst', [q.x, q.y + 1, q.z, [[1, 0.9, 0.5], [1, 0.6, 0.1], [1, 1, 1]], 150, 12 * k, { grav: 0, life: 0.8 }]);
     this.aoe(q.x, q.y + 1, q.z, 10 * k, 12 + 14 * this.absorbed, 20, 'stun', 2);
+    breakSphere(c, q.x, q.y + 1, q.z, 3.2 * k, id => !OPQ_SAFE.has(id)); this.fire.igniteArea(q.x, q.y + 1, q.z, 7 * k, 0.3);
     c.fx.flash = 1; c.shake(1); c.fovKick(12); playTone(40, 1.2, 'sawtooth', 0.25);
     this.absorbed = 0;
   }
-  eldritch() { const col = this.color; this.shoot('orb', { speed: 40, dmg: 5, knock: 7, col }); this.vis('ring', [...this.ctx.handPos().toArray(), col, 0.6, 0.25]); playTone(600 + Math.random() * 200, 0.12, 'triangle', 0.06); }
+  eldritch() { const col = this.color; this.shoot('orb', { speed: 40, dmg: 5, knock: 7, blocks: 1.2, blockFilter: SOFT, col }); this.vis('ring', [...this.ctx.handPos().toArray(), col, 0.6, 0.25]); playTone(600 + Math.random() * 200, 0.12, 'triangle', 0.06); }
   portal() {
     const c = this.ctx, p = c.player(), a = this.aim(80);
     let t = a.point.clone(); if (a.hit) { t.set(a.hit.x + 0.5 + a.hit.nx, a.hit.y + Math.max(0, a.hit.ny), a.hit.z + 0.5 + a.hit.nz); }
@@ -1269,13 +1302,13 @@ export class Powers {
     playTone(2000, 0.3, 'square', 0.02);
   }
   pymDisc() { this.shoot('disc', { speed: 32, dmg: 3, knock: 4, status: 'stun', statusT: 3, col: [1, 0.25, 0.2] }); playTone(1200, 0.08, 'sine', 0.05); }
-  trident() { const c = this.ctx; this.shoot('trident', { speed: 40, dmg: 8, knock: 10, boomerang: () => c.handPos(), col: [1, 0.85, 0.3], life: 1.1 }); playTone(500, 0.12, 'triangle', 0.06); }
+  trident() { const c = this.ctx; this.shoot('trident', { speed: 40, dmg: 8, knock: 10, blocks: 1, blockFilter: SOFT, boomerang: () => c.handPos(), col: [1, 0.85, 0.3], life: 1.1 }); playTone(500, 0.12, 'triangle', 0.06); }
   tidalWave() {
     const c = this.ctx, p = c.player(), d = c.dir(), hx = d.x, hz = d.z, l = Math.hypot(hx, hz) || 1, rx = -hz / l, rz = hx / l;
     for (let k = 1; k <= 8; k++) c.fx.after(k * 0.07, () => {
       const cx = p.pos.x + hx / l * k * 2, cz = p.pos.z + hz / l * k * 2;
       for (let s = -3; s <= 3; s++) this.vis('burst', [cx + rx * s, p.pos.y + 0.5, cz + rz * s, [[0.35, 0.65, 1], [0.8, 0.95, 1]], 6, 3, { glow: false, grav: 8, up: 4, life: 0.8 }]);
-      this.aoe(cx, p.pos.y + 1, cz, 3, 3, 16, null); this.fire.douse(cx, p.pos.y + 0.5, cz, 4);
+      this.aoe(cx, p.pos.y + 1, cz, 3, 3, 16, null); this.fire.douse(cx, p.pos.y + 0.5, cz, 4); breakSphere(c, cx, p.pos.y + 1, cz, 2.4, id => (TYPE[id] === PLANT && id !== B.WEB) || IS_LEAVES(id));
     });
     playSound('sand', 'dig'); playTone(120, 0.8, 'sine', 0.08);
   }
@@ -1317,6 +1350,9 @@ export class Powers {
 }
 const OPQ_SAFE = new Set([B.BEDROCK, B.CHEST, B.ALTAR_DOOM, B.ALTAR_GOLEM, B.ALTAR_QUEEN, B.WATER]);
 const SOLIDISH = id => TYPE[id] !== LIQUID && TYPE[id] !== PLANT;
+// Things a lighter hit still smashes: leaves, plants, glass and ice.
+const SOFT = id => IS_LEAVES(id) || (TYPE[id] === PLANT && id !== B.WEB) || id === B.GLASS || id === B.ICE;
+const CRACK = id => !OPQ_SAFE.has(id) && (BLOCKS[id].hardness ?? 9) <= 1.5;
 function boxHitsPlayer(p, x, y, z) { return x + 1 > p.pos.x - 0.3 && x < p.pos.x + 0.3 && y + 1 > p.pos.y && y < p.pos.y + 1.8 && z + 1 > p.pos.z - 0.3 && z < p.pos.z + 0.3; }
 
 // ---------- Shared one-shot effects ----------

@@ -81,7 +81,7 @@ export class Arena {
   }
 
   // ---------- attacker side ----------
-  send(m) { this.ctx.net.sendCustom({ t: 'pvp', ...m }); }
+  send(m) { this.ctx.net.sendCustom({ ...m, t: 'pvp' }); }
   hit(p, dmg, knock, from) {
     if (!this.active || !(dmg > 0 || knock > 0)) return;
     const f = from || [this.ctx.me().pos.x, this.ctx.me().pos.y, this.ctx.me().pos.z];
@@ -93,7 +93,7 @@ export class Arena {
     this.showMark(false);
     playTone(1100, 0.05, 'square', 0.05); playTone(520, 0.08, 'triangle', 0.05);
   }
-  status(p, s, t) { if (this.active && STATUS_CAP[s]) this.send({ k: 'st', to: p.id, s, t: Math.min(+t || 1, 8) }); }
+  status(p, s, t) { if (this.active && STATUS_CAP[s]) this.send({ k: 'st', to: p.id, s, d: Math.min(+t || 1, 8) }); }
   pull(p, to) { if (this.active) this.send({ k: 'pull', to: p.id, p: [to.x, to.y, to.z].map(v => +v.toFixed(2)) }); }
 
   // ---------- network ----------
@@ -105,7 +105,7 @@ export class Arena {
     if (m.to !== me) return true;
     if (this.ctx.state() !== 'playing' || this.koT > 0) return false;
     if (m.k === 'hit') this.takeHit(m, from);
-    else if (m.k === 'st') this.addStatus(m.s, +m.t || 1);
+    else if (m.k === 'st') this.addStatus(m.s, +m.d || 1);
     else if (m.k === 'pull' && Array.isArray(m.p)) { const p = this.ctx.me(), d = V3(m.p[0] - p.pos.x, m.p[1] - p.pos.y, m.p[2] - p.pos.z), l = d.length(); if (l > 1) { p.vel.copy(d.multiplyScalar(Math.min(22, l * 2.2) / l)); p.vel.y += 3; p.ballistic = true; } }
     return false;
   }
