@@ -3,15 +3,38 @@ export const TILES = [
   'grass_top', 'grass_side', 'dirt', 'stone', 'cobble', 'sand', 'log_side', 'log_top', 'leaves', 'planks',
   'glass', 'water', 'bedrock', 'brick', 'snow', 'snow_side', 'gravel', 'coal_ore', 'iron_ore',
   'wool_white', 'wool_red', 'wool_blue', 'wool_yellow', 'wool_green', 'wool_black', 'glow', 'ice',
+  // biomes & trees
+  'birch_side', 'birch_top', 'birch_leaves', 'spruce_side', 'spruce_top', 'spruce_leaves',
+  'jungle_side', 'jungle_top', 'jungle_leaves', 'acacia_side', 'acacia_top', 'acacia_leaves',
+  'cactus_side', 'cactus_top', 'sandstone_side', 'sandstone_top', 'red_sand',
+  'terra_orange', 'terra_red', 'terra_yellow', 'terra_white', 'terra_brown',
+  'dry_grass_top', 'dry_grass_side', 'lush_grass_top', 'lush_grass_side', 'swamp_grass_top', 'swamp_grass_side',
+  'snow_block', 'packed_ice', 'pumpkin_side', 'pumpkin_top', 'melon_side', 'melon_top',
+  // plants (drawn as crossed quads)
+  'tall_grass', 'fern', 'flower_red', 'flower_yellow', 'flower_blue', 'flower_white', 'dead_bush',
+  'mushroom_red', 'mushroom_brown', 'web', 'dry_tall_grass',
+  // structures, ores & secrets
+  'mossy_cobble', 'stone_brick', 'cracked_brick', 'mossy_brick', 'chiseled', 'gold_ore', 'diamond_ore', 'obsidian',
+  'doom_steel', 'doom_trim', 'chest_side', 'chest_top', 'altar_golem', 'altar_queen', 'altar_doom', 'altar_top',
+  'bookshelf', 'gold_block', 'diamond_block', 'lantern',
 ];
 const T = Object.fromEntries(TILES.map((n, i) => [n, i]));
 
-export const OPAQUE = 0, CUTOUT = 1, LIQUID = 2, TRANSLUCENT = 3;
+export const OPAQUE = 0, CUTOUT = 1, LIQUID = 2, TRANSLUCENT = 3, PLANT = 4;
 
 export const B = {
   AIR: 0, GRASS: 1, DIRT: 2, STONE: 3, COBBLE: 4, SAND: 5, LOG: 6, LEAVES: 7, PLANKS: 8, GLASS: 9,
   WATER: 10, BEDROCK: 11, BRICK: 12, SNOW: 13, GRAVEL: 14, COAL: 15, IRON: 16,
   WOOL_WHITE: 17, WOOL_RED: 18, WOOL_BLUE: 19, WOOL_YELLOW: 20, WOOL_GREEN: 21, WOOL_BLACK: 22, GLOW: 23, ICE: 24,
+  BIRCH_LOG: 25, BIRCH_LEAVES: 26, SPRUCE_LOG: 27, SPRUCE_LEAVES: 28, JUNGLE_LOG: 29, JUNGLE_LEAVES: 30,
+  ACACIA_LOG: 31, ACACIA_LEAVES: 32, CACTUS: 33, SANDSTONE: 34, RED_SAND: 35,
+  TERRA_ORANGE: 36, TERRA_RED: 37, TERRA_YELLOW: 38, TERRA_WHITE: 39, TERRA_BROWN: 40,
+  DRY_GRASS: 41, LUSH_GRASS: 42, SWAMP_GRASS: 43, SNOW_BLOCK: 44, PACKED_ICE: 45, PUMPKIN: 46, MELON: 47,
+  TALL_GRASS: 48, FERN: 49, FLOWER_RED: 50, FLOWER_YELLOW: 51, FLOWER_BLUE: 52, FLOWER_WHITE: 53, DEAD_BUSH: 54,
+  MUSHROOM_RED: 55, MUSHROOM_BROWN: 56, WEB: 57, DRY_TALL_GRASS: 58,
+  MOSSY_COBBLE: 59, STONE_BRICK: 60, CRACKED_BRICK: 61, MOSSY_BRICK: 62, CHISELED: 63, GOLD_ORE: 64, DIAMOND_ORE: 65,
+  OBSIDIAN: 66, DOOM_STEEL: 67, DOOM_TRIM: 68, CHEST: 69, ALTAR_GOLEM: 70, ALTAR_QUEEN: 71, ALTAR_DOOM: 72,
+  BOOKSHELF: 73, GOLD_BLOCK: 74, DIAMOND_BLOCK: 75, LANTERN: 76, GHOST_BRICK: 77,
 };
 
 export const BLOCKS = [];
@@ -23,16 +46,18 @@ function def(id, name, tiles, o = {}) {
     id, name, top: T[t[0]], bottom: T[t[1]], side: T[t[2]],
     type: o.type ?? OPAQUE, solid: o.solid ?? true, hardness: o.hardness ?? 1,
     drop: o.drop === undefined ? id : o.drop, emissive: !!o.emissive, sound: o.sound || 'stone',
+    hidden: !!o.hidden,
   };
 }
+const plant = (id, name, tile, o = {}) => def(id, name, tile, { type: PLANT, solid: false, hardness: 0.05, sound: 'grass', ...o });
 
 def(B.GRASS, 'Grass Block', ['grass_top', 'dirt', 'grass_side'], { hardness: 0.9, drop: B.DIRT, sound: 'grass' });
 def(B.DIRT, 'Dirt', 'dirt', { hardness: 0.75, sound: 'grass' });
 def(B.STONE, 'Stone', 'stone', { hardness: 2.5, drop: B.COBBLE });
 def(B.COBBLE, 'Cobblestone', 'cobble', { hardness: 3 });
 def(B.SAND, 'Sand', 'sand', { hardness: 0.75, sound: 'sand' });
-def(B.LOG, 'Log', ['log_top', 'log_top', 'log_side'], { hardness: 2, sound: 'wood' });
-def(B.LEAVES, 'Leaves', 'leaves', { type: CUTOUT, hardness: 0.3, drop: 0, sound: 'grass' });
+def(B.LOG, 'Oak Log', ['log_top', 'log_top', 'log_side'], { hardness: 2, sound: 'wood' });
+def(B.LEAVES, 'Oak Leaves', 'leaves', { type: CUTOUT, hardness: 0.3, drop: 0, sound: 'grass' });
 def(B.PLANKS, 'Planks', 'planks', { hardness: 2, sound: 'wood' });
 def(B.GLASS, 'Glass', 'glass', { type: CUTOUT, hardness: 0.45, drop: 0, sound: 'glass' });
 def(B.WATER, 'Water', 'water', { type: LIQUID, solid: false, hardness: Infinity, drop: 0, sound: 'water' });
@@ -51,6 +76,63 @@ def(B.WOOL_BLACK, 'Black Wool', 'wool_black', { hardness: 1.2, sound: 'cloth' })
 def(B.GLOW, 'Glow Lamp', 'glow', { hardness: 0.45, emissive: true, sound: 'glass' });
 def(B.ICE, 'Ice', 'ice', { type: TRANSLUCENT, hardness: 0.5, sound: 'glass' });
 
+def(B.BIRCH_LOG, 'Birch Log', ['birch_top', 'birch_top', 'birch_side'], { hardness: 2, sound: 'wood' });
+def(B.BIRCH_LEAVES, 'Birch Leaves', 'birch_leaves', { type: CUTOUT, hardness: 0.3, drop: 0, sound: 'grass' });
+def(B.SPRUCE_LOG, 'Spruce Log', ['spruce_top', 'spruce_top', 'spruce_side'], { hardness: 2, sound: 'wood' });
+def(B.SPRUCE_LEAVES, 'Spruce Needles', 'spruce_leaves', { type: CUTOUT, hardness: 0.3, drop: 0, sound: 'grass' });
+def(B.JUNGLE_LOG, 'Jungle Log', ['jungle_top', 'jungle_top', 'jungle_side'], { hardness: 2, sound: 'wood' });
+def(B.JUNGLE_LEAVES, 'Jungle Leaves', 'jungle_leaves', { type: CUTOUT, hardness: 0.3, drop: 0, sound: 'grass' });
+def(B.ACACIA_LOG, 'Acacia Log', ['acacia_top', 'acacia_top', 'acacia_side'], { hardness: 2, sound: 'wood' });
+def(B.ACACIA_LEAVES, 'Acacia Leaves', 'acacia_leaves', { type: CUTOUT, hardness: 0.3, drop: 0, sound: 'grass' });
+def(B.CACTUS, 'Cactus', ['cactus_top', 'cactus_top', 'cactus_side'], { hardness: 0.4, sound: 'cloth' });
+def(B.SANDSTONE, 'Sandstone', ['sandstone_top', 'sandstone_top', 'sandstone_side'], { hardness: 1.6 });
+def(B.RED_SAND, 'Red Sand', 'red_sand', { hardness: 0.75, sound: 'sand' });
+def(B.TERRA_ORANGE, 'Orange Clay', 'terra_orange', { hardness: 1.4 });
+def(B.TERRA_RED, 'Red Clay', 'terra_red', { hardness: 1.4 });
+def(B.TERRA_YELLOW, 'Yellow Clay', 'terra_yellow', { hardness: 1.4 });
+def(B.TERRA_WHITE, 'White Clay', 'terra_white', { hardness: 1.4 });
+def(B.TERRA_BROWN, 'Brown Clay', 'terra_brown', { hardness: 1.4 });
+def(B.DRY_GRASS, 'Savanna Grass', ['dry_grass_top', 'dirt', 'dry_grass_side'], { hardness: 0.9, drop: B.DIRT, sound: 'grass' });
+def(B.LUSH_GRASS, 'Jungle Grass', ['lush_grass_top', 'dirt', 'lush_grass_side'], { hardness: 0.9, drop: B.DIRT, sound: 'grass' });
+def(B.SWAMP_GRASS, 'Swamp Grass', ['swamp_grass_top', 'dirt', 'swamp_grass_side'], { hardness: 0.9, drop: B.DIRT, sound: 'grass' });
+def(B.SNOW_BLOCK, 'Snow', 'snow_block', { hardness: 0.4, sound: 'cloth' });
+def(B.PACKED_ICE, 'Packed Ice', 'packed_ice', { hardness: 0.8, sound: 'glass' });
+def(B.PUMPKIN, 'Pumpkin', ['pumpkin_top', 'pumpkin_top', 'pumpkin_side'], { hardness: 1, sound: 'wood' });
+def(B.MELON, 'Melon', ['melon_top', 'melon_top', 'melon_side'], { hardness: 1, sound: 'wood' });
+
+plant(B.TALL_GRASS, 'Tall Grass', 'tall_grass', { drop: 0 });
+plant(B.FERN, 'Fern', 'fern', { drop: 0 });
+plant(B.FLOWER_RED, 'Red Flower', 'flower_red');
+plant(B.FLOWER_YELLOW, 'Yellow Flower', 'flower_yellow');
+plant(B.FLOWER_BLUE, 'Blue Flower', 'flower_blue');
+plant(B.FLOWER_WHITE, 'White Flower', 'flower_white');
+plant(B.DEAD_BUSH, 'Dead Bush', 'dead_bush', { drop: 0 });
+plant(B.MUSHROOM_RED, 'Red Mushroom', 'mushroom_red');
+plant(B.MUSHROOM_BROWN, 'Brown Mushroom', 'mushroom_brown');
+plant(B.WEB, 'Web', 'web', { hardness: 0.6, sound: 'cloth' });
+plant(B.DRY_TALL_GRASS, 'Dry Grass', 'dry_tall_grass', { drop: 0 });
+
+def(B.MOSSY_COBBLE, 'Mossy Cobblestone', 'mossy_cobble', { hardness: 3 });
+def(B.STONE_BRICK, 'Stone Bricks', 'stone_brick', { hardness: 3 });
+def(B.CRACKED_BRICK, 'Cracked Stone Bricks', 'cracked_brick', { hardness: 2.5 });
+def(B.MOSSY_BRICK, 'Mossy Stone Bricks', 'mossy_brick', { hardness: 3 });
+def(B.CHISELED, 'Chiseled Stone', 'chiseled', { hardness: 3 });
+def(B.GOLD_ORE, 'Gold Ore', 'gold_ore', { hardness: 4 });
+def(B.DIAMOND_ORE, 'Diamond Ore', 'diamond_ore', { hardness: 5 });
+def(B.OBSIDIAN, 'Obsidian', 'obsidian', { hardness: 12 });
+def(B.DOOM_STEEL, 'Doom Steel', 'doom_steel', { hardness: 10 });
+def(B.DOOM_TRIM, 'Doom Trim', 'doom_trim', { hardness: 10 });
+def(B.CHEST, 'Treasure Chest', ['chest_top', 'chest_top', 'chest_side'], { hardness: 2, sound: 'wood', drop: 0 });
+def(B.ALTAR_GOLEM, 'Golem Altar', ['altar_top', 'obsidian', 'altar_golem'], { hardness: Infinity, drop: 0, emissive: true });
+def(B.ALTAR_QUEEN, 'Hive Altar', ['altar_top', 'obsidian', 'altar_queen'], { hardness: Infinity, drop: 0, emissive: true });
+def(B.ALTAR_DOOM, 'Doom Throne Altar', ['altar_top', 'obsidian', 'altar_doom'], { hardness: Infinity, drop: 0, emissive: true });
+def(B.BOOKSHELF, 'Bookshelf', ['planks', 'planks', 'bookshelf'], { hardness: 1.5, sound: 'wood' });
+def(B.GOLD_BLOCK, 'Gold Block', 'gold_block', { hardness: 4 });
+def(B.DIAMOND_BLOCK, 'Diamond Block', 'diamond_block', { hardness: 5 });
+def(B.LANTERN, 'Lantern', 'lantern', { hardness: 0.5, emissive: true, sound: 'glass' });
+// Looks exactly like stone bricks, but you can walk straight through it. Secret doors!
+def(B.GHOST_BRICK, 'Secret Wall', 'stone_brick', { solid: false, hardness: 0.5, hidden: true });
+
 // Fast lookup tables used by the mesher and physics.
 export const TYPE = new Int8Array(256).fill(-1);
 export const SOLID = new Uint8Array(256);
@@ -61,4 +143,7 @@ for (const b of BLOCKS) {
 }
 OPQ[0] = 0;
 
-export const CREATIVE_LIST = BLOCKS.filter(b => b && b.id !== 0).map(b => b.id);
+export const IS_PLANT = id => TYPE[id] === PLANT;
+export const IS_LEAVES = id => id === B.LEAVES || id === B.BIRCH_LEAVES || id === B.SPRUCE_LEAVES || id === B.JUNGLE_LEAVES || id === B.ACACIA_LEAVES;
+const NOT_IN_CREATIVE = new Set([B.ALTAR_GOLEM, B.ALTAR_QUEEN, B.ALTAR_DOOM, B.GHOST_BRICK]);
+export const CREATIVE_LIST = BLOCKS.filter(b => b && b.id !== 0 && !NOT_IN_CREATIVE.has(b.id)).map(b => b.id);

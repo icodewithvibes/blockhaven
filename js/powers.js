@@ -1,21 +1,149 @@
-// Super-powers. Pick one in the Skin menu; effect colours come from your skin.
+// Hero kits: every hero has four canon abilities on F / G / C / X plus a passive.
+// Effects use the skin's colour where it makes sense, and every visual is replayed for other players.
 import * as THREE from '../vendor/three.module.min.js';
-import { B, BLOCKS, TYPE, LIQUID } from './blocks.js';
+import { B, BLOCKS, TYPE, LIQUID, PLANT, IS_LEAVES } from './blocks.js';
 import { playTone, playSound } from './audio.js';
 
-export const POWERS = {
-  none: { name: 'No power', desc: '' },
-  speed: { name: 'Speedster', desc: 'F: toggle speed mode. Hold R / double-tap W for full speed. Runs up walls of 1 block and across water, with a lightning trail and after-images.' },
-  flight: { name: 'Flight', desc: 'F: take off / land. Hold R to boost (sonic boom). Space/Shift go up/down.' },
-  strength: { name: 'Super Strength', desc: 'Punches break any block instantly and launch animals. F: giant leap, then a ground-slam crater when you land.' },
-  pyro: { name: 'Pyro', desc: 'F: hurl fireballs that explode on impact. Hands burn while charged.' },
-  cryo: { name: 'Cryo', desc: 'Hold F: freeze beam. Freezes water into ice and builds ice walls.' },
-  blink: { name: 'Blink', desc: 'F: teleport to where you look (up to 40 blocks).' },
-  storm: { name: 'Storm', desc: 'F: call down lightning where you look. Static crackles around you.' },
-};
-const DEFAULT_COLOR = { speed: [1, 0.8, 0.15], flight: [0.5, 0.8, 1], strength: [1, 0.85, 0.4], pyro: [1, 0.45, 0.1], cryo: [0.55, 0.9, 1], blink: [0.75, 0.35, 1], storm: [0.6, 0.75, 1], none: [1, 1, 1] };
+export const KEYS = ['F', 'G', 'C', 'X'];
 
-// Pick the most vivid colour from the skin's torso/arms/legs (e.g. red suit -> red lightning).
+// ---------- Ability catalogue ----------
+// type: tap (press once) | hold (while held) | toggle (on/off) | timed (on for `dur` seconds)
+const A = {
+  // Speedster
+  speedForce: { name: 'Speed Force', type: 'toggle', cd: 0.3, icon: '⚡', desc: 'Run at super-speed: lightning trail, run up walls, across water.' },
+  phase: { name: 'Phase', type: 'hold', cd: 0.5, icon: '≋', desc: 'Vibrate your molecules and walk straight through walls.' },
+  timeSlow: { name: 'Time Slow', type: 'timed', dur: 8, cd: 20, icon: '◷', desc: 'Move so fast the world crawls in slow motion.' },
+  lightningThrow: { name: 'Lightning Throw', type: 'tap', cd: 2.5, icon: '↯', desc: 'Spin up a bolt of Speed Force lightning and hurl it.' },
+  // Spider
+  webSwing: { name: 'Web Swing', type: 'hold', cd: 0.2, icon: '🕸', desc: 'Hold to swing from a web line. Let go to fly off with your momentum.' },
+  webShot: { name: 'Web Shot', type: 'tap', cd: 0.5, icon: '◎', desc: 'Web up animals and bosses, or plaster webs on blocks.' },
+  wallCrawl: { name: 'Wall Crawl', type: 'toggle', cd: 0.3, icon: '▦', desc: 'Stick to walls and climb them (W/Space up, Shift down).' },
+  webZip: { name: 'Web Zip', type: 'tap', cd: 1, icon: '➶', desc: 'Zip straight to where you aim.' },
+  // Kryptonian
+  flight: { name: 'Flight', type: 'toggle', cd: 0.3, icon: '✈', desc: 'Fly. Hold R / double-tap W to break the sound barrier.' },
+  heatVision: { name: 'Heat Vision', type: 'hold', cd: 0.3, icon: '◉', desc: 'Twin red eye beams: melt ice, scorch wood, turn sand to glass.' },
+  freezeBreath: { name: 'Freeze Breath', type: 'hold', cd: 0.3, icon: '❄', desc: 'A freezing gale that ices water and freezes animals solid.' },
+  xray: { name: 'X-Ray Vision', type: 'timed', dur: 10, cd: 14, icon: '◈', desc: 'See ores, chests and altars through rock.' },
+  // Amazon
+  lasso: { name: 'Lasso of Truth', type: 'tap', cd: 1.2, icon: '➰', desc: 'Rope a target and drag it to you.' },
+  bracers: { name: 'Bracers', type: 'hold', cd: 0.3, icon: '⛨', desc: 'Cross your bracers: block all damage and deflect blasts.' },
+  groundStrike: { name: 'Ground Strike', type: 'tap', cd: 4, icon: '✸', desc: 'Dive and smash the ground with a huge shockwave.' },
+  // Armour
+  jetFlight: { name: 'Repulsor Flight', type: 'toggle', cd: 0.3, icon: '✈', desc: 'Fly on boot jets. Boost breaks the sound barrier.' },
+  repulsor: { name: 'Repulsor', type: 'tap', cd: 0.35, icon: '◌', desc: 'Palm blast.' },
+  unibeam: { name: 'Unibeam', type: 'hold', cd: 1, icon: '◍', desc: 'Massive chest beam that bores through anything.' },
+  missiles: { name: 'Micro-Missiles', type: 'tap', cd: 6, icon: '⇶', desc: 'A swarm of homing missiles.' },
+  // Hulk
+  megaLeap: { name: 'Mega Leap', type: 'tap', cd: 1.5, icon: '⤒', desc: 'Leap fifty blocks and crater the ground when you land.' },
+  thunderclap: { name: 'Thunderclap', type: 'tap', cd: 3, icon: '◖◗', desc: 'Clap so hard it blasts everything in front of you away.' },
+  rage: { name: 'Rage', type: 'timed', dur: 12, cd: 25, icon: '☢', desc: 'The madder you get, the stronger you get.' },
+  boulder: { name: 'Boulder Throw', type: 'tap', cd: 2, icon: '⬢', desc: 'Rip up the ground and throw it.' },
+  // Panther
+  pounce: { name: 'Pounce', type: 'tap', cd: 1.2, icon: '⤳', desc: 'Leap at your prey.' },
+  kineticBurst: { name: 'Kinetic Burst', type: 'tap', cd: 4, icon: '✺', desc: 'Release stored kinetic energy. Hits you deal and take charge it up.' },
+  clawCombo: { name: 'Claw Combo', type: 'tap', cd: 0.8, icon: '≡', desc: 'Three vibranium claw slashes.' },
+  // Captain
+  shieldThrow: { name: 'Shield Throw', type: 'tap', cd: 1.2, icon: '⛭', desc: 'Throw the shield: it ricochets between targets and comes back.' },
+  shieldBlock: { name: 'Shield Block', type: 'hold', cd: 0.3, icon: '⛨', desc: 'Block all damage and deflect blasts.' },
+  charge: { name: 'Shield Charge', type: 'tap', cd: 2, icon: '➤', desc: 'Charge forward, bowling everything over.' },
+  shieldSlam: { name: 'Shield Slam', type: 'tap', cd: 4, icon: '✪', desc: 'Slam the shield down: a stunning star-burst.' },
+  // Thunder god
+  hammerThrow: { name: 'Hammer Throw', type: 'tap', cd: 1, icon: '⚒', desc: 'Throw the hammer. It always comes back.' },
+  lightning: { name: 'Lightning', type: 'tap', cd: 1, icon: 'ϟ', desc: 'Call lightning down where you aim.' },
+  hammerFlight: { name: 'Hammer Flight', type: 'toggle', cd: 0.3, icon: '✈', desc: 'Spin the hammer and fly.' },
+  godBlast: { name: 'God Blast', type: 'tap', cd: 10, icon: '☇', desc: 'Raise the hammer, take the storm into you, and unleash it.' },
+  // Storm
+  windGust: { name: 'Wind Gust', type: 'tap', cd: 1.5, icon: '≈', desc: 'A gale that blows everything away.' },
+  thunderstorm: { name: 'Thunderstorm', type: 'timed', dur: 10, cd: 25, icon: '☈', desc: 'Lightning strikes everything around you.' },
+  // Pyro
+  flameOn: { name: 'Flame On!', type: 'toggle', cd: 0.3, icon: '🔥', desc: 'Burst into flame and fly.' },
+  fireball: { name: 'Fireball', type: 'tap', cd: 0.45, icon: '●', desc: 'Exploding fireball.' },
+  flameNova: { name: 'Flame Nova', type: 'tap', cd: 4, icon: '✹', desc: 'A ring of fire bursts out around you.' },
+  supernova: { name: 'Supernova', type: 'tap', cd: 30, icon: '☀', desc: 'Go nova. Enormous explosion.' },
+  // Hellfire rider
+  chainWhip: { name: 'Chain Whip', type: 'tap', cd: 0.8, icon: '⛓', desc: 'Lash a burning chain across everything in front of you.' },
+  hellfire: { name: 'Hellfire', type: 'tap', cd: 0.6, icon: '●', desc: 'A blast of hellfire.' },
+  hellRide: { name: 'Hellfire Ride', type: 'toggle', cd: 0.3, icon: '☠', desc: 'Tear across land and water on hellfire wheels.' },
+  penance: { name: 'Penance Stare', type: 'tap', cd: 8, icon: '◉', desc: 'Look into its soul: stuns and burns the target.' },
+  // Cryo
+  iceSlide: { name: 'Ice Slide', type: 'toggle', cd: 0.3, icon: '⛸', desc: 'Build an ice path as you go (Space up, Shift down).' },
+  freezeBeam: { name: 'Freeze Beam', type: 'hold', cd: 0.2, icon: '❄', desc: 'Freeze beam: ice walls, frozen water, frozen animals.' },
+  iceWall: { name: 'Ice Wall', type: 'tap', cd: 2, icon: '▥', desc: 'Raise a wall of ice.' },
+  frostNova: { name: 'Frost Nova', type: 'tap', cd: 6, icon: '✻', desc: 'Freeze everything around you.' },
+  // Teleporter
+  blink: { name: 'Bamf', type: 'tap', cd: 0.6, icon: '✦', desc: 'Teleport where you look.' },
+  blinkStrike: { name: 'Blink Strike', type: 'tap', cd: 2, icon: '✧', desc: 'Teleport behind a target and strike.' },
+  smokeBomb: { name: 'Smoke Bomb', type: 'tap', cd: 4, icon: '☁', desc: 'Vanish in a cloud of smoke, stunning everything nearby.' },
+  // Gadgets
+  grapple: { name: 'Grapple Gun', type: 'tap', cd: 1, icon: '⚓', desc: 'Fire a grapple line and reel yourself in.' },
+  batarang: { name: 'Batarang', type: 'tap', cd: 0.8, icon: '⋀', desc: 'Stuns and returns.' },
+  detective: { name: 'Detective Mode', type: 'timed', dur: 12, cd: 14, icon: '◈', desc: 'Highlights animals, chests and secrets through walls.' },
+  // Cosmic
+  binaryFlight: { name: 'Binary Flight', type: 'toggle', cd: 0.3, icon: '✈', desc: 'Fly wreathed in cosmic fire.' },
+  photon: { name: 'Photon Blast', type: 'tap', cd: 0.4, icon: '✶', desc: 'Photon blast from your fists.' },
+  absorb: { name: 'Absorb', type: 'hold', cd: 0.3, icon: '⛨', desc: 'Absorb energy: blocks damage and charges Binary Nova.' },
+  binaryNova: { name: 'Binary Nova', type: 'tap', cd: 12, icon: '✺', desc: 'Release everything you absorbed.' },
+  // Mystic
+  levitate: { name: 'Levitation', type: 'toggle', cd: 0.3, icon: '☯', desc: 'Float on mystic energy.' },
+  eldritch: { name: 'Eldritch Bolts', type: 'tap', cd: 0.35, icon: '✴', desc: 'Bolts of mystic energy.' },
+  portal: { name: 'Sling Ring', type: 'tap', cd: 2, icon: '◯', desc: 'Open a sparking portal and step through to where you aim (80 blocks).' },
+  mysticShield: { name: 'Shield of Seraphim', type: 'hold', cd: 0.3, icon: '⛨', desc: 'A rune shield blocks everything.' },
+  // Claws
+  berserker: { name: 'Berserker', type: 'timed', dur: 10, cd: 20, icon: '☢', desc: 'Berserker rage: faster, harder hits.' },
+  clawSlash: { name: 'Claw Slash', type: 'tap', cd: 0.5, icon: '≡', desc: 'Adamantium claws. Snikt!' },
+  clawSpin: { name: 'Claw Spin', type: 'tap', cd: 3, icon: '✷', desc: 'Spin attack hitting everything around you.' },
+  // Lantern
+  lanternFlight: { name: 'Ring Flight', type: 'toggle', cd: 0.3, icon: '✈', desc: 'Fly in a green aura.' },
+  constructHammer: { name: 'Construct Hammer', type: 'tap', cd: 2, icon: '⚒', desc: 'A giant glowing hammer smashes down where you aim.' },
+  constructWall: { name: 'Construct Wall', type: 'tap', cd: 3, icon: '▥', desc: 'A wall of solid light (vanishes after 12 s).' },
+  lanternBeam: { name: 'Ring Beam', type: 'hold', cd: 0.3, icon: '◍', desc: 'A beam of willpower.' },
+  // Size shifter
+  shrink: { name: 'Shrink', type: 'toggle', cd: 0.5, icon: '▾', desc: 'Shrink to ant size: fit through 1-block gaps.' },
+  grow: { name: 'Giant', type: 'toggle', cd: 0.5, icon: '▴', desc: 'Grow giant: huge steps, huge stomps.' },
+  antSwarm: { name: 'Ant Swarm', type: 'tap', cd: 5, icon: '⁂', desc: 'Send a swarm of ants after the nearest target.' },
+  pymDisc: { name: 'Pym Disc', type: 'tap', cd: 1, icon: '◐', desc: 'A disc that stuns what it hits.' },
+  // Ocean
+  trident: { name: 'Trident', type: 'tap', cd: 1, icon: 'Ψ', desc: 'Throw the trident; it returns.' },
+  tidalWave: { name: 'Tidal Wave', type: 'tap', cd: 5, icon: '≋', desc: 'A wall of water crashes forward.' },
+  waterJet: { name: 'Water Jet', type: 'hold', cd: 0.3, icon: '◍', desc: 'A blasting jet of water.' },
+  seaLeap: { name: 'Sea Leap', type: 'tap', cd: 1.5, icon: '⤒', desc: 'Burst out of the water in a huge leap.' },
+};
+export const ABILITIES = A;
+
+export const KITS = {
+  none: { name: 'No powers', ab: [], passive: '' },
+  speedster: { name: 'Speedster', ab: ['speedForce', 'phase', 'timeSlow', 'lightningThrow'], passive: 'Punches thrown at full speed hit like a truck.', trail: 'speed' },
+  spider: { name: 'Spider Powers', ab: ['webSwing', 'webShot', 'wallCrawl', 'webZip'], passive: 'Spider-sense tingles when danger is near.' },
+  kryptonian: { name: 'Kryptonian', ab: ['flight', 'heatVision', 'freezeBreath', 'xray'], passive: 'Super-strong punches. No fall damage.', trail: 'flight' },
+  amazon: { name: 'Amazon Warrior', ab: ['flight', 'lasso', 'bracers', 'groundStrike'], passive: 'Strong punches. No fall damage.', trail: 'flight' },
+  armor: { name: 'Power Armour', ab: ['jetFlight', 'repulsor', 'unibeam', 'missiles'], passive: 'No fall damage.', trail: 'jet' },
+  hulk: { name: 'Gamma Giant', ab: ['megaLeap', 'thunderclap', 'rage', 'boulder'], passive: 'Punches smash any block and send animals flying.' },
+  panther: { name: 'Panther', ab: ['pounce', 'kineticBurst', 'clawCombo', 'wallCrawl'], passive: 'Vibranium suit stores kinetic energy.' },
+  captain: { name: 'Super-Soldier', ab: ['shieldThrow', 'shieldBlock', 'charge', 'shieldSlam'], passive: 'Peak human: faster sprint, higher jumps.' },
+  thunder: { name: 'God of Thunder', ab: ['hammerThrow', 'lightning', 'hammerFlight', 'godBlast'], passive: 'Static crackles around you.', trail: 'storm' },
+  storm: { name: 'Weather Witch', ab: ['flight', 'lightning', 'windGust', 'thunderstorm'], passive: 'Rides the winds.', trail: 'flight' },
+  pyro: { name: 'Pyro', ab: ['flameOn', 'fireball', 'flameNova', 'supernova'], passive: 'Immune to your own fire.', trail: 'fire' },
+  hellfire: { name: 'Hellfire Rider', ab: ['chainWhip', 'hellfire', 'hellRide', 'penance'], passive: 'Burning skull.', trail: 'hell' },
+  cryo: { name: 'Cryo', ab: ['iceSlide', 'freezeBeam', 'iceWall', 'frostNova'], passive: 'Walks on ice without slipping.', trail: 'ice' },
+  teleporter: { name: 'Teleporter', ab: ['blink', 'blinkStrike', 'wallCrawl', 'smokeBomb'], passive: 'Bamf!' },
+  gadgets: { name: 'Gadgets', ab: ['grapple', 'batarang', 'smokeBomb', 'detective'], passive: 'Cape glide: hold Space while falling.' },
+  cosmic: { name: 'Cosmic Binary', ab: ['binaryFlight', 'photon', 'absorb', 'binaryNova'], passive: 'Glows with cosmic energy.', trail: 'cosmic' },
+  mystic: { name: 'Mystic Arts', ab: ['levitate', 'eldritch', 'portal', 'mysticShield'], passive: 'Rune circles at your fingertips.', trail: 'mystic' },
+  claws: { name: 'Healing Factor', ab: ['berserker', 'clawSlash', 'pounce', 'clawSpin'], passive: 'Healing factor: you regenerate fast.' },
+  lantern: { name: 'Power Ring', ab: ['lanternFlight', 'constructHammer', 'constructWall', 'lanternBeam'], passive: 'Willpower made solid.', trail: 'lantern' },
+  sizeshift: { name: 'Size Shifter', ab: ['shrink', 'grow', 'antSwarm', 'pymDisc'], passive: 'Shrunk punches hit full-size.' },
+  ocean: { name: 'Ocean King', ab: ['trident', 'tidalWave', 'waterJet', 'seaLeap'], passive: 'Swims like a fish and breathes underwater.' },
+};
+// Old single-power ids from saved settings.
+const LEGACY = { speed: 'speedster', flight: 'kryptonian', strength: 'hulk', blink: 'teleporter' };
+export const kitId = id => KITS[id] ? id : (LEGACY[id] || 'none');
+// Back-compat for the old menu code.
+export const POWERS = Object.fromEntries(Object.entries(KITS).map(([k, v]) => [k, { name: v.name, desc: v.ab.map((a, i) => `${KEYS[i]}: ${A[a].name}`).join(' · ') + (v.passive ? ' · Passive: ' + v.passive : '') }]));
+
+const DEFAULT_COLOR = { speedster: [1, 0.8, 0.15], kryptonian: [0.4, 0.7, 1], hulk: [0.4, 1, 0.3], pyro: [1, 0.45, 0.1], cryo: [0.55, 0.9, 1], teleporter: [0.75, 0.35, 1], storm: [0.6, 0.75, 1], thunder: [0.6, 0.8, 1], spider: [1, 0.2, 0.2], amazon: [1, 0.8, 0.3], armor: [0.6, 0.9, 1], panther: [0.7, 0.4, 1], captain: [0.3, 0.5, 1], hellfire: [1, 0.5, 0.1], gadgets: [0.9, 0.85, 0.3], cosmic: [1, 0.75, 0.3], mystic: [1, 0.55, 0.15], claws: [0.9, 0.9, 0.95], lantern: [0.2, 1, 0.35], sizeshift: [1, 0.25, 0.2], ocean: [0.3, 1, 0.75], none: [1, 1, 1] };
+// Some kits look wrong in the skin's colour (fire is orange, ice is blue, heat vision is red...).
+const FIXED_COLOR = { pyro: [1, 0.5, 0.12], hellfire: [1, 0.45, 0.08], cryo: [0.6, 0.9, 1], lantern: [0.2, 1, 0.35], mystic: [1, 0.55, 0.15], cosmic: [1, 0.75, 0.3], ocean: [0.3, 0.9, 1] };
+
 export function skinColor(canvas) {
   const g = canvas.getContext('2d', { willReadFrequently: true });
   const d = g.getImageData(0, 0, 64, 64).data;
@@ -34,17 +162,20 @@ export function skinColor(canvas) {
   const best = buckets.reduce((a, b) => (b.w > a.w ? b : a));
   if (best.w < 3) return null;
   let col = [best.r / best.w, best.g / best.w, best.b / best.w];
-  const mx = Math.max(...col); col = col.map(v => Math.min(1, v / mx * 1.0)); // full brightness
+  const mx = Math.max(...col); col = col.map(v => Math.min(1, v / mx));
   return col;
 }
-export function powerColor(power, skinCol) { return skinCol || DEFAULT_COLOR[power] || [1, 1, 1]; }
+export function powerColor(kit, skinCol) { kit = kitId(kit); return FIXED_COLOR[kit] || skinCol || DEFAULT_COLOR[kit] || [1, 1, 1]; }
 
-// ---------- Continuous speedster/flight trail (used for local and remote players) ----------
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+const rnd = (a = 1) => (Math.random() - 0.5) * 2 * a;
+
+// ---------- Trails: each kind of hero leaves its own wake ----------
 const RIBBON = 36;
 export class PowerTrail {
   constructor(scene, fx, after) {
     this.scene = scene; this.fx = fx; this.after = after;
-    this.hist = []; this.boltT = 0; this.ghostT = 0; this.arcT = 0;
+    this.hist = []; this.boltT = 0; this.ghostT = 0; this.arcT = 0; this.puffT = 0;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(RIBBON * 2 * 3), 3));
     geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(RIBBON * 2 * 3), 3));
@@ -56,17 +187,18 @@ export class PowerTrail {
   }
   dispose() { this.scene.remove(this.ribbon); this.ribbon.geometry.dispose(); this.ribbon.material.dispose(); }
 
-  // kind: 'speed' | 'flight' | null
   update(dt, kind, pos, speed, color, model, height = 1.8) {
-    const fast = kind && speed > (kind === 'speed' ? 7 : 12);
+    const minSpeed = kind === 'speed' ? 7 : kind === 'hell' ? 8 : 11;
+    const fast = kind && speed > minSpeed;
     const now = performance.now() / 1000;
     if (fast) this.hist.push({ x: pos.x, y: pos.y, z: pos.z, t: now });
     while (this.hist.length && (now - this.hist[0].t > 0.45 || this.hist.length > RIBBON)) this.hist.shift();
     const H = this.hist;
-    this.ribbon.visible = H.length > 2;
+    const ribbonOn = kind === 'speed' || kind === 'fire' || kind === 'cosmic' || kind === 'lantern' || kind === 'hell' || kind === 'mystic';
+    this.ribbon.visible = ribbonOn && H.length > 2;
     if (this.ribbon.visible) {
       const P = this.ribbon.geometry.attributes.position.array, C = this.ribbon.geometry.attributes.color.array;
-      const lo = kind === 'flight' ? 0.7 : 0.25, hi = kind === 'flight' ? 1.3 : 1.55;
+      const lo = kind === 'speed' || kind === 'hell' ? 0.25 : 0.6, hi = kind === 'speed' ? 1.55 : 1.3;
       for (let i = 0; i < RIBBON; i++) {
         const h = H[Math.min(i, H.length - 1)];
         const f = Math.min(i, H.length - 1) / (H.length - 1);
@@ -78,147 +210,780 @@ export class PowerTrail {
       }
       this.ribbon.geometry.attributes.position.needsUpdate = this.ribbon.geometry.attributes.color.needsUpdate = true;
     }
-    if (!fast) return;
+    if (!kind) return;
     const fx = this.fx;
-    // Lightning bolts chaining through the trail: coloured outer bolt + white-hot core.
-    this.boltT -= dt;
-    if (this.boltT <= 0 && H.length > 4) {
-      this.boltT = kind === 'speed' ? 0.045 : 0.12;
-      // Most bolts chase the runner: they start a few metres back and strike his body,
-      // pushed out sideways so they read from behind as well as from the side.
-      const last = H.length - 1, near = Math.random() < 0.7;
-      const i1 = near ? last : Math.floor(Math.random() * (H.length - 4)) + 3;
-      const i0 = Math.max(0, i1 - 2 - Math.floor(Math.random() * (near ? 5 : 4)));
-      const yoff = () => 0.3 + Math.random() * (height - 0.4);
-      const dx = H[last].x - H[0].x, dz = H[last].z - H[0].z, dl = Math.hypot(dx, dz) || 1;
-      const sx = -dz / dl, sz = dx / dl, side = (Math.random() < 0.5 ? -1 : 1);
-      const s0 = side * (0.4 + Math.random() * 0.7), s1 = side * (0.1 + Math.random() * 0.3);
-      const a = new THREE.Vector3(H[i0].x + sx * s0, H[i0].y + yoff(), H[i0].z + sz * s0);
-      const b = new THREE.Vector3(H[i1].x + sx * s1, H[i1].y + yoff(), H[i1].z + sz * s1);
-      fx.bolt(a, b, color, 0.2, 0.7, 1);
+    // Some trails also show at low speed (flames, glows).
+    if (kind === 'fire' || kind === 'hell') {
+      for (let i = 0; i < (fast ? 4 : 2); i++) fx.emit({ x: pos.x + rnd(0.35), y: pos.y + Math.random() * height, z: pos.z + rnd(0.35), vx: rnd(0.5), vy: 1.5 + Math.random() * 2, vz: rnd(0.5), life: 0.45, color: Math.random() < 0.4 ? [1, 0.9, 0.4] : color, grav: -2, drag: 1, glow: true });
+      if (Math.random() < dt * 8) fx.emit({ x: pos.x, y: pos.y + height, z: pos.z, vx: 0, vy: 1, vz: 0, life: 1, color: [0.2, 0.2, 0.2], grav: -1, drag: 0.5, glow: false });
     }
-    // Crackling arcs over the body.
-    this.arcT -= dt;
-    if (this.arcT <= 0) {
-      this.arcT = 0.06;
-      const c = new THREE.Vector3(pos.x, pos.y + 0.3 + Math.random() * (height - 0.3), pos.z);
-      const d = c.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.4, (Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 1.4));
-      fx.bolt(c, d, color, 0.08, 0.35, 0, 0.045);
+    if (kind === 'cosmic' || kind === 'lantern' || kind === 'mystic') {
+      if (Math.random() < dt * 20) fx.emit({ x: pos.x + rnd(0.5), y: pos.y + Math.random() * height, z: pos.z + rnd(0.5), vx: rnd(0.3), vy: 0.4, vz: rnd(0.3), life: 0.6, color, grav: 0, drag: 1, glow: true });
     }
-    // Sparks kicked up from the feet + glowing embers.
-    for (let i = 0; i < 2; i++) fx.emit({ x: pos.x + (Math.random() - 0.5) * 0.5, y: pos.y + 0.1 + Math.random() * 0.2, z: pos.z + (Math.random() - 0.5) * 0.5, vx: (Math.random() - 0.5) * 2, vy: 1 + Math.random() * 2.5, vz: (Math.random() - 0.5) * 2, life: 0.35, color: Math.random() < 0.3 ? [1, 1, 1] : color, grav: 9, drag: 1, glow: true });
-    // After-images.
-    this.ghostT -= dt;
-    if (this.ghostT <= 0 && model) { this.ghostT = kind === 'speed' ? 0.035 : 0.08; this.after.spawn(model, color); }
+    if (kind === 'storm' && Math.random() < dt * 4) { const a = V3(pos.x + rnd(0.5), pos.y + 0.4 + Math.random() * 1.4, pos.z + rnd(0.5)); fx.bolt(a, a.clone().add(V3(rnd(0.6), rnd(0.6), rnd(0.6))), color, 0.07, 0.2, 0, 0.04); }
+    if (kind === 'ice' && Math.random() < dt * 14) fx.emit({ x: pos.x + rnd(0.4), y: pos.y + 0.1, z: pos.z + rnd(0.4), vx: rnd(1), vy: 1, vz: rnd(1), life: 0.6, color: [0.85, 0.95, 1], grav: 3, drag: 1, glow: true });
+    if (!fast) return;
+    if (kind === 'speed') {
+      // Lightning chasing the runner + crackling arcs + sparks + after-images.
+      this.boltT -= dt;
+      if (this.boltT <= 0 && H.length > 4) {
+        this.boltT = 0.045;
+        const last = H.length - 1, near = Math.random() < 0.7;
+        const i1 = near ? last : Math.floor(Math.random() * (H.length - 4)) + 3;
+        const i0 = Math.max(0, i1 - 2 - Math.floor(Math.random() * (near ? 5 : 4)));
+        const yoff = () => 0.3 + Math.random() * (height - 0.4);
+        const dx = H[last].x - H[0].x, dz = H[last].z - H[0].z, dl = Math.hypot(dx, dz) || 1;
+        const sx = -dz / dl, sz = dx / dl, side = (Math.random() < 0.5 ? -1 : 1);
+        const s0 = side * (0.4 + Math.random() * 0.7), s1 = side * (0.1 + Math.random() * 0.3);
+        fx.bolt(V3(H[i0].x + sx * s0, H[i0].y + yoff(), H[i0].z + sz * s0), V3(H[i1].x + sx * s1, H[i1].y + yoff(), H[i1].z + sz * s1), color, 0.2, 0.7, 1);
+      }
+      this.arcT -= dt;
+      if (this.arcT <= 0) { this.arcT = 0.06; const c = V3(pos.x, pos.y + 0.3 + Math.random() * (height - 0.3), pos.z); fx.bolt(c, c.clone().add(V3(rnd(0.7), rnd(0.6), rnd(0.7))), color, 0.08, 0.35, 0, 0.045); }
+      for (let i = 0; i < 2; i++) fx.emit({ x: pos.x + rnd(0.25), y: pos.y + 0.1 + Math.random() * 0.2, z: pos.z + rnd(0.25), vx: rnd(1), vy: 1 + Math.random() * 2.5, vz: rnd(1), life: 0.35, color: Math.random() < 0.3 ? [1, 1, 1] : color, grav: 9, drag: 1, glow: true });
+      this.ghostT -= dt;
+      if (this.ghostT <= 0 && model) { this.ghostT = 0.035; this.after.spawn(model, color); }
+    } else if (kind === 'flight' || kind === 'jet') {
+      // Fliers: no lightning. Vapour contrails off the body, wind streaks rushing past, cape snapping.
+      const dx = H.length > 1 ? H[H.length - 1].x - H[H.length - 2].x : 0, dz = H.length > 1 ? H[H.length - 1].z - H[H.length - 2].z : 0;
+      for (let i = 0; i < 2; i++) fx.emit({ x: pos.x + rnd(0.3), y: pos.y + 0.6 + Math.random() * 0.8, z: pos.z + rnd(0.3), vx: -dx * 4, vy: 0, vz: -dz * 4, life: 0.5, color: [0.9, 0.93, 1], grav: 0, drag: 2, glow: false });
+      if (kind === 'jet') for (let i = 0; i < 3; i++) fx.emit({ x: pos.x + rnd(0.15), y: pos.y + 0.05, z: pos.z + rnd(0.15), vx: rnd(0.4), vy: -4 - Math.random() * 3, vz: rnd(0.4), life: 0.25, color: i ? color : [1, 1, 1], grav: 0, drag: 2, glow: true });
+      if (speed > 25) { this.puffT -= dt; if (this.puffT <= 0) { this.puffT = 0.3; fx.ring(pos.x, pos.y + 0.9, pos.z, [0.8, 0.85, 1], 2.2, 0.35); } }
+    }
   }
 }
 
-// ---------- Local power controller ----------
+// ---------- Projectile shapes ----------
+function shapeMesh(shape, col) {
+  const C = new THREE.Color(...col);
+  const basic = c => new THREE.MeshBasicMaterial({ color: c });
+  const lam = c => new THREE.MeshLambertMaterial({ color: c, emissive: new THREE.Color(c).multiplyScalar(0.25) });
+  switch (shape) {
+    case 'shield': { const g = new THREE.Group(); const rings = ['#c8202a', '#f0f0f0', '#c8202a', '#1d3c9a']; rings.forEach((c, i) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.5 - i * 0.11, 0.5 - i * 0.11, 0.06 + i * 0.01, 18), lam(c)); g.add(m); }); const st = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.14), basic('#ffffff')); st.position.y = 0.04; g.add(st); g.rotation.x = Math.PI / 2; const o = new THREE.Group(); o.add(g); return o; }
+    case 'hammer': { const g = new THREE.Group(); const h = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.3, 0.3), lam('#9aa0a8')); const s = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.5, 0.08), lam('#6a4a2a')); s.position.y = -0.38; g.add(h, s); return g; }
+    case 'rock': return new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.9, 1.0), lam('#7c7468'));
+    case 'bat': { const g = new THREE.Group(); const w = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.04, 0.16), basic('#1a1a1e')); const t = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 0.28), basic('#1a1a1e')); g.add(w, t); return g; }
+    case 'missile': return new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.4), lam('#d8d8d8'));
+    case 'web': return new THREE.Mesh(new THREE.IcosahedronGeometry(0.22, 0), basic('#f4f4f4'));
+    case 'trident': { const g = new THREE.Group(); const s = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 1.2), lam('#e6c050')); g.add(s); for (const x of [-0.12, 0, 0.12]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.3), lam('#e6c050')); p.position.set(x, 0, 0.7); g.add(p); } return g; }
+    case 'disc': return new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.05, 12), basic(C));
+    case 'rope': return new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.05, 6, 14), basic('#ffd24a'));
+    case 'big': return new THREE.Mesh(new THREE.IcosahedronGeometry(0.5, 1), basic(C.clone().lerp(new THREE.Color(1, 1, 1), 0.4)));
+    default: return new THREE.Mesh(new THREE.IcosahedronGeometry(0.24, 0), basic(C.clone().lerp(new THREE.Color(1, 1, 1), 0.45)));
+  }
+}
+const SPIN = { shield: 'y', hammer: 'x', bat: 'y', disc: 'y', rock: 'x', rope: 'z' };
+
+// Launch a projectile (owner: deals damage; otherwise visual only).
+export function launchProj(c, s) {
+  const mesh = shapeMesh(s.shape, s.col);
+  const p = {
+    pos: s.o.clone(), vel: s.v.clone(), grav: s.grav || 0, mesh, life: s.life || 3,
+    hitMob: s.owner ? (o, d, m) => (s.hits && s.hits.size ? filterRay(c, o, d, m, s.hits) : c.mobRay(o, d, m)) : null,
+    trail: (fx, pr, dt) => {
+      const ax = SPIN[s.shape];
+      if (ax) { mesh.rotation.set(0, 0, 0); if (ax === 'y') mesh.rotation.y = pr.life * 20; else if (ax === 'x') { mesh.lookAt(pr.pos.clone().add(pr.vel)); mesh.rotateX(pr.life * 18); } else mesh.rotation.z = pr.life * 15; }
+      else if (s.shape === 'missile' || s.shape === 'trident') mesh.lookAt(pr.pos.clone().add(pr.vel));
+      if (s.homing && s.owner) { const t = s.target && s.target.deadT < 0 ? s.target : null; if (t) { const want = V3(t.pos.x, t.pos.y + t.h * 0.5, t.pos.z).sub(pr.pos).normalize().multiplyScalar(pr.vel.length()); pr.vel.lerp(want, Math.min(1, dt * 4)); } }
+      if (s.returnTo && pr.t === undefined) pr.t = 0;
+      if (s.returnTo) { pr.t += dt; const home = s.returnTo(); const dir = home.clone().sub(pr.pos); if (dir.length() < 1.2) { pr.life = 0; pr.caught = true; } else pr.vel.copy(dir.normalize().multiplyScalar(Math.max(20, pr.vel.length()))); }
+      trailFx(fx, s, pr);
+    },
+    onHit: (hit, pr, mobHit) => {
+      if (pr.caught) { if (s.onCatch) s.onCatch(); return; }
+      impactFx(c, s, pr.pos);
+      if (s.owner) {
+        if (mobHit) { c.hitMob(mobHit.mob, s.dmg || 4, s.knock ?? 6, [pr.pos.x - pr.vel.x * 0.05, pr.pos.y, pr.pos.z - pr.vel.z * 0.05]); if (s.status) c.statusMob(mobHit.mob, s.status, s.statusT || 3); if (s.pull) c.pullMob(mobHit.mob, s.pull()); }
+        if (s.aoe) for (const m of c.mobsNear(pr.pos.x, pr.pos.y, pr.pos.z, s.aoe)) if (!mobHit || m !== mobHit.mob) { c.hitMob(m, (s.dmg || 4) * 0.7, s.knock ?? 6, [pr.pos.x, pr.pos.y, pr.pos.z]); if (s.status) c.statusMob(m, s.status, s.statusT || 3); }
+        if (s.blocks && hit) breakSphere(c, pr.pos.x, pr.pos.y, pr.pos.z, s.blocks);
+        if (s.onBlock && hit && !mobHit) s.onBlock(hit, pr);
+      }
+      // Ricochet to the next target, then come home.
+      if (s.bounces && mobHit && s.owner) {
+        s.hits = s.hits || new Set(); s.hits.add(mobHit.mob);
+        const next = c.mobsNear(pr.pos.x, pr.pos.y, pr.pos.z, 14).find(m => !s.hits.has(m));
+        if (next && s.bounces > 0) { const d = V3(next.pos.x, next.pos.y + next.h / 2, next.pos.z).sub(pr.pos).normalize(); launchProj(c, { ...s, o: pr.pos.clone(), v: d.multiplyScalar(30), bounces: s.bounces - 1 }); c.vis('proj', [s.shape, pr.pos.x, pr.pos.y, pr.pos.z, d.x, d.y, d.z, s.col, 0, 0]); return; }
+      }
+      if (s.boomerang) { const back = { ...s, o: pr.pos.clone(), v: pr.vel.clone().multiplyScalar(-1), returnTo: s.returnTo || s.boomerang, boomerang: null, bounces: 0, life: 4, dmg: s.owner ? (s.dmg || 4) * 0.5 : 0, hits: new Set(mobHit ? [mobHit.mob] : []) }; launchProj(c, back); }
+    },
+  };
+  c.fx.projectile(p);
+}
+function filterRay(c, o, d, m, skip) { const r = c.mobRay(o, d, m); return r && !skip.has(r.mob) ? r : null; }
+function trailFx(fx, s, pr) {
+  const P = pr.pos, col = s.col;
+  switch (s.shape) {
+    case 'rock': if (Math.random() < 0.5) fx.emit({ x: P.x, y: P.y, z: P.z, vx: rnd(1), vy: 0, vz: rnd(1), life: 0.5, color: [0.5, 0.45, 0.4], grav: 6, drag: 1, glow: false }); break;
+    case 'missile': fx.emit({ x: P.x, y: P.y, z: P.z, vx: rnd(0.3), vy: 0.3, vz: rnd(0.3), life: 0.6, color: [0.75, 0.75, 0.75], grav: -0.5, drag: 1, glow: false }); fx.emit({ x: P.x, y: P.y, z: P.z, vx: 0, vy: 0, vz: 0, life: 0.15, color: [1, 0.7, 0.3], grav: 0, drag: 0, glow: true }); break;
+    case 'hammer': if (Math.random() < 0.5) { const a = P.clone(); fx.bolt(a, a.clone().add(V3(rnd(0.8), rnd(0.8), rnd(0.8))), col, 0.08, 0.3, 0, 0.04); } break;
+    case 'shield': case 'bat': case 'trident': case 'disc': fx.emit({ x: P.x, y: P.y, z: P.z, vx: 0, vy: 0, vz: 0, life: 0.2, color: [1, 1, 1], grav: 0, drag: 0, glow: true }); break;
+    case 'web': case 'rope': fx.emit({ x: P.x, y: P.y, z: P.z, vx: 0, vy: 0, vz: 0, life: 0.25, color: s.shape === 'rope' ? [1, 0.85, 0.3] : [1, 1, 1], grav: 0, drag: 0, glow: false }); break;
+    case 'fire': for (let i = 0; i < 3; i++) fx.emit({ x: P.x, y: P.y, z: P.z, vx: rnd(0.8), vy: rnd(0.8) + 0.5, vz: rnd(0.8), life: 0.35, color: [[1, 0.9, 0.4], [1, 0.45, 0.1], col][i], grav: -2, drag: 2, glow: true }); if (Math.random() < 0.3) fx.emit({ x: P.x, y: P.y, z: P.z, vx: 0, vy: 0.6, vz: 0, life: 0.7, color: [0.25, 0.25, 0.25], grav: -1, drag: 1, glow: false }); break;
+    default: for (let i = 0; i < 2; i++) fx.emit({ x: P.x, y: P.y, z: P.z, vx: rnd(0.6), vy: rnd(0.6), vz: rnd(0.6), life: 0.3, color: i ? col : [1, 1, 1], grav: 0, drag: 2, glow: true });
+  }
+}
+function impactFx(c, s, P) {
+  const fx = c.fx, col = s.col;
+  if (s.explode) { explosionFx(fx, P.x, P.y, P.z, col); c.shake(0.4 / Math.max(1, c.eye().distanceTo(P) / 8)); playTone(70, 0.5, 'sawtooth', 0.15); playSound('stone', 'dig'); return; }
+  if (s.shape === 'rock') { fx.burst(P.x, P.y, P.z, [[0.55, 0.5, 0.45], [0.4, 0.36, 0.32]], 40, 7, { glow: false, grav: 14, life: 1 }); fx.ring(P.x, P.y, P.z, [1, 0.9, 0.7], 5, 0.5); c.shake(0.3); playTone(60, 0.4, 'sawtooth', 0.15); return; }
+  if (s.shape === 'web') { fx.burst(P.x, P.y, P.z, [1, 1, 1], 18, 3, { glow: false, grav: 2, life: 0.6 }); playTone(1500, 0.05, 'triangle', 0.04); return; }
+  fx.burst(P.x, P.y, P.z, [col, [1, 1, 1]], 18, 4, { grav: 1, life: 0.4 }); fx.ring(P.x, P.y, P.z, col, 1.6, 0.25);
+  playTone(300 + Math.random() * 200, 0.08, 'square', 0.05);
+}
+function breakSphere(c, x, y, z, r, filter) {
+  const w = c.world(), cx = Math.floor(x), cy = Math.floor(y), cz = Math.floor(z), R = Math.ceil(r);
+  for (let dx = -R; dx <= R; dx++) for (let dy = -R; dy <= R; dy++) for (let dz = -R; dz <= R; dz++) {
+    if (dx * dx + dy * dy + dz * dz > r * r + Math.random()) continue;
+    const id = w.getBlock(cx + dx, cy + dy, cz + dz);
+    if (!id || id === B.BEDROCK || TYPE[id] === LIQUID || BLOCKS[id].hardness === Infinity) continue;
+    if (filter && !filter(id)) continue;
+    c.setBlock(cx + dx, cy + dy, cz + dz, 0);
+  }
+}
+
+// ---------- Visual replay for other players ----------
+// list entries: [kind, ...args]. Every ability draws through vis() so others see the same show.
+export function playVis(c, list) {
+  const fx = c.fx;
+  for (const e of list) {
+    const k = e[0], a = e;
+    switch (k) {
+      case 'bolt': fx.bolt(V3(a[1], a[2], a[3]), V3(a[4], a[5], a[6]), a[7], a[8] ?? 0.2, a[9] ?? 0.7, a[10] ?? 1, a[11]); break;
+      case 'beam': fx.beam(V3(a[1], a[2], a[3]), V3(a[4], a[5], a[6]), a[7], a[8], a[9]); break;
+      case 'burst': fx.burst(a[1], a[2], a[3], a[4], a[5], a[6], a[7] || {}); break;
+      case 'ring': fx.ring(a[1], a[2], a[3], a[4], a[5], a[6]); break;
+      case 'shell': fx.shell(a[1], a[2], a[3], a[4], a[5], a[6], a[7]); break;
+      case 'boom': fx.sonicBoom(V3(a[1], a[2], a[3]), V3(a[4], a[5], a[6])); playTone(50, 0.8, 'sawtooth', 0.14); break;
+      case 'strike': lightningFx(c, V3(a[1], a[2], a[3]), a[4]); break;
+      case 'explode': explosionFx(fx, a[1], a[2], a[3], a[4]); break;
+      case 'slam': slamFx(fx, a[1], a[2], a[3], a[4]); break;
+      case 'smoke': smokeFx(fx, a[1], a[2], a[3], a[4]); break;
+      case 'portal': portalFx(fx, V3(a[1], a[2], a[3]), V3(a[4], a[5], a[6]), a[7]); break;
+      case 'proj': { const d = V3(a[5], a[6], a[7]); const spd = a[10] || 30; launchProj(c, { shape: a[1], o: V3(a[2], a[3], a[4]), v: d.normalize().multiplyScalar(spd), col: a[8], grav: a[9], owner: false, explode: a[11], life: a[12] || 3 }); break; }
+      case 'sound': playTone(a[1], a[2], a[3], a[4]); break;
+    }
+  }
+}
+
+// ---------- Local ability controller ----------
 export class Powers {
   constructor(ctx) {
-    this.ctx = ctx; this.id = 'none'; this.active = false; this.cd = 0; this.castT = 0; this.beamHeld = false;
-    this.leaping = false; this.boosting = false; this.beamT = 0; this.handT = 0; this.stormT = 0;
+    this.ctx = ctx; this.id = 'none'; this.kit = KITS.none;
+    this.cds = [0, 0, 0, 0]; this.on = [false, false, false, false]; this.held = [false, false, false, false]; this.timedT = [0, 0, 0, 0];
+    this.castT = 0; this.beamHeld = false; this.blocking = false; this.visQ = []; this.tickT = 0;
+    this.leaping = false; this.boosting = false; this.rope = null; this.kinetic = 0; this.absorbed = 0; this.punchMul = 1; this.senseT = 0;
+    this.xrayBoxes = []; this.iceLevel = null; this.regenT = 0; this.godT = 0; this.stormT = 0; this.handT = 0; this.phaseSafe = null;
   }
-  setPower(id) { this.id = POWERS[id] ? id : 'none'; this.active = false; this.leaping = false; this.applyToPlayer(); }
-  get color() { return this.ctx.color(); }
-
-  // Physics modifiers on the Player object.
-  applyToPlayer() {
+  // Back-compat: anything with a truthy `active` speed mode.
+  get active() { return this.isOn('speedForce'); }
+  setPower(id) {
+    this.reset();
+    this.id = kitId(id); this.kit = KITS[this.id];
+    this.applyToPlayer();
+  }
+  reset() {
     const p = this.ctx.player();
-    p.runSpeed = null; p.flySpeed = null; p.waterWalk = false; p.canFly = false; p.autoStep = false; p.noFall = false;
-    if (this.id === 'speed' && this.active) { p.runSpeed = [9, 30]; p.waterWalk = true; p.autoStep = true; p.noFall = true; }
-    if (this.id === 'flight') { p.canFly = true; p.flySpeed = [14, 32]; p.noFall = true; }
-    if (this.id === 'strength') p.noFall = true;
+    for (let i = 0; i < 4; i++) { if (this.on[i]) this.toggleOff(i); this.on[i] = false; this.held[i] = false; this.cds[i] = 0; this.timedT[i] = 0; }
+    this.rope = null; this.leaping = false; this.blocking = false; this.beamHeld = false;
+    p.flying = false; p.phase = false; p.climb = false; p.ballistic = false; p.sizeMul = 1; this.ctx.setModelScale(1);
+    this.clearXray();
+  }
+  get color() { return this.ctx.color(); }
+  isOn(name) { const i = this.kit.ab.indexOf(name); return i >= 0 && this.on[i]; }
+  has(name) { return this.kit.ab.includes(name); }
+
+  applyToPlayer() {
+    const p = this.ctx.player(), k = this.id;
+    p.runSpeed = null; p.flySpeed = null; p.waterWalk = false; p.canFly = false; p.autoStep = false; p.noFall = false; p.glide = false; p.swimBoost = false; p.climb = false;
+    if (this.isOn('speedForce')) { p.runSpeed = [10, 34]; p.waterWalk = true; p.autoStep = true; p.noFall = true; }
+    if (this.isOn('hellRide')) { p.runSpeed = [12, 22]; p.waterWalk = true; p.autoStep = true; p.noFall = true; }
+    if (this.isOn('iceSlide')) { p.runSpeed = [8, 13]; p.noFall = true; }
+    const flyAb = ['flight', 'jetFlight', 'hammerFlight', 'flameOn', 'binaryFlight', 'levitate', 'lanternFlight'].find(a => this.isOn(a));
+    if (flyAb) { p.canFly = true; p.noFall = true; p.flySpeed = flyAb === 'levitate' ? [8, 16] : flyAb === 'flight' && k === 'kryptonian' ? [16, 48] : [14, 34]; }
+    if (['kryptonian', 'amazon', 'armor', 'hulk', 'thunder', 'storm', 'pyro', 'cosmic', 'lantern', 'panther', 'spider', 'claws', 'mystic'].includes(k)) p.noFall = true;
+    if (k === 'captain') p.runSpeed = this.isOn('speedForce') ? p.runSpeed : [5, 8];
+    if (k === 'claws' && this.isOn('berserker')) p.runSpeed = [7, 11];
+    if (k === 'hulk' && this.isOn('rage')) p.runSpeed = [7, 11];
+    if (k === 'gadgets') { p.glide = true; p.noFall = true; }
+    if (k === 'ocean') { p.swimBoost = true; p.noFall = true; }
+    if (this.isOn('wallCrawl')) p.climb = true;
   }
 
-  press() {
-    const c = this.ctx, p = c.player();
-    if (this.cd > 0 && this.id !== 'speed' && this.id !== 'flight') return;
-    switch (this.id) {
-      case 'speed':
-        this.active = !this.active; this.applyToPlayer();
-        c.fx.burst(p.pos.x, p.pos.y + 1, p.pos.z, this.color, 30, 5, { grav: 0 });
-        c.fx.ring(p.pos.x, p.pos.y + 0.1, p.pos.z, this.color, 3, 0.4);
-        playTone(this.active ? 300 : 700, 0.25, 'sawtooth', 0.08); playTone(this.active ? 900 : 200, 0.2, 'square', 0.04);
-        c.toast(this.active ? 'Speed mode ON' : 'Speed mode off');
-        c.send({ k: 'zap', a: [p.pos.x, p.pos.y, p.pos.z] });
-        break;
-      case 'flight':
-        p.flying = !p.flying; p.vel.y = p.flying ? 6 : p.vel.y;
-        if (p.flying) { c.fx.ring(p.pos.x, p.pos.y + 0.1, p.pos.z, this.color, 3.5, 0.5); c.fx.burst(p.pos.x, p.pos.y, p.pos.z, [0.9, 0.9, 0.9], 24, 4, { glow: false, grav: 1, life: 0.6 }); playSound('sand', 'dig'); }
-        c.send({ k: 'takeoff', a: [p.pos.x, p.pos.y, p.pos.z] });
-        break;
-      case 'strength':
-        if (!p.onGround) return;
-        const dir = c.dir();
-        p.vel.set(dir.x * 9, 15, dir.z * 9); p.onGround = false; this.leaping = true; this.cd = 1.2; this.castT = 0.6;
-        c.fx.ring(p.pos.x, p.pos.y + 0.1, p.pos.z, [0.9, 0.85, 0.7], 2.5, 0.4);
-        c.fx.burst(p.pos.x, p.pos.y + 0.1, p.pos.z, [0.6, 0.5, 0.4], 20, 4, { glow: false, grav: 10 });
-        playTone(90, 0.3, 'sawtooth', 0.12);
-        break;
-      case 'pyro': this.fireball(); this.cd = 0.45; this.castT = 0.35; break;
-      case 'cryo': this.beamHeld = true; break;
-      case 'blink': this.blink(); this.cd = 0.6; this.castT = 0.3; break;
-      case 'storm': this.lightning(); this.cd = 1.1; this.castT = 0.5; break;
+  // ---- input ----
+  press(slot = 0) {
+    const name = this.kit.ab[slot]; if (!name) return;
+    const def = A[name];
+    if (def.type === 'toggle' || def.type === 'timed') {
+      if (this.on[slot]) { this.toggleOff(slot); this.on[slot] = false; this.cds[slot] = def.type === 'timed' ? def.cd : def.cd; this.applyToPlayer(); return; }
+      if (this.cds[slot] > 0) return this.denied();
+      this.on[slot] = true; if (def.type === 'timed') this.timedT[slot] = def.dur;
+      this.toggleOn(slot, name); this.applyToPlayer(); return;
     }
+    if (this.cds[slot] > 0) return this.denied();
+    if (def.type === 'hold') { this.held[slot] = true; this.holdStart(name); return; }
+    if (this[name]() !== false) this.cds[slot] = def.cd * (this.isOn('timeSlow') ? 0.5 : 1);
   }
-  release() { this.beamHeld = false; }
+  release(slot = 0) {
+    const name = this.kit.ab[slot]; if (!name || !this.held[slot]) return;
+    this.held[slot] = false; this.holdEnd(name); this.cds[slot] = A[name].cd;
+  }
+  denied() { playTone(140, 0.06, 'square', 0.03); }
+  slots() { return this.kit.ab.map((n, i) => ({ key: KEYS[i], name: A[n].name, icon: A[n].icon, desc: A[n].desc, cd: this.cds[i], max: A[n].cd, on: this.on[i] || this.held[i], timed: A[n].type === 'timed' ? this.timedT[i] / A[n].dur : 0 })); }
 
+  // Visual (local + queued for the network).
+  vis(kind, args) { const e = [kind, ...args]; playVis(this.ctx, [e]); this.visQ.push(e); }
+
+  // ---- per-frame ----
   update(dt, input) {
     const c = this.ctx, p = c.player();
-    this.cd = Math.max(0, this.cd - dt); this.castT = Math.max(0, this.castT - dt);
-    if (this.id === 'flight') {
-      const boost = p.flying && input.sprint && input.fwd > 0;
-      if (boost && !this.boosting) { const q = p.pos; c.fx.ring(q.x, q.y + 0.9, q.z, [1, 1, 1], 5, 0.5); playTone(60, 0.5, 'sawtooth', 0.15); c.shake(0.3); c.send({ k: 'boom', a: [q.x, q.y, q.z] }); }
-      this.boosting = boost;
-      if (p.flying && p.speed > 12 && Math.random() < dt * 30) {
-        const d = c.dir();
-        c.fx.emit({ x: p.pos.x + (Math.random() - 0.5) * 3 + d.x * 4, y: p.pos.y + Math.random() * 2.5, z: p.pos.z + (Math.random() - 0.5) * 3 + d.z * 4, vx: -d.x * 25, vy: -d.y * 25, vz: -d.z * 25, life: 0.25, color: [0.8, 0.9, 1], grav: 0, drag: 0, glow: true });
+    this.input = input;
+    for (let i = 0; i < 4; i++) {
+      this.cds[i] = Math.max(0, this.cds[i] - dt);
+      if (this.on[i] && A[this.kit.ab[i]].type === 'timed') { this.timedT[i] -= dt; if (this.timedT[i] <= 0) { this.toggleOff(i); this.on[i] = false; this.cds[i] = A[this.kit.ab[i]].cd; this.applyToPlayer(); } }
+      if (this.held[i]) this.holdTick(this.kit.ab[i], dt);
+    }
+    this.castT = Math.max(0, this.castT - dt);
+    this.blocking = this.held.some((h, i) => h && ['bracers', 'shieldBlock', 'absorb', 'mysticShield'].includes(this.kit.ab[i]));
+    this.beamHeld = this.held.some((h, i) => h && ['heatVision', 'freezeBreath', 'unibeam', 'freezeBeam', 'lanternBeam', 'waterJet'].includes(this.kit.ab[i]));
+    if (this.beamHeld || this.blocking) this.castT = Math.max(this.castT, 0.15);
+    // Sonic boom when a flier hits top speed.
+    if (p.flying && p.canFly) {
+      const boost = input.sprint && input.fwd > 0 && (this.id === 'kryptonian' || this.id === 'amazon' || this.id === 'armor' || this.id === 'storm' || this.id === 'cosmic' || this.id === 'thunder' || this.id === 'lantern' || this.id === 'pyro');
+      if (boost && !this.boosting) {
+        const d = c.dir(), q = p.pos.clone().add(V3(0, 0.9, 0));
+        this.vis('boom', [q.x, q.y, q.z, d.x, d.y, d.z]); c.shake(0.5); c.fovKick(14);
+        playTone(38, 1.0, 'sawtooth', 0.2); playTone(90, 0.4, 'square', 0.08);
       }
+      this.boosting = boost;
+      if (boost && Math.random() < dt * 40) { const d = c.dir(); c.fx.emit({ x: p.pos.x + rnd(2) + d.x * 5, y: p.pos.y + Math.random() * 2.5, z: p.pos.z + rnd(2) + d.z * 5, vx: -d.x * 40, vy: -d.y * 40, vz: -d.z * 40, life: 0.2, color: [0.85, 0.9, 1], grav: 0, drag: 0, glow: true }); }
+    } else this.boosting = false;
+    // Leaps and dives land with a crater.
+    if (this.leaping && (p.onGround || p.inWater)) { this.leaping = false; p.keepBallistic = false; this.land(); }
+    if (this.dashT > 0) { this.dashT -= dt; const d = this.dashDir; p.vel.x = d.x * 22; p.vel.z = d.z * 22; for (const m of c.mobsNear(p.pos.x, p.pos.y + 1, p.pos.z, 1.8)) if (!this.dashHit.has(m)) { this.dashHit.add(m); c.hitMob(m, 6, 16, [p.pos.x, p.pos.y, p.pos.z]); c.statusMob(m, 'stun', 1.5); c.shake(0.2); } if (Math.random() < 0.5) c.fx.emit({ x: p.pos.x, y: p.pos.y + 0.1, z: p.pos.z, vx: rnd(1), vy: 1, vz: rnd(1), life: 0.4, color: [0.6, 0.55, 0.5], grav: 4, drag: 1, glow: false }); }
+    this.ropeTick(dt);
+    this.passives(dt);
+    if (this.isOn('iceSlide')) this.iceTick(dt);
+    if (this.isOn('thunderstorm')) { this.stormT -= dt; if (this.stormT <= 0) { this.stormT = 0.45 + Math.random() * 0.4; const ms = c.mobsNear(p.pos.x, p.pos.y, p.pos.z, 24); const m = ms[Math.floor(Math.random() * ms.length)]; const t = m ? V3(m.pos.x, m.pos.y + m.h * 0.5, m.pos.z) : V3(p.pos.x + rnd(16), p.pos.y, p.pos.z + rnd(16)); if (!m) { const h = c.world().raycast(V3(t.x, t.y + 20, t.z), V3(0, -1, 0), 40); if (h) t.set(h.x + 0.5, h.y + 1, h.z + 0.5); } this.vis('strike', [t.x, t.y, t.z, this.color]); if (m) { c.hitMob(m, 8, 6, [t.x, t.y + 1, t.z]); c.statusMob(m, 'stun', 1); } } }
+    if (this.isOn('rage') || this.isOn('berserker')) if (Math.random() < dt * 20) c.fx.emit({ x: p.pos.x + rnd(0.5), y: p.pos.y + Math.random() * 2, z: p.pos.z + rnd(0.5), vx: 0, vy: 1.5, vz: 0, life: 0.5, color: this.id === 'hulk' ? [0.4, 1, 0.3] : [1, 0.3, 0.2], grav: -1, drag: 1, glow: true });
+    if (this.isOn('detective') || this.isOn('xray')) this.xrayFollow();
+    if (this.godT > 0) this.godTick(dt);
+    if (this.visQ.length) { c.send({ k: 'vb', l: this.visQ.splice(0, 40) }); }
+  }
+
+  passives(dt) {
+    const c = this.ctx, p = c.player();
+    if (this.id === 'claws' || this.id === 'cosmic') { this.regenT -= dt; if (this.regenT <= 0) { this.regenT = this.id === 'claws' ? 0.7 : 2.5; c.heal(1); } }
+    if (this.id === 'spider') {
+      this.senseT -= dt;
+      const d = c.danger();
+      if (d && this.senseT <= 0) { this.senseT = 4; c.overlay('sense'); c.toast('Spider-sense tingling — ' + d); playTone(1800, 0.08, 'sine', 0.05); playTone(2400, 0.12, 'sine', 0.04); }
     }
-    if (this.id === 'strength' && this.leaping && p.onGround) { this.leaping = false; this.slam(); }
-    if (this.id === 'cryo' && this.beamHeld) { this.beamT -= dt; this.castT = 0.2; if (this.beamT <= 0) { this.beamT = 0.08; this.iceBeam(); } }
-    if (this.id === 'pyro' && this.cd <= 0) {
-      this.handT -= dt;
-      if (this.handT <= 0) { this.handT = 0.05; const h = c.handPos(); c.fx.emit({ x: h.x, y: h.y, z: h.z, vx: (Math.random() - 0.5) * 0.6, vy: 1.4, vz: (Math.random() - 0.5) * 0.6, life: 0.4, color: Math.random() < 0.5 ? [1, 0.5, 0.1] : [1, 0.85, 0.3], grav: -1, drag: 1, glow: true }); }
+    if (this.id === 'thunder' && Math.random() < dt * 3) { const q = p.pos; const a = V3(q.x + rnd(0.5), q.y + 0.4 + Math.random() * 1.4, q.z + rnd(0.5)); c.fx.bolt(a, a.clone().add(V3(rnd(0.4), rnd(0.4), rnd(0.4))), this.color, 0.07, 0.2, 0, 0.04); }
+    if (this.id === 'pyro' && !this.isOn('flameOn')) { this.handT -= dt; if (this.handT <= 0) { this.handT = 0.07; const h = c.handPos(); c.fx.emit({ x: h.x, y: h.y, z: h.z, vx: rnd(0.3), vy: 1.4, vz: rnd(0.3), life: 0.4, color: Math.random() < 0.5 ? [1, 0.5, 0.1] : [1, 0.85, 0.3], grav: -1, drag: 1, glow: true }); } }
+    if (this.id === 'mystic' && (this.castT > 0 || p.flying) && Math.random() < dt * 15) { const h = c.handPos(); c.fx.emit({ x: h.x + rnd(0.15), y: h.y + rnd(0.15), z: h.z + rnd(0.15), vx: rnd(0.5), vy: rnd(0.5), vz: rnd(0.5), life: 0.4, color: this.color, grav: 0, drag: 2, glow: true }); }
+    if (this.isOn('phase') || this.held[this.kit.ab.indexOf('phase')]) {
+      if (Math.random() < dt * 12) c.ghost();
     }
-    if (this.id === 'storm') {
-      this.stormT -= dt;
-      if (this.stormT <= 0) { this.stormT = 0.25 + Math.random() * 0.4; const q = p.pos; const a = new THREE.Vector3(q.x + (Math.random() - 0.5), q.y + 0.4 + Math.random() * 1.4, q.z + (Math.random() - 0.5)); c.fx.bolt(a, a.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.8)), this.color, 0.07, 0.2, 0); }
+  }
+
+  // Punch strength for melee hits (main.js uses this).
+  punch() {
+    const p = this.ctx.player();
+    let dmg = 1, knock = 4, breakAll = false;
+    if (['kryptonian', 'amazon', 'thunder', 'cosmic'].includes(this.id)) { dmg = 6; knock = 14; }
+    if (this.id === 'hulk') { dmg = 7; knock = 18; breakAll = true; }
+    if (this.id === 'panther' || this.id === 'captain') { dmg = 4; knock = 8; this.kinetic = Math.min(1, this.kinetic + 0.15); }
+    if (this.id === 'claws') { dmg = this.isOn('berserker') ? 7 : 4; knock = 6; }
+    if (this.id === 'speedster' && this.isOn('speedForce') && p.speed > 9) { dmg = 9; knock = 20; }
+    if (this.id === 'sizeshift' && p.sizeMul !== 1) { dmg = 5; knock = p.sizeMul > 1 ? 20 : 8; breakAll = p.sizeMul > 1; }
+    if (this.isOn('rage')) { dmg *= 2.5; knock *= 1.5; }
+    return { dmg, knock, breakAll, big: dmg >= 6 };
+  }
+  // Damage taken: return the amount after defences.
+  takeDamage(n, from) {
+    const c = this.ctx, p = c.player();
+    if (this.blocking) {
+      const q = p.pos; this.vis('burst', [q.x, q.y + 1.1, q.z, this.color, 14, 4, { grav: 2, life: 0.3 }]); playTone(900, 0.06, 'square', 0.08); playSound('stone', 'hit');
+      if (this.has('absorb')) this.absorbed = Math.min(1, this.absorbed + 0.25);
+      return 0;
     }
+    if (this.id === 'panther') this.kinetic = Math.min(1, this.kinetic + 0.25);
+    if (this.isOn('rage')) n *= 0.5;
+    return n;
   }
 
   // Pose name for the player model.
   pose(p) {
-    if (this.castT > 0) return this.id === 'cryo' ? 'beam' : this.leaping ? 'slam' : 'cast';
     if (this.leaping) return 'slam';
-    if (this.id === 'speed' && this.active && p.onGround && p.speed > 7) return 'run';
-    if (p.flying && this.id === 'flight') return p.speed > 6 ? 'fly' : 'hover';
+    if (this.blocking) return 'beam';
+    if (this.beamHeld) return 'beam';
+    if (this.castT > 0) return 'cast';
+    if (this.rope) return 'cast';
+    if (this.isOn('speedForce') && p.onGround && p.speed > 7) return 'run';
+    if (this.isOn('hellRide') && p.onGround && p.speed > 7) return 'run';
+    if (p.flying && p.canFly) return p.speed > 6 ? 'fly' : 'hover';
     return null;
   }
-  trailKind(p) { return this.id === 'speed' && this.active ? 'speed' : this.id === 'flight' && p.flying ? 'flight' : null; }
+  trailKind(p) {
+    if (this.isOn('speedForce')) return 'speed';
+    if (this.isOn('hellRide')) return 'hell';
+    if (this.isOn('flameOn')) return 'fire';
+    if (this.isOn('iceSlide')) return 'ice';
+    if (p.flying && p.canFly) return this.kit.trail === 'speed' ? 'flight' : (this.kit.trail || 'flight');
+    if (this.id === 'thunder') return 'storm';
+    return null;
+  }
 
-  // ----- abilities -----
-  fireball(remote) {
-    const c = this.ctx, o = remote ? remote.o : c.handPos(), d = remote ? remote.d : c.dir();
-    const col = remote ? remote.col : this.color;
-    if (!remote) c.send({ k: 'fireball', a: [o.x, o.y, o.z, d.x, d.y, d.z], col });
-    fireballFx(c, o, d, col, !remote);
+  // ---------- toggles ----------
+  toggleOn(slot, name) {
+    const c = this.ctx, p = c.player(), q = p.pos, col = this.color;
+    switch (name) {
+      case 'speedForce':
+        this.vis('burst', [q.x, q.y + 1, q.z, col, 30, 5, { grav: 0 }]); this.vis('ring', [q.x, q.y + 0.1, q.z, col, 3, 0.4]);
+        this.vis('bolt', [q.x, q.y + 2, q.z, q.x + rnd(1), q.y, q.z + rnd(1), col, 0.2, 0.5, 1]);
+        playTone(300, 0.25, 'sawtooth', 0.08); playTone(900, 0.2, 'square', 0.04); c.toast('Speed Force: ON'); break;
+      case 'flight': case 'jetFlight': case 'hammerFlight': case 'binaryFlight': case 'levitate': case 'lanternFlight': case 'flameOn':
+        p.flying = true; p.vel.y = name === 'levitate' ? 2 : 9;
+        this.vis('ring', [q.x, q.y + 0.1, q.z, name === 'flameOn' ? [1, 0.5, 0.1] : col, 4, 0.5]);
+        this.vis('burst', [q.x, q.y + 0.1, q.z, [0.85, 0.85, 0.85], 26, 5, { glow: false, grav: 1, life: 0.7 }]);
+        if (name === 'flameOn') { this.vis('shell', [q.x, q.y + 1, q.z, [1, 0.5, 0.1], 3, 0.4, 0.5]); this.vis('burst', [q.x, q.y + 1, q.z, [[1, 0.9, 0.3], [1, 0.4, 0.05]], 60, 6, { grav: -2, life: 0.6 }]); c.toast('Flame on!'); playTone(160, 0.5, 'sawtooth', 0.1); }
+        else if (name === 'jetFlight') { playTone(120, 0.6, 'sawtooth', 0.06); }
+        else if (name === 'hammerFlight') { this.vis('strike', [q.x, q.y, q.z, col]); }
+        else if (name === 'binaryFlight') { this.vis('shell', [q.x, q.y + 1, q.z, col, 4, 0.5, 0.5]); }
+        else playSound('sand', 'dig');
+        c.shake(0.2); break;
+      case 'wallCrawl': c.toast('Wall crawl: ON — walk into a wall to climb'); playTone(600, 0.08, 'triangle', 0.05); break;
+      case 'timeSlow': c.timeScale(0.25); this.vis('shell', [q.x, q.y + 1, q.z, col, 25, 0.8, 0.2]); playTone(200, 0.8, 'sine', 0.1); playTone(100, 1.2, 'sine', 0.08); c.toast('Time slows to a crawl...'); c.overlay('timeslow', true); break;
+      case 'xray': case 'detective': this.xrayScan(name === 'detective'); c.overlay(name, true); playTone(1200, 0.2, 'sine', 0.05); break;
+      case 'rage': c.setModelScale(1.3); this.vis('shell', [q.x, q.y + 1, q.z, [0.4, 1, 0.3], 5, 0.4, 0.4]); this.vis('ring', [q.x, q.y + 0.1, q.z, [0.4, 1, 0.3], 7, 0.5]); c.shake(0.6); playTone(70, 0.8, 'sawtooth', 0.18); c.toast('HULK SMASH!'); break;
+      case 'berserker': this.vis('burst', [q.x, q.y + 1, q.z, [1, 0.2, 0.15], 30, 4, { grav: 2 }]); playTone(110, 0.4, 'sawtooth', 0.12); c.toast('Berserker rage!'); break;
+      case 'thunderstorm': c.overlay('storm', true); this.vis('strike', [q.x + 4, q.y, q.z + 4, col]); c.toast('The storm answers.'); break;
+      case 'hellRide': this.vis('shell', [q.x, q.y + 1, q.z, [1, 0.45, 0.05], 3, 0.4, 0.5]); this.vis('burst', [q.x, q.y + 0.2, q.z, [[1, 0.5, 0.1], [1, 0.85, 0.3]], 50, 5, { grav: -2 }]); playTone(80, 0.7, 'sawtooth', 0.12); break;
+      case 'iceSlide': this.iceLevel = Math.floor(p.pos.y) - 1; c.toast('Ice slide: Space to rise, Shift to drop'); break;
+      case 'shrink': case 'grow': {
+        const other = this.kit.ab.indexOf(name === 'shrink' ? 'grow' : 'shrink'); if (this.on[other]) { this.on[other] = false; }
+        const s = name === 'shrink' ? 0.25 : 2.6;
+        p.sizeMul = s; c.setModelScale(s);
+        if (s > 1) for (let i = 0; i < 6 && p.collides(c.world(), p.pos.x, p.pos.y, p.pos.z); i++) p.pos.y += 1;
+        this.vis('burst', [q.x, q.y + 0.5, q.z, [1, 0.3, 0.2], 30, 3, { grav: 0, life: 0.4 }]); this.vis('ring', [q.x, q.y + 0.1, q.z, [1, 0.3, 0.2], s > 1 ? 6 : 1.5, 0.4]);
+        playTone(s > 1 ? 90 : 1400, 0.3, 'sine', 0.08); break;
+      }
+    }
+  }
+  toggleOff(slot) {
+    const name = this.kit.ab[slot], c = this.ctx, p = c.player();
+    switch (name) {
+      case 'speedForce': c.toast('Speed Force: off'); break;
+      case 'flight': case 'jetFlight': case 'hammerFlight': case 'binaryFlight': case 'levitate': case 'lanternFlight': case 'flameOn': p.flying = false; break;
+      case 'timeSlow': c.timeScale(1); c.overlay('timeslow', false); playTone(400, 0.4, 'sine', 0.06); break;
+      case 'xray': case 'detective': this.clearXray(); c.overlay(name, false); break;
+      case 'rage': c.setModelScale(1); break;
+      case 'thunderstorm': c.overlay('storm', false); break;
+      case 'iceSlide': this.iceLevel = null; break;
+      case 'shrink': case 'grow': p.sizeMul = 1; c.setModelScale(1); for (let i = 0; i < 4 && p.collides(c.world(), p.pos.x, p.pos.y, p.pos.z); i++) p.pos.y += 1; break;
+    }
+  }
+
+  // ---------- holds ----------
+  holdStart(name) {
+    const c = this.ctx, p = c.player();
+    if (name === 'phase') { p.phase = true; this.phaseSafe = p.pos.clone(); playTone(80, 0.3, 'sine', 0.06); c.overlay('phase', true); }
+    if (name === 'webSwing') this.startSwing();
+    if (name === 'unibeam') { this.uniCharge = 0; }
+    if (['bracers', 'shieldBlock', 'absorb', 'mysticShield'].includes(name)) { playTone(500, 0.08, 'square', 0.05); this.shieldVis(); }
+    this.beamTick = 0;
+  }
+  holdEnd(name) {
+    const c = this.ctx, p = c.player();
+    if (name === 'phase') {
+      p.phase = false; c.overlay('phase', false);
+      // Never leave the player stuck inside a wall.
+      const w = c.world();
+      if (p.collides(w, p.pos.x, p.pos.y, p.pos.z)) {
+        let ok = false;
+        for (let k = 1; k <= 12 && !ok; k++) if (!p.collides(w, p.pos.x, p.pos.y + k, p.pos.z)) { p.pos.y += k; ok = true; }
+        if (!ok && this.phaseSafe) p.pos.copy(this.phaseSafe);
+      }
+    }
+    if (name === 'webSwing') { if (this.rope) { p.ballistic = true; p.keepBallistic = false; const v = p.vel; v.y += 3; } this.rope = null; }
+  }
+  holdTick(name, dt) {
+    const c = this.ctx, p = c.player();
+    this.beamTick -= dt;
+    const tick = this.beamTick <= 0; if (tick) this.beamTick = 0.09;
+    switch (name) {
+      case 'phase':
+        if (!p.collides(c.world(), p.pos.x, p.pos.y, p.pos.z)) this.phaseSafe = p.pos.clone();
+        if (tick) { const q = p.pos; this.vis('burst', [q.x, q.y + 1, q.z, this.color, 4, 1.5, { grav: 0, life: 0.25 }]); }
+        break;
+      case 'heatVision': if (tick) this.heatVisionTick(); break;
+      case 'freezeBreath': if (tick) this.breathTick(); break;
+      case 'unibeam': if (tick) this.uniTick(); break;
+      case 'freezeBeam': if (tick) this.freezeBeamTick(); break;
+      case 'lanternBeam': if (tick) this.simpleBeam([0.2, 1, 0.35], 2.5, 0.16, 50); break;
+      case 'waterJet': if (tick) this.waterJetTick(); break;
+      case 'bracers': case 'shieldBlock': case 'absorb': case 'mysticShield': if (tick && Math.random() < 0.5) this.shieldVis(); break;
+    }
+  }
+  shieldVis() {
+    const c = this.ctx, h = c.eye().addScaledVector(c.dir(), 0.9);
+    const col = this.id === 'mystic' ? [1, 0.55, 0.15] : this.id === 'captain' ? [0.9, 0.9, 1] : this.id === 'cosmic' ? [1, 0.8, 0.3] : [1, 0.85, 0.4];
+    this.vis('ring', [h.x, h.y - 0.3, h.z, col, 0.9, 0.2]);
+    if (this.id === 'mystic') this.vis('burst', [h.x, h.y - 0.2, h.z, col, 6, 1.2, { grav: 0, life: 0.3 }]);
+  }
+
+  // ---------- aiming helpers ----------
+  aim(max = 60) {
+    const c = this.ctx, o = c.eye(), d = c.dir();
+    const hit = c.world().raycast(o, d, max);
+    const mh = c.mobRay(o, d, max);
+    if (mh && (!hit || mh.dist < hit.t)) return { point: o.clone().addScaledVector(d, mh.dist), mob: mh.mob, hit: null, dist: mh.dist };
+    if (hit) return { point: V3(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5), hit, mob: null, dist: hit.t };
+    return { point: o.clone().addScaledVector(d, max), hit: null, mob: null, dist: max };
+  }
+  shoot(shape, spec = {}) {
+    const c = this.ctx, o = spec.o || c.handPos(), d = (spec.d || c.dir()).clone().normalize(), speed = spec.speed || 32;
+    const col = spec.col || this.color;
+    launchProj(c, { shape, o, v: d.clone().multiplyScalar(speed), col, owner: true, ...spec });
+    this.visQ.push(['proj', shape, o.x, o.y, o.z, d.x, d.y, d.z, col, spec.grav || 0, speed, spec.explode ? 1 : 0, spec.life || 3]);
+    this.castT = 0.3;
+  }
+  cone(range, angle, fn) {
+    const c = this.ctx, p = c.player(), d = c.dir();
+    for (const m of c.mobsNear(p.pos.x, p.pos.y + 1, p.pos.z, range)) {
+      const to = V3(m.pos.x - p.pos.x, m.pos.y + m.h / 2 - p.pos.y - 1.2, m.pos.z - p.pos.z); const l = to.length() || 1;
+      if (to.dot(d) / l > Math.cos(angle)) fn(m, l);
+    }
+  }
+  aoe(x, y, z, r, dmg, knock, status, st) {
+    const c = this.ctx;
+    for (const m of c.mobsNear(x, y, z, r)) { c.hitMob(m, dmg, knock, [x, y - 0.5, z]); if (status) c.statusMob(m, status, st || 3); }
+  }
+  leap(fwd, up) {
+    const c = this.ctx, p = c.player(), d = c.dir();
+    const hx = d.x, hz = d.z, hl = Math.hypot(hx, hz) || 1;
+    p.vel.set(hx / hl * fwd, up, hz / hl * fwd); p.onGround = false; p.ballistic = true; p.keepBallistic = true; p.pos.y += 0.05;
+    this.leaping = true;
+  }
+  land() {
+    const c = this.ctx, p = c.player(), q = p.pos, fall = Math.min(1.6, Math.max(0.5, -p.vel.y / 25 + 0.6));
+    if (this.leapKind === 'hulk') {
+      this.vis('slam', [q.x, q.y, q.z, 1.4 * fall]); c.shake(1.2); c.fovKick(10);
+      playTone(45, 0.9, 'sawtooth', 0.25); playTone(70, 0.5, 'square', 0.12); playSound('stone', 'dig');
+      breakSphere(c, q.x, q.y - 1, q.z, 3.2 * fall, id => !OPQ_SAFE.has(id));
+      this.aoe(q.x, q.y + 0.5, q.z, 8 * fall, 10, 16, 'stun', 1.5);
+    } else if (this.leapKind === 'amazon' || this.leapKind === 'captain') {
+      this.vis('slam', [q.x, q.y, q.z, 1]); this.vis('ring', [q.x, q.y + 0.2, q.z, this.leapKind === 'captain' ? [0.8, 0.85, 1] : [1, 0.85, 0.4], 9, 0.6]); c.shake(0.8);
+      playTone(60, 0.7, 'sawtooth', 0.2); this.aoe(q.x, q.y + 0.5, q.z, 7, 7, 16, 'stun', 2);
+    } else if (this.leapKind === 'pounce') {
+      this.vis('burst', [q.x, q.y + 0.2, q.z, [0.5, 0.45, 0.4], 16, 3, { glow: false, grav: 9 }]); this.aoe(q.x, q.y + 0.8, q.z, 2.6, 7, 8, 'stun', 1);
+    } else {
+      this.vis('ring', [q.x, q.y + 0.1, q.z, [0.6, 0.9, 1], 4, 0.4]);
+    }
+    this.leapKind = null;
+  }
+
+  // ================= abilities (taps) =================
+  lightningThrow() {
+    const c = this.ctx, h = c.handPos(), a = this.aim(70), col = this.color;
+    // Wind-up crackle in the hand, then the bolt.
+    for (let i = 0; i < 3; i++) this.vis('bolt', [h.x, h.y, h.z, h.x + rnd(0.6), h.y + rnd(0.6), h.z + rnd(0.6), col, 0.1, 0.2, 0, 0.04]);
+    c.fx.after(0.12, () => {
+      this.vis('bolt', [h.x, h.y, h.z, a.point.x, a.point.y, a.point.z, col, 0.35, 0.8, 2, 0.12]);
+      this.vis('bolt', [h.x, h.y, h.z, a.point.x, a.point.y, a.point.z, [1, 1, 1], 0.25, 0.5, 0, 0.05]);
+      this.vis('burst', [a.point.x, a.point.y, a.point.z, [col, [1, 1, 1]], 40, 6, { grav: 2, life: 0.5 }]);
+      this.vis('ring', [a.point.x, a.point.y, a.point.z, col, 3, 0.35]);
+      this.aoe(a.point.x, a.point.y, a.point.z, 2.5, 10, 10, 'stun', 2);
+      c.fx.flash = Math.max(c.fx.flash, 0.6); playTone(55, 0.6, 'sawtooth', 0.2); c.shake(0.3);
+    });
+    this.castT = 0.4; playTone(900, 0.12, 'sawtooth', 0.05);
+  }
+  webShot() {
+    this.shoot('web', { speed: 40, grav: 2, dmg: 1, knock: 1, status: 'web', statusT: 6, col: [1, 1, 1], onBlock: (hit) => { const c = this.ctx, w = c.world(); const x = hit.x + hit.nx, y = hit.y + hit.ny, z = hit.z + hit.nz; if (!w.getBlock(x, y, z)) c.setBlock(x, y, z, B.WEB); } });
+    playTone(1700, 0.04, 'triangle', 0.05); playTone(1300, 0.05, 'triangle', 0.04);
+  }
+  webZip() { return this.zipTo([1, 1, 1], 34, 50); }
+  grapple() { return this.zipTo([0.25, 0.25, 0.28], 30, 55); }
+  zipTo(col, spd, max) {
+    const c = this.ctx, p = c.player(), a = this.aim(max);
+    if (!a.hit && !a.mob) { c.toast('Nothing to latch onto'); return false; }
+    const h = c.handPos();
+    this.vis('beam', [h.x, h.y, h.z, a.point.x, a.point.y, a.point.z, col, 0.025, 0.35]);
+    const d = a.point.clone().sub(p.pos.clone().add(V3(0, 1, 0))).normalize();
+    p.vel.copy(d.multiplyScalar(spd)); p.vel.y += 4; p.onGround = false; p.ballistic = true; p.keepBallistic = false; p.flying = false;
+    playTone(700, 0.15, 'sawtooth', 0.05); this.castT = 0.3;
+  }
+  startSwing() {
+    const c = this.ctx, p = c.player(), o = c.eye(), d = c.dir();
+    const up = d.clone().add(V3(0, 0.9, 0)).normalize();
+    let hit = c.world().raycast(o, up, 45) || c.world().raycast(o, d, 45);
+    if (!hit) { c.toast('Nothing to swing from — aim at something high'); this.rope = null; return; }
+    const anchor = V3(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
+    const chest = p.pos.clone().add(V3(0, 1.2, 0));
+    this.rope = { anchor, len: Math.max(3, chest.distanceTo(anchor) * 0.92), visT: 0 };
+    p.ballistic = true; p.keepBallistic = true; p.flying = false;
+    if (p.onGround) { p.vel.y = 6; p.onGround = false; }
+    playTone(1500, 0.06, 'triangle', 0.05);
+  }
+  ropeTick(dt) {
+    const r = this.rope; if (!r) return;
+    const c = this.ctx, p = c.player();
+    const chest = p.pos.clone().add(V3(0, 1.2, 0));
+    const rel = chest.clone().sub(r.anchor), dist = rel.length(), n = rel.clone().divideScalar(dist || 1);
+    // Pendulum: rope can't stretch, so cancel the outward part of velocity; pump forward.
+    const next = chest.clone().addScaledVector(p.vel, dt);
+    if (next.distanceTo(r.anchor) > r.len) { const out = p.vel.dot(n); if (out > 0) p.vel.addScaledVector(n, -out); if (dist > r.len) p.pos.addScaledVector(n, -(dist - r.len) * 0.5); }
+    const d = c.dir(); p.vel.x += d.x * 9 * dt; p.vel.z += d.z * 9 * dt;
+    r.len = Math.max(3, r.len - dt * 1.5); // reel in a little
+    p.ballistic = true; p.keepBallistic = true;
+    const h = c.handPos();
+    c.fx.beam(h, r.anchor, [1, 1, 1], 0.025, 0.04);
+    r.visT -= dt; if (r.visT <= 0) { r.visT = 0.1; this.visQ.push(['beam', h.x, h.y, h.z, r.anchor.x, r.anchor.y, r.anchor.z, [1, 1, 1], 0.025, 0.12]); }
+    if (p.onGround && p.vel.y <= 0 && dist < r.len * 0.6) { p.keepBallistic = false; }
+  }
+  heatVisionTick() {
+    const c = this.ctx, a = this.aim(50), e = c.eye(), p = c.player();
+    const right = V3(Math.cos(p.yaw), 0, -Math.sin(p.yaw)).multiplyScalar(0.09);
+    for (const s of [-1, 1]) { const o = e.clone().addScaledVector(right, s).add(V3(0, 0.02, 0)); this.vis('beam', [o.x, o.y, o.z, a.point.x, a.point.y, a.point.z, [1, 0.15, 0.05], 0.05, 0.1]); }
+    this.vis('burst', [a.point.x, a.point.y, a.point.z, [[1, 0.5, 0.1], [1, 0.9, 0.4]], 5, 2, { grav: -1, life: 0.3 }]);
+    if (a.mob) { c.hitMob(a.mob, 1.5, 1, [e.x, e.y, e.z]); c.statusMob(a.mob, 'burn', 2); }
+    if (a.hit && Math.random() < 0.35) {
+      const { x, y, z, id } = a.hit, w = c.world();
+      const melt = { [B.SAND]: B.GLASS, [B.RED_SAND]: B.GLASS, [B.ICE]: B.WATER, [B.PACKED_ICE]: B.WATER, [B.SNOW]: 0, [B.SNOW_BLOCK]: B.WATER };
+      if (melt[id] !== undefined) c.setBlock(x, y, z, melt[id]);
+      else if (IS_LEAVES(id) || TYPE[id] === PLANT || [B.LOG, B.PLANKS, B.BIRCH_LOG, B.SPRUCE_LOG, B.JUNGLE_LOG, B.ACACIA_LOG, B.WOOL_WHITE, B.CACTUS, B.BOOKSHELF].includes(id)) c.setBlock(x, y, z, 0);
+      else if (id === B.STONE && Math.random() < 0.15) c.setBlock(x, y, z, B.COBBLE);
+      if (w && Math.random() < 0.3) playTone(2000 + Math.random() * 500, 0.03, 'sawtooth', 0.02);
+    }
+  }
+  breathTick() {
+    const c = this.ctx, e = c.eye(), d = c.dir();
+    for (let i = 0; i < 3; i++) { const s = 12 + Math.random() * 6; c.fx.emit({ x: e.x + d.x * 0.5, y: e.y - 0.15 + d.y * 0.5, z: e.z + d.z * 0.5, vx: d.x * s + rnd(2.5), vy: d.y * s + rnd(2.5), vz: d.z * s + rnd(2.5), life: 0.7, color: [0.85, 0.95, 1], grav: 0, drag: 1.5, glow: true }); }
+    this.visQ.push(['burst', e.x + d.x * 3, e.y + d.y * 3, e.z + d.z * 3, [0.85, 0.95, 1], 6, 4, { grav: 0, life: 0.5 }]);
+    this.cone(10, 0.4, m => { c.statusMob(m, 'freeze', 4); c.hitMob(m, 0.5, 3, [e.x, e.y, e.z]); });
+    const w = c.world();
+    for (let k = 2; k < 10; k += 2) { const x = Math.floor(e.x + d.x * k), y = Math.floor(e.y + d.y * k), z = Math.floor(e.z + d.z * k); for (let dy = 0; dy >= -3; dy--) { const id = w.getBlock(x, y + dy, z); if (id === B.WATER && w.getBlock(x, y + dy + 1, z) !== B.WATER) { c.setBlock(x, y + dy, z, B.ICE); break; } if (id) break; } }
+    if (Math.random() < 0.3) playTone(300 + Math.random() * 100, 0.1, 'sine', 0.02);
+  }
+  uniTick() {
+    const c = this.ctx, p = c.player(), d = c.dir(), o = p.pos.clone().add(V3(0, 1.25, 0)).addScaledVector(d, 0.4);
+    const hit = c.world().raycast(o, d, 60); const mh = c.mobRay(o, d, 60);
+    const end = mh && (!hit || mh.dist < hit.t) ? o.clone().addScaledVector(d, mh.dist) : hit ? V3(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5) : o.clone().addScaledVector(d, 60);
+    this.vis('beam', [o.x, o.y, o.z, end.x, end.y, end.z, [0.6, 0.9, 1], 0.35, 0.1]);
+    this.vis('beam', [o.x, o.y, o.z, end.x, end.y, end.z, [1, 1, 1], 0.14, 0.1]);
+    this.vis('burst', [end.x, end.y, end.z, [[0.7, 0.95, 1], [1, 1, 1]], 10, 5, { grav: 1, life: 0.3 }]);
+    c.shake(0.08);
+    if (mh && (!hit || mh.dist < hit.t)) c.hitMob(mh.mob, 4, 6, [o.x, o.y, o.z]);
+    else if (hit) breakSphere(c, end.x, end.y, end.z, 1.2);
+    if (Math.random() < 0.4) playTone(180 + Math.random() * 40, 0.1, 'sawtooth', 0.04);
+  }
+  freezeBeamTick() {
+    const c = this.ctx, o = c.handPos(), d = c.dir(), w = c.world();
+    const hit = w.raycast(c.eye(), d, 30, true); const mh = c.mobRay(c.eye(), d, 30);
+    const end = mh && (!hit || mh.dist < hit.t) ? c.eye().addScaledVector(d, mh.dist) : hit ? V3(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5) : c.eye().addScaledVector(d, 30);
+    this.vis('beam', [o.x, o.y, o.z, end.x, end.y, end.z, [0.6, 0.9, 1], 0.09, 0.1]); this.vis('beam', [o.x, o.y, o.z, end.x, end.y, end.z, [1, 1, 1], 0.035, 0.1]);
+    this.vis('burst', [end.x, end.y, end.z, [0.85, 0.95, 1], 4, 3, { grav: 4, life: 0.5 }]);
+    if (Math.random() < 0.5) playTone(1800 + Math.random() * 600, 0.05, 'sine', 0.03);
+    if (mh && (!hit || mh.dist < hit.t)) { c.statusMob(mh.mob, 'freeze', 5); c.hitMob(mh.mob, 0.7, 0.5, [o.x, o.y, o.z]); return; }
+    if (!hit) return;
+    if (hit.id === B.WATER) { for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) if (w.getBlock(hit.x + dx, hit.y, hit.z + dz) === B.WATER && w.getBlock(hit.x + dx, hit.y + 1, hit.z + dz) !== B.WATER) c.setBlock(hit.x + dx, hit.y, hit.z + dz, B.ICE); }
+    else { const x = hit.x + hit.nx, y = hit.y + hit.ny, z = hit.z + hit.nz, cur = w.getBlock(x, y, z); if ((cur === 0 || cur === B.WATER || TYPE[cur] === PLANT) && !boxHitsPlayer(c.player(), x, y, z)) c.setBlock(x, y, z, B.ICE); }
+  }
+  simpleBeam(col, w, dmg, max) {
+    const c = this.ctx, o = c.handPos(), a = this.aim(max);
+    this.vis('beam', [o.x, o.y, o.z, a.point.x, a.point.y, a.point.z, col, w * 0.06, 0.1]); this.vis('beam', [o.x, o.y, o.z, a.point.x, a.point.y, a.point.z, [1, 1, 1], w * 0.02, 0.1]);
+    this.vis('burst', [a.point.x, a.point.y, a.point.z, col, 5, 3, { grav: 0, life: 0.3 }]);
+    if (a.mob) c.hitMob(a.mob, dmg * 6, 3, [o.x, o.y, o.z]);
+    if (Math.random() < 0.4) playTone(400 + Math.random() * 60, 0.08, 'sine', 0.04);
+  }
+  waterJetTick() {
+    const c = this.ctx, o = c.handPos(), d = c.dir();
+    for (let i = 0; i < 4; i++) { const s = 18 + Math.random() * 6; c.fx.emit({ x: o.x, y: o.y, z: o.z, vx: d.x * s + rnd(1), vy: d.y * s + rnd(1), vz: d.z * s + rnd(1), life: 0.8, color: [0.4, 0.75, 1], grav: 9, drag: 0.5, glow: false }); }
+    const a = this.aim(18);
+    this.visQ.push(['beam', o.x, o.y, o.z, a.point.x, a.point.y, a.point.z, [0.4, 0.75, 1], 0.08, 0.1]);
+    if (a.mob) c.hitMob(a.mob, 1.2, 9, [o.x, o.y, o.z]);
+    if (Math.random() < 0.3) playSound('sand', 'hit');
+  }
+
+  lasso() { const c = this.ctx; this.shoot('rope', { speed: 34, dmg: 1, knock: 0, status: 'stun', statusT: 3, col: [1, 0.85, 0.3], pull: () => c.player().pos.clone(), life: 1 }); playTone(900, 0.15, 'triangle', 0.05); }
+  groundStrike() {
+    const c = this.ctx, p = c.player();
+    if (!p.onGround) { p.vel.set(p.vel.x * 0.3, -45, p.vel.z * 0.3); p.flying = false; this.leaping = true; this.leapKind = 'amazon'; p.ballistic = true; p.keepBallistic = true; return; }
+    this.leapKind = 'amazon'; this.land();
+  }
+  repulsor() { this.shoot('orb', { speed: 45, dmg: 5, knock: 10, col: [0.7, 0.95, 1], o: this.ctx.handPos() }); playTone(1100, 0.12, 'sine', 0.06); playTone(500, 0.15, 'triangle', 0.05); }
+  missiles() {
+    const c = this.ctx, p = c.player(), targets = c.mobsNear(p.pos.x, p.pos.y, p.pos.z, 40).sort((a, b) => a.pos.distanceTo(p.pos) - b.pos.distanceTo(p.pos));
+    for (let i = 0; i < 8; i++) c.fx.after(i * 0.07, () => {
+      const o = p.pos.clone().add(V3(rnd(0.5), 1.6, rnd(0.5))), d = c.dir().add(V3(rnd(0.5), 0.6, rnd(0.5))).normalize();
+      this.shoot('missile', { o, d, speed: 22, dmg: 4, knock: 8, explode: true, aoe: 2, blocks: 1.3, homing: true, target: targets[i % Math.max(1, targets.length)] || null, life: 4 });
+      playTone(700 - i * 30, 0.08, 'sawtooth', 0.04);
+    });
+  }
+  megaLeap() {
+    const p = this.ctx.player(); if (!p.onGround && !p.inWater) return false;
+    const q = p.pos;
+    this.leap(30, 30); this.leapKind = 'hulk';
+    this.vis('ring', [q.x, q.y + 0.1, q.z, [0.9, 0.85, 0.7], 5, 0.5]); this.vis('burst', [q.x, q.y + 0.1, q.z, [[0.6, 0.5, 0.4], [0.45, 0.4, 0.35]], 40, 7, { glow: false, grav: 12, life: 1 }]);
+    breakSphere(this.ctx, q.x, q.y - 1, q.z, 1.2, id => !OPQ_SAFE.has(id));
+    this.ctx.shake(0.6); this.ctx.fovKick(12); playTone(70, 0.5, 'sawtooth', 0.18);
+  }
+  thunderclap() {
+    const c = this.ctx, p = c.player(), d = c.dir(), q = p.pos.clone().add(V3(0, 1.3, 0)).addScaledVector(d, 1.2);
+    this.vis('shell', [q.x, q.y, q.z, [1, 1, 1], 4, 0.3, 0.5]);
+    this.vis('boom', [q.x, q.y, q.z, d.x, d.y, d.z]);
+    for (let k = 2; k <= 12; k += 2) { const x = q.x + d.x * k, y = q.y + d.y * k, z = q.z + d.z * k; c.fx.after(k * 0.02, () => this.vis('ring', [x, y, z, [1, 1, 1], 1 + k * 0.3, 0.3])); breakSphere(c, x, y, z, 1, id => IS_LEAVES(id) || TYPE[id] === PLANT || id === B.GLASS); }
+    this.cone(14, 0.6, (m, l) => { c.hitMob(m, 8 - l * 0.3, 24, [p.pos.x, p.pos.y, p.pos.z]); c.statusMob(m, 'stun', 2); });
+    c.shake(0.9); c.fovKick(8); playTone(45, 0.8, 'sawtooth', 0.25); playTone(120, 0.3, 'square', 0.12); this.castT = 0.4;
+  }
+  boulder() {
+    const c = this.ctx, p = c.player(), w = c.world();
+    // Rip a chunk out of the ground at your feet.
+    const bx = Math.floor(p.pos.x + c.dir().x * 1.5), bz = Math.floor(p.pos.z + c.dir().z * 1.5), by = Math.floor(p.pos.y) - 1;
+    if (w.getBlock(bx, by, bz) && w.getBlock(bx, by, bz) !== B.BEDROCK) c.setBlock(bx, by, bz, 0);
+    this.vis('burst', [bx + 0.5, by + 1, bz + 0.5, [[0.55, 0.5, 0.45], [0.4, 0.35, 0.3]], 20, 4, { glow: false, grav: 10 }]);
+    this.shoot('rock', { o: p.pos.clone().add(V3(0, 2.4, 0)), speed: 30, grav: 14, dmg: 10, knock: 14, aoe: 3, blocks: 2.2, life: 5, d: c.dir().add(V3(0, 0.15, 0)) });
+    c.shake(0.3); playTone(80, 0.3, 'sawtooth', 0.12);
+  }
+  pounce() { const p = this.ctx.player(); if (!p.onGround && !p.onWall) return false; this.leap(20, 10); this.leapKind = 'pounce'; playTone(220, 0.15, 'sawtooth', 0.06); }
+  kineticBurst() {
+    const c = this.ctx, q = c.player().pos, k = 0.4 + this.kinetic;
+    this.vis('shell', [q.x, q.y + 1, q.z, [0.7, 0.4, 1], 6 * k, 0.45, 0.5]); this.vis('ring', [q.x, q.y + 0.1, q.z, [0.7, 0.4, 1], 8 * k, 0.5]);
+    this.vis('burst', [q.x, q.y + 1, q.z, [[0.7, 0.4, 1], [1, 1, 1]], 60, 8 * k, { grav: 0, life: 0.5 }]);
+    this.aoe(q.x, q.y + 1, q.z, 7 * k, 5 + 8 * this.kinetic, 18 * k, 'stun', 1.5);
+    c.shake(0.5 * k); playTone(90, 0.6, 'sawtooth', 0.15); playTone(400, 0.3, 'sine', 0.08);
+    this.kinetic = 0;
+  }
+  clawCombo() {
+    const c = this.ctx, p = c.player(), col = this.id === 'claws' ? [0.9, 0.9, 1] : [0.7, 0.4, 1];
+    for (let i = 0; i < 3; i++) c.fx.after(i * 0.12, () => {
+      const e = c.eye(), d = c.dir(), right = V3(Math.cos(p.yaw), 0, -Math.sin(p.yaw)), s = i % 2 ? 1 : -1;
+      const a = e.clone().addScaledVector(d, 1.2).addScaledVector(right, s * 0.8).add(V3(0, 0.5, 0)), b = e.clone().addScaledVector(d, 1.6).addScaledVector(right, -s * 0.8).add(V3(0, -0.5, 0));
+      for (let j = 0; j < 3; j++) this.vis('beam', [a.x, a.y + j * 0.12, a.z, b.x, b.y + j * 0.12, b.z, col, 0.03, 0.12]);
+      this.cone(3.5, 0.8, m => c.hitMob(m, this.isOn('berserker') ? 6 : 4, 4, [p.pos.x, p.pos.y, p.pos.z]));
+      playTone(1500 - i * 200, 0.05, 'sawtooth', 0.05); playSound('cloth', 'hit');
+    });
+    this.castT = 0.4;
+  }
+  clawSlash() { this.clawCombo(); }
+  clawSpin() {
+    const c = this.ctx, q = c.player().pos;
+    for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; this.vis('beam', [q.x, q.y + 1, q.z, q.x + Math.cos(a) * 3, q.y + 1, q.z + Math.sin(a) * 3, [0.9, 0.9, 1], 0.03, 0.2]); }
+    this.vis('ring', [q.x, q.y + 1, q.z, [0.9, 0.9, 1], 4, 0.3]);
+    this.aoe(q.x, q.y + 1, q.z, 4, 7, 10, 'stun', 1); playTone(900, 0.2, 'sawtooth', 0.08);
+  }
+  shieldThrow() {
+    const c = this.ctx;
+    this.shoot('shield', { speed: 34, dmg: 6, knock: 10, status: 'stun', statusT: 1.5, bounces: 3, boomerang: () => c.handPos(), col: [0.9, 0.9, 1], life: 1.2 });
+    playTone(600, 0.1, 'triangle', 0.06);
+  }
+  charge() { const c = this.ctx, d = c.dir(); this.dashDir = V3(d.x, 0, d.z).normalize(); this.dashT = 0.45; this.dashHit = new Set(); c.fovKick(10); playTone(150, 0.3, 'sawtooth', 0.08); this.castT = 0.45; }
+  shieldSlam() {
+    const c = this.ctx, p = c.player();
+    if (!p.onGround) { p.vel.set(p.vel.x * 0.3, -40, p.vel.z * 0.3); this.leaping = true; this.leapKind = 'captain'; p.ballistic = true; p.keepBallistic = true; return; }
+    this.leapKind = 'captain'; this.land();
+    const q = p.pos; for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; this.vis('beam', [q.x, q.y + 0.2, q.z, q.x + Math.cos(a) * 5, q.y + 0.2, q.z + Math.sin(a) * 5, [1, 1, 1], 0.06, 0.4]); }
+  }
+  hammerThrow() {
+    const c = this.ctx;
+    this.shoot('hammer', { speed: 36, dmg: 8, knock: 14, status: 'stun', statusT: 1, boomerang: () => c.handPos(), life: 1.1 });
+    playTone(200, 0.2, 'sawtooth', 0.08);
+  }
+  lightning() {
+    const c = this.ctx, a = this.aim(70);
+    let t = a.point.clone(); if (a.hit) t.set(a.hit.x + 0.5, a.hit.y + 1, a.hit.z + 0.5);
+    this.vis('strike', [t.x, t.y, t.z, this.color]); c.shake(0.5);
+    if (a.hit) breakSphere(c, a.hit.x + 0.5, a.hit.y + 0.5, a.hit.z + 0.5, 1.1, id => id !== B.SAND);
+    if (a.hit && (a.hit.id === B.SAND || a.hit.id === B.RED_SAND)) c.setBlock(a.hit.x, a.hit.y, a.hit.z, B.GLASS);
+    this.aoe(t.x, t.y, t.z, 3.5, 9, 7, 'stun', 1.5);
+    this.castT = 0.5;
+  }
+  godBlast() {
+    // Raise the hammer: lightning strikes you, then a storm beam tears forward.
+    const c = this.ctx, p = c.player(), q = p.pos;
+    this.vis('strike', [q.x, q.y + 2.2, q.z, this.color]); c.shake(0.6); this.castT = 1.4; this.godT = 1.2; this.godFired = false;
+    playTone(40, 1.2, 'sawtooth', 0.2);
+  }
+  godTick(dt) {
+    const c = this.ctx, p = c.player(); this.godT -= dt; this.castT = Math.max(this.castT, 0.2);
+    const q = p.pos; if (Math.random() < 0.6) this.vis('bolt', [q.x + rnd(0.8), q.y + 2.6, q.z + rnd(0.8), q.x + rnd(0.6), q.y + 0.5, q.z + rnd(0.6), this.color, 0.1, 0.4, 0, 0.05]);
+    if (this.godT < 0.6 && !this.godFired) {
+      this.godFired = true;
+      const e = c.eye(), d = c.dir(), end = e.clone().addScaledVector(d, 45);
+      for (let i = 0; i < 4; i++) this.vis('bolt', [e.x, e.y, e.z, end.x + rnd(1.5), end.y + rnd(1.5), end.z + rnd(1.5), i ? this.color : [1, 1, 1], 0.5, 1.4, 2, i ? 0.18 : 0.08]);
+      this.vis('beam', [e.x, e.y - 0.2, e.z, end.x, end.y, end.z, this.color, 0.4, 0.4]);
+      for (let k = 4; k <= 45; k += 3) { const x = e.x + d.x * k, y = e.y + d.y * k, z = e.z + d.z * k; this.aoe(x, y, z, 2.5, 14, 12, 'stun', 2); if (k % 9 === 1) this.vis('burst', [x, y, z, [this.color, [1, 1, 1]], 20, 5, { grav: 0, life: 0.4 }]); breakSphere(c, x, y, z, 1.2, id => id !== B.STONE || Math.random() < 0.3); }
+      c.fx.flash = 1; c.shake(1.2); c.fovKick(14); playTone(35, 1.2, 'sawtooth', 0.3);
+    }
+  }
+  windGust() {
+    const c = this.ctx, e = c.eye(), d = c.dir();
+    for (let i = 0; i < 40; i++) { const s = 18 + Math.random() * 10; c.fx.emit({ x: e.x + rnd(0.8), y: e.y + rnd(0.8), z: e.z + rnd(0.8), vx: d.x * s + rnd(3), vy: d.y * s + rnd(3), vz: d.z * s + rnd(3), life: 0.6, color: [0.85, 0.9, 1], grav: 0, drag: 1, glow: false }); }
+    this.visQ.push(['burst', e.x + d.x * 4, e.y, e.z + d.z * 4, [0.85, 0.9, 1], 30, 10, { glow: false, grav: 0, life: 0.5 }]);
+    this.cone(16, 0.6, m => { c.hitMob(m, 2, 26, [e.x, e.y - 1, e.z]); });
+    for (let k = 2; k < 12; k += 2) breakSphere(c, e.x + d.x * k, e.y + d.y * k, e.z + d.z * k, 1, id => TYPE[id] === PLANT && id !== B.WEB);
+    playSound('sand', 'dig'); playTone(200, 0.4, 'sine', 0.06);
+  }
+  fireball() {
+    this.shoot('fire', { speed: 28, grav: 2, dmg: 7, knock: 8, explode: true, aoe: 3.5, blocks: 2.2, status: 'burn', statusT: 4, col: [1, 0.5, 0.12] });
     playTone(220, 0.25, 'sawtooth', 0.08);
   }
-  slam() {
-    const c = this.ctx, p = c.player();
-    const x = p.pos.x, y = p.pos.y, z = p.pos.z;
-    slamFx(c.fx, x, y, z); c.shake(0.8); c.send({ k: 'slam', a: [x, y, z] });
-    playTone(55, 0.6, 'sawtooth', 0.2); playSound('stone', 'dig');
-    const r = 2.6;
-    for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) for (let dy = -2; dy <= 0; dy++) {
-      const bx = Math.floor(x) + dx, by = Math.floor(y) - 1 + dy, bz = Math.floor(z) + dz;
-      if (dx * dx + dz * dz + dy * dy * 3 > r * r) continue;
-      const id = c.world().getBlock(bx, by, bz);
-      if (id && id !== B.BEDROCK && TYPE[id] !== LIQUID) c.setBlock(bx, by, bz, 0);
-    }
-    c.hurtMobsNear(x, y, z, 5, 6, 9);
+  hellfire() { this.shoot('fire', { speed: 30, grav: 1, dmg: 7, knock: 8, explode: true, aoe: 3, blocks: 1.6, status: 'burn', statusT: 5, col: [1, 0.4, 0.05] }); playTone(160, 0.3, 'sawtooth', 0.1); }
+  flameNova() {
+    const c = this.ctx, q = c.player().pos;
+    this.vis('ring', [q.x, q.y + 0.3, q.z, [1, 0.5, 0.1], 8, 0.6]); this.vis('ring', [q.x, q.y + 1, q.z, [1, 0.85, 0.3], 6, 0.45]);
+    this.vis('burst', [q.x, q.y + 1, q.z, [[1, 0.9, 0.4], [1, 0.45, 0.08], [1, 0.2, 0]], 120, 10, { grav: -1, drag: 2.5, life: 0.7 }]);
+    this.vis('shell', [q.x, q.y + 1, q.z, [1, 0.5, 0.1], 7, 0.45, 0.4]);
+    this.aoe(q.x, q.y + 1, q.z, 7, 8, 12, 'burn', 5);
+    breakSphere(c, q.x, q.y + 0.5, q.z, 5, id => IS_LEAVES(id) || TYPE[id] === PLANT);
+    c.shake(0.5); playTone(90, 0.6, 'sawtooth', 0.18);
+  }
+  supernova() {
+    const c = this.ctx, q = c.player().pos.clone();
+    this.castT = 1.2; c.overlay('flashwhite'); playTone(200, 1.0, 'sine', 0.1);
+    for (let i = 0; i < 8; i++) c.fx.after(i * 0.1, () => this.vis('shell', [q.x, q.y + 1, q.z, [1, 0.9, 0.5], 1 + i * 0.3, 0.2, 0.5]));
+    c.fx.after(0.9, () => {
+      this.vis('shell', [q.x, q.y + 1, q.z, [1, 0.6, 0.15], 18, 0.9, 0.6]); this.vis('shell', [q.x, q.y + 1, q.z, [1, 1, 0.9], 10, 0.5, 0.7]);
+      this.vis('explode', [q.x, q.y + 1, q.z, [1, 0.5, 0.1]]); this.vis('ring', [q.x, q.y + 0.3, q.z, [1, 0.7, 0.2], 20, 1]);
+      breakSphere(c, q.x, q.y + 1, q.z, 4.5); this.aoe(q.x, q.y + 1, q.z, 14, 22, 26, 'burn', 6);
+      c.fx.flash = 1; c.shake(1.5); c.fovKick(16); playTone(30, 1.5, 'sawtooth', 0.3); playTone(60, 1, 'square', 0.15);
+    });
+  }
+  chainWhip() {
+    const c = this.ctx, p = c.player(), e = c.eye(), d = c.dir(), right = V3(Math.cos(p.yaw), 0, -Math.sin(p.yaw));
+    let prev = c.handPos();
+    for (let i = 1; i <= 10; i++) { const t = i / 10, sw = Math.sin(t * Math.PI) * 3.5; const pt = e.clone().addScaledVector(d, t * 9).addScaledVector(right, sw - 1.5).add(V3(0, -0.3, 0)); this.vis('beam', [prev.x, prev.y, prev.z, pt.x, pt.y, pt.z, [1, 0.5, 0.08], 0.06, 0.25]); if (i % 2 === 0) this.vis('burst', [pt.x, pt.y, pt.z, [[1, 0.8, 0.3], [1, 0.4, 0.05]], 5, 2, { grav: -2, life: 0.4 }]); prev = pt; }
+    this.cone(9.5, 0.65, m => { c.hitMob(m, 6, 10, [p.pos.x, p.pos.y, p.pos.z]); c.statusMob(m, 'burn', 4); });
+    playTone(300, 0.12, 'sawtooth', 0.08); playSound('stone', 'hit'); this.castT = 0.35;
+  }
+  penance() {
+    const c = this.ctx, a = this.aim(25);
+    if (!a.mob) { c.toast('Look straight at a target'); return false; }
+    const e = c.eye(), t = V3(a.mob.pos.x, a.mob.pos.y + a.mob.h * 0.7, a.mob.pos.z);
+    for (let i = 0; i < 3; i++) c.fx.after(i * 0.25, () => { this.vis('beam', [e.x, e.y, e.z, t.x, t.y, t.z, [1, 0.45, 0.05], 0.14, 0.3]); this.vis('burst', [t.x, t.y, t.z, [[1, 0.6, 0.1], [0.3, 0.3, 0.3]], 20, 3, { grav: -2, life: 0.6 }]); c.hitMob(a.mob, 5, 0, [e.x, e.y, e.z]); });
+    c.statusMob(a.mob, 'stun', 4); c.statusMob(a.mob, 'burn', 6); c.overlay('flashred');
+    playTone(50, 1.2, 'sawtooth', 0.15); playTone(66, 1.2, 'sawtooth', 0.1); c.toast('Look into my eyes...'); this.castT = 0.8;
+  }
+  iceTick(dt) {
+    const c = this.ctx, p = c.player(), inp = this.input || {};
+    if (this.iceLevel === null) this.iceLevel = Math.floor(p.pos.y) - 1;
+    if (inp.jump) this.iceLevel += dt * 5; else if (inp.sneak) this.iceLevel -= dt * 5;
+    const L = Math.floor(this.iceLevel), w = c.world(), d = c.dir();
+    for (const k of [0, 1, 2]) { const x = Math.floor(p.pos.x + d.x * k), z = Math.floor(p.pos.z + d.z * k), cur = w.getBlock(x, L, z); if (cur === 0 || cur === B.WATER || TYPE[cur] === PLANT) { c.setBlock(x, L, z, B.ICE); if (Math.random() < 0.5) this.vis('burst', [x + 0.5, L + 1, z + 0.5, [0.85, 0.95, 1], 4, 2, { grav: 3, life: 0.4 }]); } }
+    if (p.pos.y < L + 1 && !p.collides(w, p.pos.x, L + 1, p.pos.z)) { p.pos.y = L + 1; if (p.vel.y < 0) p.vel.y = 0; }
+  }
+  iceWall() {
+    const c = this.ctx, p = c.player(), w = c.world(), d = c.dir(), hx = d.x, hz = d.z, l = Math.hypot(hx, hz) || 1;
+    const cx = p.pos.x + hx / l * 4, cz = p.pos.z + hz / l * 4, rx = -hz / l, rz = hx / l;
+    for (let s = -3; s <= 3; s++) for (let y = 0; y < 4; y++) { const x = Math.floor(cx + rx * s), z = Math.floor(cz + rz * s), by = Math.floor(p.pos.y) + y; const cur = w.getBlock(x, by, z); if ((cur === 0 || cur === B.WATER || TYPE[cur] === PLANT) && !boxHitsPlayer(p, x, by, z)) c.fx.after(y * 0.06 + Math.abs(s) * 0.03, () => { c.setBlock(x, by, z, B.PACKED_ICE); this.vis('burst', [x + 0.5, by + 0.5, z + 0.5, [0.85, 0.95, 1], 5, 2, { grav: 2, life: 0.4 }]); }); }
+    playTone(1600, 0.3, 'sine', 0.06); playSound('glass', 'place');
+  }
+  frostNova() {
+    const c = this.ctx, q = c.player().pos, w = c.world();
+    this.vis('ring', [q.x, q.y + 0.2, q.z, [0.7, 0.95, 1], 9, 0.7]); this.vis('shell', [q.x, q.y + 1, q.z, [0.7, 0.95, 1], 8, 0.5, 0.35]);
+    this.vis('burst', [q.x, q.y + 1, q.z, [[0.85, 0.95, 1], [1, 1, 1]], 90, 9, { grav: 2, drag: 2, life: 0.9 }]);
+    this.aoe(q.x, q.y + 1, q.z, 9, 4, 6, 'freeze', 6);
+    for (let dx = -7; dx <= 7; dx++) for (let dz = -7; dz <= 7; dz++) { if (dx * dx + dz * dz > 49) continue; for (let dy = 2; dy >= -3; dy--) { const x = Math.floor(q.x) + dx, y = Math.floor(q.y) + dy, z = Math.floor(q.z) + dz, id = w.getBlock(x, y, z); if (id === B.WATER && w.getBlock(x, y + 1, z) !== B.WATER) { c.setBlock(x, y, z, B.ICE); break; } if (id && SOLIDISH(id)) { if (!w.getBlock(x, y + 1, z) && Math.random() < 0.5) c.setBlock(x, y + 1, z, B.SNOW); break; } } }
+    c.shake(0.4); playTone(1200, 0.6, 'sine', 0.08); playTone(600, 0.8, 'triangle', 0.06);
   }
   blink() {
     const c = this.ctx, p = c.player(), o = c.eye(), d = c.dir();
@@ -226,110 +991,163 @@ export class Powers {
     let tx, ty, tz;
     if (hit) { tx = hit.x + 0.5 + hit.nx * 0.8; ty = hit.y + (hit.ny > 0 ? 1 : 0) + Math.min(0, hit.ny); tz = hit.z + 0.5 + hit.nz * 0.8; if (hit.ny === 0) ty = hit.y; }
     else { tx = o.x + d.x * 40; ty = o.y + d.y * 40 - 1.6; tz = o.z + d.z * 40; }
-    // find space
-    for (let k = 0; k < 4 && c.player().collides(c.world(), tx, ty, tz); k++) ty += 1;
-    const from = p.pos.clone();
-    blinkFx(c.fx, from, new THREE.Vector3(tx, ty, tz), this.color);
-    c.send({ k: 'blink', a: [from.x, from.y, from.z, tx, ty, tz], col: this.color });
-    c.ghost();
-    p.pos.set(tx, ty, tz); p.vel.set(0, 0, 0); p.maxFallY = null;
-    playTone(1200, 0.18, 'sine', 0.1); playTone(400, 0.25, 'triangle', 0.06);
+    for (let k = 0; k < 4 && p.collides(c.world(), tx, ty, tz); k++) ty += 1;
+    this.teleport(V3(tx, ty, tz));
   }
-  lightning() {
-    const c = this.ctx, o = c.eye(), d = c.dir();
-    const hit = c.world().raycast(o, d, 60);
-    const t = hit ? new THREE.Vector3(hit.x + 0.5, hit.y + 1, hit.z + 0.5) : o.clone().addScaledVector(d, 60);
-    lightningFx(c, t, this.color); c.send({ k: 'bolt', a: [t.x, t.y, t.z], col: this.color });
-    c.shake(0.5);
-    if (hit) {
-      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (let dy = -1; dy <= 0; dy++) {
-        if (Math.abs(dx) + Math.abs(dz) + Math.abs(dy) > 1) continue;
-        const id = c.world().getBlock(hit.x + dx, hit.y + dy, hit.z + dz);
-        if (id && id !== B.BEDROCK && TYPE[id] !== LIQUID) c.setBlock(hit.x + dx, hit.y + dy, hit.z + dz, id === B.SAND ? B.GLASS : 0);
-      }
+  teleport(to) {
+    const c = this.ctx, p = c.player(), from = p.pos.clone();
+    this.vis('smoke', [from.x, from.y + 1, from.z, 1]); this.vis('smoke', [to.x, to.y + 1, to.z, 1]);
+    this.vis('burst', [from.x, from.y + 1, from.z, [this.color, [0.15, 0.05, 0.2]], 30, 4, { grav: 0, drag: 4, life: 0.6 }]);
+    c.ghost(); p.pos.copy(to); p.vel.set(0, 0, 0); p.maxFallY = null;
+    playTone(1200, 0.12, 'sine', 0.1); playTone(300, 0.25, 'triangle', 0.08);
+  }
+  blinkStrike() {
+    const c = this.ctx, p = c.player(), a = this.aim(25);
+    let m = a.mob; if (!m) { const near = c.mobsNear(p.pos.x, p.pos.y, p.pos.z, 20); m = near.find(n => { const to = n.pos.clone().sub(p.pos).normalize(); return to.dot(c.dir()) > 0.7; }); }
+    if (!m) { c.toast('No target in sight'); return false; }
+    const behind = m.pos.clone().sub(p.pos); behind.y = 0; behind.normalize();
+    const to = m.pos.clone().addScaledVector(behind, m.w / 2 + 1); to.y = m.pos.y;
+    for (let k = 0; k < 3 && p.collides(c.world(), to.x, to.y, to.z); k++) to.y += 1;
+    this.teleport(to); p.yaw = Math.atan2(-(m.pos.x - to.x), -(m.pos.z - to.z));
+    c.fx.after(0.08, () => { c.hitMob(m, 8, 8, [to.x, to.y, to.z]); c.statusMob(m, 'stun', 1.5); this.vis('burst', [m.pos.x, m.pos.y + m.h / 2, m.pos.z, [1, 1, 1], 16, 4, { life: 0.3 }]); playSound('stone', 'hit'); });
+  }
+  smokeBomb() {
+    const c = this.ctx, q = c.player().pos;
+    this.vis('smoke', [q.x, q.y + 1, q.z, 2.5]);
+    this.aoe(q.x, q.y + 1, q.z, 6, 1, 3, 'stun', 3);
+    c.overlay('smoke'); playTone(180, 0.4, 'triangle', 0.1); playSound('sand', 'dig');
+  }
+  batarang() {
+    const c = this.ctx;
+    this.shoot('bat', { speed: 30, dmg: 3, knock: 3, status: 'stun', statusT: 2, boomerang: () => c.handPos(), col: [0.2, 0.2, 0.25], life: 1 });
+    playTone(1000, 0.08, 'triangle', 0.05);
+  }
+  photon() { this.shoot('orb', { speed: 48, dmg: 6, knock: 10, aoe: 1.8, col: [1, 0.8, 0.3] }); this.vis('ring', [...this.ctx.handPos().toArray(), [1, 0.8, 0.3], 0.8, 0.2]); playTone(800, 0.15, 'sawtooth', 0.06); }
+  binaryNova() {
+    const c = this.ctx, q = c.player().pos, k = 0.6 + this.absorbed;
+    this.vis('shell', [q.x, q.y + 1, q.z, [1, 0.8, 0.3], 10 * k, 0.6, 0.6]); this.vis('ring', [q.x, q.y + 0.3, q.z, [1, 0.7, 0.2], 14 * k, 0.8]);
+    this.vis('burst', [q.x, q.y + 1, q.z, [[1, 0.9, 0.5], [1, 0.6, 0.1], [1, 1, 1]], 150, 12 * k, { grav: 0, life: 0.8 }]);
+    this.aoe(q.x, q.y + 1, q.z, 10 * k, 12 + 14 * this.absorbed, 20, 'stun', 2);
+    c.fx.flash = 1; c.shake(1); c.fovKick(12); playTone(40, 1.2, 'sawtooth', 0.25);
+    this.absorbed = 0;
+  }
+  eldritch() { const col = this.color; this.shoot('orb', { speed: 40, dmg: 5, knock: 7, col }); this.vis('ring', [...this.ctx.handPos().toArray(), col, 0.6, 0.25]); playTone(600 + Math.random() * 200, 0.12, 'triangle', 0.06); }
+  portal() {
+    const c = this.ctx, p = c.player(), a = this.aim(80);
+    let t = a.point.clone(); if (a.hit) { t.set(a.hit.x + 0.5 + a.hit.nx, a.hit.y + Math.max(0, a.hit.ny), a.hit.z + 0.5 + a.hit.nz); }
+    for (let k = 0; k < 6 && p.collides(c.world(), t.x, t.y, t.z); k++) t.y += 1;
+    const front = p.pos.clone().addScaledVector(c.dir().setY(0).normalize(), 1.5);
+    this.vis('portal', [front.x, front.y + 1.1, front.z, t.x, t.y + 1.1, t.z, this.color]);
+    c.fx.after(0.35, () => { c.ghost(); p.pos.copy(t); p.vel.set(0, 0, 0); p.maxFallY = null; playTone(500, 0.3, 'sine', 0.08); });
+    playTone(900, 0.4, 'sawtooth', 0.04); this.castT = 0.5;
+  }
+  constructHammer() {
+    const c = this.ctx, a = this.aim(40), t = a.point;
+    const top = V3(t.x, t.y + 8, t.z);
+    this.vis('beam', [top.x, top.y, top.z, t.x, t.y + 0.5, t.z, [0.2, 1, 0.35], 1.2, 0.4]);
+    c.fx.after(0.15, () => { this.vis('slam', [t.x, t.y, t.z, 1]); this.vis('ring', [t.x, t.y + 0.2, t.z, [0.2, 1, 0.35], 6, 0.5]); this.aoe(t.x, t.y, t.z, 4, 10, 12, 'stun', 2); breakSphere(c, t.x, t.y - 0.5, t.z, 1.8); c.shake(0.6); playTone(55, 0.6, 'sawtooth', 0.2); });
+    this.castT = 0.5;
+  }
+  constructWall() {
+    const c = this.ctx, p = c.player(), w = c.world(), d = c.dir(), hx = d.x, hz = d.z, l = Math.hypot(hx, hz) || 1;
+    const cx = p.pos.x + hx / l * 3, cz = p.pos.z + hz / l * 3, rx = -hz / l, rz = hx / l, placed = [];
+    for (let s = -2; s <= 2; s++) for (let y = 0; y < 3; y++) { const x = Math.floor(cx + rx * s), z = Math.floor(cz + rz * s), by = Math.floor(p.pos.y) + y; if (!w.getBlock(x, by, z) && !boxHitsPlayer(p, x, by, z)) { c.setBlock(x, by, z, B.GLASS); placed.push([x, by, z]); this.vis('burst', [x + 0.5, by + 0.5, z + 0.5, [0.2, 1, 0.35], 3, 1, { grav: 0, life: 0.3 }]); } }
+    c.fx.after(12, () => { for (const [x, y, z] of placed) if (w.getBlock(x, y, z) === B.GLASS) c.setBlock(x, y, z, 0); });
+    playTone(700, 0.3, 'sine', 0.06);
+  }
+  antSwarm() {
+    const c = this.ctx, p = c.player(), ms = c.mobsNear(p.pos.x, p.pos.y, p.pos.z, 25);
+    if (!ms.length) { c.toast('No targets for the ants'); return false; }
+    const m = ms.sort((a, b) => a.pos.distanceTo(p.pos) - b.pos.distanceTo(p.pos))[0];
+    for (let i = 0; i < 6; i++) c.fx.after(i * 0.2, () => { if (m.deadT >= 0) return; this.vis('burst', [m.pos.x, m.pos.y + 0.2, m.pos.z, [0.1, 0.08, 0.06], 25, 2, { glow: false, grav: 1, life: 0.5 }]); c.hitMob(m, 2, 0.5, null); });
+    c.statusMob(m, 'stun', 1.5);
+    this.vis('burst', [p.pos.x, p.pos.y + 0.1, p.pos.z, [0.1, 0.08, 0.06], 40, 3, { glow: false, grav: 2, life: 0.8 }]);
+    playTone(2000, 0.3, 'square', 0.02);
+  }
+  pymDisc() { this.shoot('disc', { speed: 32, dmg: 3, knock: 4, status: 'stun', statusT: 3, col: [1, 0.25, 0.2] }); playTone(1200, 0.08, 'sine', 0.05); }
+  trident() { const c = this.ctx; this.shoot('trident', { speed: 40, dmg: 8, knock: 10, boomerang: () => c.handPos(), col: [1, 0.85, 0.3], life: 1.1 }); playTone(500, 0.12, 'triangle', 0.06); }
+  tidalWave() {
+    const c = this.ctx, p = c.player(), d = c.dir(), hx = d.x, hz = d.z, l = Math.hypot(hx, hz) || 1, rx = -hz / l, rz = hx / l;
+    for (let k = 1; k <= 8; k++) c.fx.after(k * 0.07, () => {
+      const cx = p.pos.x + hx / l * k * 2, cz = p.pos.z + hz / l * k * 2;
+      for (let s = -3; s <= 3; s++) this.vis('burst', [cx + rx * s, p.pos.y + 0.5, cz + rz * s, [[0.35, 0.65, 1], [0.8, 0.95, 1]], 6, 3, { glow: false, grav: 8, up: 4, life: 0.8 }]);
+      this.aoe(cx, p.pos.y + 1, cz, 3, 3, 16, null);
+    });
+    playSound('sand', 'dig'); playTone(120, 0.8, 'sine', 0.08);
+  }
+  seaLeap() { const p = this.ctx.player(); if (!p.inWater && !p.onGround) return false; const q = p.pos; this.leap(22, 22); this.leapKind = 'sea'; this.vis('burst', [q.x, q.y + 0.5, q.z, [[0.4, 0.7, 1], [0.9, 0.95, 1]], 50, 6, { glow: false, grav: 12, life: 1 }]); playSound('sand', 'dig'); }
+
+  // ---------- X-ray / detective outlines ----------
+  xrayScan(detective) {
+    this.clearXray();
+    const c = this.ctx, p = c.player(), w = c.world(), R = 16;
+    const want = { [B.COAL]: [0.3, 0.3, 0.3], [B.IRON]: [0.85, 0.65, 0.5], [B.GOLD_ORE]: [1, 0.85, 0.2], [B.DIAMOND_ORE]: [0.4, 1, 1], [B.CHEST]: [1, 0.6, 0.1], [B.ALTAR_GOLEM]: [1, 0.3, 1], [B.ALTAR_QUEEN]: [1, 0.3, 1], [B.ALTAR_DOOM]: [0.2, 1, 0.3], [B.GHOST_BRICK]: [1, 1, 1] };
+    if (detective) { delete want[B.COAL]; delete want[B.IRON]; }
+    const px = Math.floor(p.pos.x), py = Math.floor(p.pos.y), pz = Math.floor(p.pos.z);
+    for (let dy = -R; dy <= R; dy++) for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
+      const id = w.getBlock(px + dx, py + dy, pz + dz); const col = want[id];
+      if (col && this.xrayBoxes.length < 160) this.addBox(px + dx + 0.5, py + dy + 0.5, pz + dz + 0.5, col, 1.02);
     }
-    c.hurtMobsNear(t.x, t.y, t.z, 3.5, 8, 6);
+    this.xrayMode = detective ? 'detective' : 'xray';
   }
-  iceBeam() {
-    const c = this.ctx, o = c.handPos(), d = c.dir();
-    const hit = c.world().raycast(c.eye(), d, 30, true);
-    const end = hit ? new THREE.Vector3(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5) : c.eye().addScaledVector(d, 30);
-    iceBeamFx(c.fx, o, end, this.color);
-    c.send({ k: 'ice', a: [o.x, o.y, o.z, end.x, end.y, end.z], col: this.color });
-    if (Math.random() < 0.5) playTone(1800 + Math.random() * 600, 0.05, 'sine', 0.03);
-    if (!hit) return;
-    const w = c.world();
-    if (hit.id === B.WATER) {
-      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) if (w.getBlock(hit.x + dx, hit.y, hit.z + dz) === B.WATER && w.getBlock(hit.x + dx, hit.y + 1, hit.z + dz) !== B.WATER) c.setBlock(hit.x + dx, hit.y, hit.z + dz, B.ICE);
-    } else {
-      const x = hit.x + hit.nx, y = hit.y + hit.ny, z = hit.z + hit.nz;
-      const cur = w.getBlock(x, y, z);
-      if ((cur === 0 || cur === B.WATER) && !c.player().collides(w, c.player().pos.x, c.player().pos.y, c.player().pos.z) && !boxHitsPlayer(c.player(), x, y, z)) c.setBlock(x, y, z, B.ICE);
+  addBox(x, y, z, col, s, mob) {
+    if (!this._boxGeo) this._boxGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1));
+    const m = new THREE.LineSegments(this._boxGeo, new THREE.LineBasicMaterial({ color: new THREE.Color(...col), depthTest: false, transparent: true, opacity: 0.85 }));
+    m.position.set(x, y, z); m.scale.setScalar(s); m.renderOrder = 10; m.userData.mob = mob || null;
+    this.ctx.scene.add(m); this.xrayBoxes.push(m); return m;
+  }
+  xrayFollow() {
+    // Detective mode also tracks animals and bosses through walls.
+    if (this.xrayMode !== 'detective') return;
+    const c = this.ctx, p = c.player();
+    for (const b of this.xrayBoxes) if (b.userData.mob) b.visible = false;
+    let i = 0;
+    for (const m of c.mobsNear(p.pos.x, p.pos.y, p.pos.z, 40)) {
+      let b = this.xrayBoxes.filter(x => x.userData.mob)[i++];
+      if (!b) b = this.addBox(0, 0, 0, [1, 0.5, 0.2], 1, true);
+      b.visible = true; b.position.set(m.pos.x, m.pos.y + m.h / 2, m.pos.z); b.scale.set(m.w + 0.1, m.h + 0.1, m.w + 0.1);
+      b.material.color.setRGB(m.boss ? 1 : 1, m.boss ? 0.15 : 0.6, m.boss ? 0.15 : 0.2);
     }
-    c.hurtMobsNear(end.x, end.y, end.z, 1.5, 1, 1);
   }
+  clearXray() { for (const b of this.xrayBoxes) { this.ctx.scene.remove(b); b.material.dispose(); } this.xrayBoxes = []; this.xrayMode = null; }
 }
+const OPQ_SAFE = new Set([B.BEDROCK, B.CHEST, B.ALTAR_DOOM, B.ALTAR_GOLEM, B.ALTAR_QUEEN, B.WATER]);
+const SOLIDISH = id => TYPE[id] !== LIQUID && TYPE[id] !== PLANT;
 function boxHitsPlayer(p, x, y, z) { return x + 1 > p.pos.x - 0.3 && x < p.pos.x + 0.3 && y + 1 > p.pos.y && y < p.pos.y + 1.8 && z + 1 > p.pos.z - 0.3 && z < p.pos.z + 0.3; }
 
-// ---------- Shared one-shot effects (also played for remote players) ----------
-export function fireballFx(c, o, d, col, owner) {
-  const mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.28, 0), new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.75, 0.3) }));
-  c.fx.projectile({
-    pos: new THREE.Vector3(o.x, o.y, o.z), vel: new THREE.Vector3(d.x, d.y, d.z).multiplyScalar(26), grav: 2, mesh, life: 3,
-    hitMob: owner ? c.mobRay : null,
-    trail: (fx, p) => {
-      for (let i = 0; i < 3; i++) fx.emit({ x: p.pos.x, y: p.pos.y, z: p.pos.z, vx: (Math.random() - 0.5) * 1.5, vy: (Math.random() - 0.5) * 1.5 + 0.5, vz: (Math.random() - 0.5) * 1.5, life: 0.35, color: [[1, 0.9, 0.4], [1, 0.45, 0.1], col][i], grav: -2, drag: 2, glow: true });
-      if (Math.random() < 0.3) fx.emit({ x: p.pos.x, y: p.pos.y, z: p.pos.z, vx: 0, vy: 0.6, vz: 0, life: 0.7, color: [0.25, 0.25, 0.25], grav: -1, drag: 1, glow: false });
-    },
-    onHit: (hit, p) => {
-      explosionFx(c.fx, p.pos.x, p.pos.y, p.pos.z, col); c.shake(0.35 / Math.max(1, c.eye().distanceTo(p.pos) / 8));
-      playTone(70, 0.5, 'sawtooth', 0.15); playSound('stone', 'dig');
-      if (owner) {
-        const w = c.world(), cx = Math.floor(p.pos.x), cy = Math.floor(p.pos.y), cz = Math.floor(p.pos.z);
-        for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) for (let dz = -2; dz <= 2; dz++) {
-          if (dx * dx + dy * dy + dz * dz > 4.5 + Math.random() * 2) continue;
-          const id = w.getBlock(cx + dx, cy + dy, cz + dz);
-          if (id && id !== B.BEDROCK && TYPE[id] !== LIQUID) c.setBlock(cx + dx, cy + dy, cz + dz, 0);
-        }
-        c.hurtMobsNear(p.pos.x, p.pos.y, p.pos.z, 3.5, 7, 8);
-      }
-    },
-  });
-}
+// ---------- Shared one-shot effects ----------
 export function explosionFx(fx, x, y, z, col) {
-  fx.burst(x, y, z, [[1, 0.95, 0.5], [1, 0.5, 0.1], col || [1, 0.3, 0]], 70, 7, { grav: -1, drag: 3, life: 0.7 });
-  fx.burst(x, y, z, [[0.3, 0.3, 0.3], [0.45, 0.42, 0.4]], 30, 3, { glow: false, grav: -2, drag: 2, life: 1.3 });
-  fx.ring(x, y, z, [1, 0.6, 0.2], 5, 0.45);
+  fx.burst(x, y, z, [[1, 0.95, 0.5], [1, 0.5, 0.1], col || [1, 0.3, 0]], 80, 8, { grav: -1, drag: 3, life: 0.7 });
+  fx.burst(x, y, z, [[0.3, 0.3, 0.3], [0.45, 0.42, 0.4]], 34, 3, { glow: false, grav: -2, drag: 2, life: 1.4 });
+  fx.shell(x, y, z, [1, 0.6, 0.2], 4, 0.35, 0.5);
+  fx.ring(x, y, z, [1, 0.6, 0.2], 5.5, 0.45);
   fx.flash = Math.max(fx.flash, 0.35);
 }
-export function slamFx(fx, x, y, z) {
-  fx.ring(x, y + 0.1, z, [1, 0.9, 0.6], 7, 0.6);
-  fx.ring(x, y + 0.3, z, [1, 1, 1], 4, 0.35);
-  fx.burst(x, y + 0.2, z, [[0.55, 0.45, 0.35], [0.4, 0.35, 0.3]], 60, 8, { glow: false, grav: 14, drag: 1, life: 1.1, up: 3 });
+export function slamFx(fx, x, y, z, k = 1) {
+  fx.ring(x, y + 0.1, z, [1, 0.9, 0.6], 8 * k, 0.6);
+  fx.ring(x, y + 0.3, z, [1, 1, 1], 4.5 * k, 0.35);
+  fx.shell(x, y, z, [1, 0.95, 0.8], 5 * k, 0.4, 0.3);
+  fx.burst(x, y + 0.2, z, [[0.55, 0.45, 0.35], [0.4, 0.35, 0.3]], Math.floor(70 * k), 9 * k, { glow: false, grav: 14, drag: 1, life: 1.2, up: 3 });
   fx.burst(x, y + 0.2, z, [1, 0.9, 0.6], 25, 6, { grav: 0, drag: 3, life: 0.4 });
 }
-export function blinkFx(fx, a, b, col) {
+export function smokeFx(fx, x, y, z, s = 1) {
+  fx.burst(x, y, z, [[0.12, 0.1, 0.14], [0.25, 0.22, 0.28], [0.4, 0.38, 0.42]], Math.floor(50 * s), 3 * s, { glow: false, grav: -0.6, drag: 3, life: 1.6 });
+  fx.burst(x, y, z, [0.5, 0.2, 0.7], 12, 2, { grav: 0, drag: 3, life: 0.5 });
+}
+export function portalFx(fx, a, b, col) {
   for (const q of [a, b]) {
-    fx.burst(q.x, q.y + 1, q.z, [col, [1, 1, 1]], 40, 4, { grav: 0, drag: 4, life: 0.6 });
-    fx.ring(q.x, q.y + 0.1, q.z, col, 2, 0.35);
-  }
-  const steps = Math.min(30, Math.ceil(a.distanceTo(b)));
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
-    fx.emit({ x: a.x + (b.x - a.x) * t, y: a.y + 1 + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t, vx: (Math.random() - 0.5), vy: (Math.random() - 0.5), vz: (Math.random() - 0.5), life: 0.5, color: col, grav: 0, drag: 2, glow: true });
+    for (let i = 0; i < 40; i++) { const t = i / 40 * Math.PI * 2; fx.emit({ x: q.x + Math.cos(t) * 1.1, y: q.y + Math.sin(t) * 1.1, z: q.z, vx: -Math.sin(t) * 3, vy: Math.cos(t) * 3, vz: rnd(0.3), life: 0.5 + Math.random() * 0.3, color: Math.random() < 0.3 ? [1, 0.95, 0.6] : col, grav: 3, drag: 1, glow: true }); }
+    fx.ring(q.x, q.y - 1, q.z, col, 1.8, 0.5);
   }
 }
 export function lightningFx(c, t, col) {
-  const top = t.clone().add(new THREE.Vector3((Math.random() - 0.5) * 6, 45, (Math.random() - 0.5) * 6));
+  const top = t.clone().add(V3(rnd(3), 45, rnd(3)));
   c.fx.bolt(top, t, col, 0.35, 2.2, 3);
   c.fx.bolt(top, t, [1, 1, 1], 0.25, 1.2, 1);
   c.fx.bolt(top, t, col, 0.3, 2.6, 2);
   c.fx.burst(t.x, t.y, t.z, [[1, 1, 1], col], 50, 6, { grav: 3, drag: 2, life: 0.6 });
   c.fx.ring(t.x, t.y, t.z, col, 4, 0.4);
+  c.fx.shell(t.x, t.y, t.z, [1, 1, 1], 3, 0.25, 0.4);
   c.fx.flash = 1;
   playTone(45, 0.9, 'sawtooth', 0.2); playSound('glass', 'dig');
-}
-export function iceBeamFx(fx, a, b, col) {
-  fx.beam(a, b, col, 0.09, 0.09); fx.beam(a, b, [1, 1, 1], 0.035, 0.09);
-  for (let i = 0; i < 3; i++) fx.emit({ x: b.x, y: b.y, z: b.z, vx: (Math.random() - 0.5) * 3, vy: Math.random() * 2, vz: (Math.random() - 0.5) * 3, life: 0.5, color: [0.85, 0.95, 1], grav: 4, drag: 1, glow: true });
 }

@@ -1,12 +1,15 @@
 // Animals: blocky original designs with procedural animation (walk cycles, grazing,
 // pecking, hopping, ear/tail motion, breathing, hurt, death), AI, breeding, eggs, riding.
 import * as THREE from '../vendor/three.module.min.js';
-import { B, SOLID, BLOCKS } from './blocks.js';
+import { B, SOLID, BLOCKS, IS_LEAVES } from './blocks.js';
 import { ITEMS, EGG, isItem } from './items.js';
 import { playTone, playSound } from './audio.js';
 
 const PXM = 1 / 16;
 export const MOB_TYPES = ['hen', 'boar', 'yak', 'sheep', 'bunny'];
+const GRASSES = new Set([B.GRASS, B.DRY_GRASS, B.LUSH_GRASS, B.SWAMP_GRASS]);
+// How close a person can get before each animal starts to back off.
+const WARY = { hen: 3, boar: 2.5, yak: 3.5, sheep: 4, bunny: 6 };
 const WOOL_COLORS = [['#efefea', B.WOOL_WHITE], ['#2a2a2e', B.WOOL_BLACK], ['#e8c440', B.WOOL_YELLOW], ['#b8463c', B.WOOL_RED]];
 
 // ---------- Model definitions (px units, facing +Z, origin at feet) ----------
@@ -129,7 +132,7 @@ function buildModel(type, woolIdx) {
 }
 
 // ---------- Mob ----------
-let NEXT_ID = 1;
+let NEXT_ID = 1, HERD_ID = 1;
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
 export class Mob {
@@ -149,7 +152,7 @@ export class Mob {
     // animation state
     this.phase = Math.random() * 10; this.amt = 0; this.age = Math.random() * 100; this.speedVis = 0;
     this.hop = 0; this.squash = 0; this.earT = 0; this.earL = 0; this.earR = 0; this.tailT = 0; this.wingFlap = 0; this.peckT = 0; this.spawnPop = o.pop ? 0 : 1;
-    this.netState = 0; this.prevPos = this.pos.clone();
+    this.netState = 0; this.prevPos = this.pos.clone(); this.herd = o.herd || 0; this.status = {}; this.tame = false; this.zig = 0; this.sleepAmt = 0;
     this.applyLook();
   }
   get scale() { return this.baby ? 0.55 : 1; }
@@ -223,35 +226,40 @@ export class MobManager {
 
   // ----- natural spawning (authority only) -----
   naturalSpawn(dt) {
-    this.spawnT -= dt; if (this.spawnT > 0) return; this.spawnT = 3;
-    const world = this.ctx.world(); const pl = this.ctx.players();
+    this.spawnT -= dt; if (this.spawnT > 0) return;
+    const world = this.ctx.world(); const pl = this.ctx.players().map(q => q.pos || q);
     if (!world || !pl.length) return;
     let near = 0;
-    for (const m of this.mobs.values()) for (const p of pl) if (m.pos.distanceTo(p) < 70) { near++; break; }
+    for (const m of this.mobs.values()) if (!m.boss) for (const p of pl) if (m.pos.distanceTo(p) < 70) { near++; break; }
+    // Fill an empty area quickly, then top up slowly.
+    this.spawnT = near < this.cap / 2 ? 0.4 : 3;
     if (near >= this.cap) return;
     const p = pl[Math.floor(Math.random() * pl.length)];
-    const a = Math.random() * Math.PI * 2, r = 24 + Math.random() * 30;
+    const a = Math.random() * Math.PI * 2, r = 14 + Math.random() * 34;
     const x = Math.floor(p.x + Math.cos(a) * r), z = Math.floor(p.z + Math.sin(a) * r);
     if (!world.isLoaded(x, z)) return;
     let y = 79; while (y > 1 && !world.getBlock(x, y, z)) y--;
     const top = world.getBlock(x, y, z);
-    if (top !== B.GRASS && top !== B.SNOW) return;
-    const pool = top === B.SNOW ? ['yak', 'bunny'] : ['hen', 'boar', 'sheep', 'bunny', 'hen', 'sheep', 'yak'];
+    if (!GRASSES.has(top) && top !== B.SNOW && top !== B.SNOW_BLOCK) return;
+    const pool = top === B.SNOW || top === B.SNOW_BLOCK ? ['yak', 'bunny', 'yak'] : top === B.DRY_GRASS ? ['yak', 'boar', 'bunny'] : top === B.LUSH_GRASS ? ['boar', 'hen', 'bunny'] : top === B.SWAMP_GRASS ? ['boar', 'hen'] : ['hen', 'boar', 'sheep', 'bunny', 'hen', 'sheep', 'yak', 'sheep'];
     const type = pool[Math.floor(Math.random() * pool.length)];
-    const n = 2 + Math.floor(Math.random() * 2);
+    const n = type === 'bunny' ? 1 + Math.floor(Math.random() * 2) : type === 'sheep' ? 3 + Math.floor(Math.random() * 3) : 2 + Math.floor(Math.random() * 3);
+    const herd = type === 'bunny' ? 0 : HERD_ID++;
     for (let i = 0; i < n; i++) {
       const sx = x + 0.5 + (Math.random() - 0.5) * 3, sz = z + 0.5 + (Math.random() - 0.5) * 3;
-      this.spawn(type, sx, y + 1.2, sz, { baby: Math.random() < 0.2 });
+      this.spawn(type, sx, y + 1.2, sz, { baby: Math.random() < 0.2, herd });
     }
   }
 
   // ----- AI -----
+  // Behaviour modelled on the real animals: herds stay together and panic together, prey keeps a wary
+  // distance from people, bunnies freeze before bolting in zigzags, hens scratch and dust-bathe,
+  // boars root in the soil, and everyone beds down at night.
   think(m, dt, world, players) {
     const info = m.info;
     m.timer -= dt; m.loveCD = Math.max(0, m.loveCD - dt);
     if (m.love > 0) m.love -= dt;
     if (m.baby) { m.growT -= dt; if (m.growT <= 0) { m.baby = false; m.applyLook(); } }
-    // nearest player
     let near = null, nd = 1e9;
     for (const p of players) { const d = p.pos.distanceTo(m.pos); if (d < nd) { nd = d; near = p; } }
     m.lookAt = null;
@@ -260,47 +268,104 @@ export class MobManager {
       const dx = tx - m.pos.x, dz = tz - m.pos.z, d = Math.hypot(dx, dz);
       if (d < 0.6) return true;
       const ty = Math.atan2(dx, dz);
-      m.yaw += wrap(ty - m.yaw) * Math.min(1, dt * 5);
+      m.yaw += wrap(ty - m.yaw) * Math.min(1, dt * (m.state === 'flee' ? 9 : 5));
       const fx = Math.sin(m.yaw), fz = Math.cos(m.yaw);
       if (!m.safeAt(world, m.pos.x + fx * (m.w / 2 + 0.6), m.pos.z + fz * (m.w / 2 + 0.6)) && m.state !== 'flee') return true;
       wantX = fx; wantZ = fz; speed = spd;
       return false;
     };
-    // Followers: players holding the food (leaves) attract animals.
-    if (near && nd < 8 && near.holding === B.LEAVES && m.state !== 'flee' && m.state !== 'love') { m.state = 'follow'; }
+    const ground = world.getBlock(Math.floor(m.pos.x), Math.floor(m.pos.y - 0.5), Math.floor(m.pos.z));
+    const grassy = GRASSES.has(ground);
+    const night = this.ctx.night ? this.ctx.night() : false;
+    const food = near && IS_LEAVES(near.holding);
+    // Herd centre (same type and herd id nearby).
+    let hx = 0, hz = 0, hn = 0;
+    if (m.herd) for (const o of this.mobs.values()) if (o !== m && o.herd === m.herd && o.deadT < 0) { hx += o.pos.x; hz += o.pos.z; hn++; }
+    if (hn) { hx /= hn; hz /= hn; }
+    const herdFar = hn && Math.hypot(hx - m.pos.x, hz - m.pos.z) > (m.type === 'sheep' ? 4.5 : 7);
+    // People make prey nervous: a sprinting or close player who isn't offering food.
+    const sprinting = near && near.speed > 5;
+    const wary = WARY[m.type] * (sprinting ? 1.8 : 1);
+    if (near && !food && nd < wary && m.state !== 'flee' && m.state !== 'love' && m.state !== 'follow' && m.state !== 'freeze' && !m.baby && !m.tame) {
+      if (m.type === 'bunny') { m.state = 'freeze'; m.timer = 0.8 + Math.random() * 1.2; m.fleeFrom = near.pos.clone(); }
+      else if (m.state === 'sleep') { if (nd < 2.5) { m.state = 'wary'; m.timer = 2; m.fleeFrom = near.pos.clone(); } }
+      else { m.state = 'wary'; m.timer = 1.5 + Math.random(); m.fleeFrom = near.pos.clone(); }
+    }
+    if (food && nd < 8 && m.state !== 'flee' && m.state !== 'love') { m.state = 'follow'; m.tame = true; }
     switch (m.state) {
       case 'idle':
-        if (near && nd < 6) m.lookAt = near;
+        if (near && nd < 7) m.lookAt = near;
         if (m.timer <= 0) {
           const r = Math.random();
           if (m.love > 0) { m.state = 'love'; m.timer = 10; }
-          else if (r < 0.45) { const a = Math.random() * Math.PI * 2, d = 3 + Math.random() * 7; m.goal = [m.pos.x + Math.cos(a) * d, m.pos.z + Math.sin(a) * d]; m.state = 'wander'; m.timer = 8; }
-          else if (r < 0.75 && world.getBlock(Math.floor(m.pos.x), Math.floor(m.pos.y - 0.5), Math.floor(m.pos.z)) === B.GRASS) { m.state = 'graze'; m.timer = 2.5 + Math.random() * 3; }
+          else if (night && r < 0.6) { m.state = 'sleep'; m.timer = 20 + Math.random() * 30; }
+          else if (herdFar) { m.goal = [hx + (Math.random() - 0.5) * 3, hz + (Math.random() - 0.5) * 3]; m.state = 'wander'; m.timer = 8; }
+          else if (r < 0.35) {
+            const a = Math.random() * Math.PI * 2, d = 3 + Math.random() * 7;
+            // Wander, but drift with the herd.
+            let gx = m.pos.x + Math.cos(a) * d, gz = m.pos.z + Math.sin(a) * d;
+            if (hn) { gx = gx * 0.6 + hx * 0.4; gz = gz * 0.6 + hz * 0.4; }
+            m.goal = [gx, gz]; m.state = 'wander'; m.timer = 8;
+          }
+          else if (r < 0.7 && grassy && m.type !== 'hen' && m.type !== 'boar') { m.state = 'graze'; m.timer = 2.5 + Math.random() * 4; }
+          else if (r < 0.75 && m.type === 'boar') { m.state = 'root'; m.timer = 3 + Math.random() * 3; }
+          else if (r < 0.72 && m.type === 'hen') { m.state = (ground === B.SAND || ground === B.DIRT || Math.random() < 0.25) ? 'dust' : 'scratch'; m.timer = 2 + Math.random() * 3; }
           else { m.state = 'idle'; m.timer = 1.5 + Math.random() * 4; if (m.type === 'hen') m.peckT = 1.2; }
         }
         break;
       case 'wander':
-        if (goTo(m.goal[0], m.goal[1], speed) || m.timer <= 0) { m.state = 'idle'; m.timer = 1 + Math.random() * 3; }
+        if (goTo(m.goal[0], m.goal[1], speed * (herdFar ? 1.3 : 1)) || m.timer <= 0) { m.state = 'idle'; m.timer = 1 + Math.random() * 3; }
         break;
-      case 'graze':
+      case 'graze': case 'scratch': case 'dust':
+        if (m.state === 'scratch' && Math.random() < dt * 1.5) m.peckT = 0.6;
         if (m.timer <= 0) {
           m.state = 'idle'; m.timer = 1 + Math.random() * 2;
           if (m.type === 'sheep' && m.sheared && Math.random() < 0.5) {
             const bx = Math.floor(m.pos.x), by = Math.floor(m.pos.y - 0.5), bz = Math.floor(m.pos.z);
-            if (world.getBlock(bx, by, bz) === B.GRASS) this.ctx.setBlock(bx, by, bz, B.DIRT);
+            if (GRASSES.has(world.getBlock(bx, by, bz))) this.ctx.setBlock(bx, by, bz, B.DIRT);
             m.sheared = false; m.applyLook();
           }
         }
         break;
-      case 'flee': {
+      case 'root': // boars snuffle and dig at the ground as they move slowly
+        if (m.timer > 1.5 && Math.random() < dt * 0.6) { const a = m.yaw + (Math.random() - 0.5); m.goal = [m.pos.x + Math.sin(a) * 1.5, m.pos.z + Math.cos(a) * 1.5]; }
+        if (m.goal) goTo(m.goal[0], m.goal[1], speed * 0.35);
+        if (m.timer <= 0) {
+          m.state = 'idle'; m.timer = 1 + Math.random() * 2;
+          const bx = Math.floor(m.pos.x + Math.sin(m.yaw) * 0.8), by = Math.floor(m.pos.y - 0.5), bz = Math.floor(m.pos.z + Math.cos(m.yaw) * 0.8);
+          if (GRASSES.has(world.getBlock(bx, by, bz)) && Math.random() < 0.3) this.ctx.setBlock(bx, by, bz, B.DIRT);
+        }
+        break;
+      case 'sleep':
+        if (!night && m.timer > 3) m.timer = 1 + Math.random() * 3;
+        if (m.timer <= 0) { m.state = 'idle'; m.timer = 1; }
+        break;
+      case 'freeze': // bunny: stock-still, ears up... then bolt
+        m.lookAt = { pos: m.fleeFrom };
+        if (m.timer <= 0) { m.state = 'flee'; m.timer = 2.5; m.zig = Math.random() * 6; }
+        else if (near && nd < 2.2) { m.state = 'flee'; m.timer = 2.5; }
+        break;
+      case 'wary': { // calmly put some distance between us, glancing back
         const f = m.fleeFrom || m.pos;
         const ax = m.pos.x - f.x, az = m.pos.z - f.z, l = Math.hypot(ax, az) || 1;
-        goTo(m.pos.x + ax / l * 5, m.pos.z + az / l * 5, info.speed * 2.3);
-        if (m.timer <= 0) { m.state = 'idle'; m.timer = 1; }
+        m.lookAt = near;
+        if (l < wary + 2) goTo(m.pos.x + ax / l * 4, m.pos.z + az / l * 4, info.speed * (sprinting ? 1.6 : 0.9));
+        if (m.timer <= 0) { m.state = 'idle'; m.timer = 0.5; if (near) m.fleeFrom = near.pos.clone(); if (near && nd < wary) { m.state = 'wary'; m.timer = 1; } }
+        break;
+      }
+      case 'flee': {
+        const f = m.fleeFrom || m.pos;
+        let ax = m.pos.x - f.x, az = m.pos.z - f.z; const l = Math.hypot(ax, az) || 1; ax /= l; az /= l;
+        if (m.type === 'bunny' || m.type === 'hen') { // zigzag escape
+          m.zig = (m.zig || 0) + dt * 5; const s = Math.sign(Math.sin(m.zig)) * 0.8;
+          const px = -az, pz = ax; ax += px * s; az += pz * s;
+        } else if (hn) { ax = ax * 0.7 + (hx - m.pos.x) * 0.05; az = az * 0.7 + (hz - m.pos.z) * 0.05; } // stampede together
+        goTo(m.pos.x + ax * 5, m.pos.z + az * 5, info.speed * 2.3);
+        if (m.timer <= 0) { m.state = 'wary'; m.timer = 2; }
         break;
       }
       case 'follow':
-        if (!near || nd > 10 || near.holding !== B.LEAVES) { m.state = 'idle'; m.timer = 1; break; }
+        if (!near || nd > 10 || !IS_LEAVES(near.holding)) { m.state = 'idle'; m.timer = 1; break; }
         m.lookAt = near;
         if (nd > 2.2) goTo(near.pos.x, near.pos.z, info.speed * 1.2);
         break;
@@ -320,11 +385,13 @@ export class MobManager {
         } else if (m.timer <= 0) m.timer = 3;
         break;
       }
+      default: m.state = 'idle';
     }
-    // hens lay eggs now and then
+    // Babies stick close to an adult of their kind.
+    if (m.baby && (m.state === 'idle' || m.state === 'wander') && hn && Math.hypot(hx - m.pos.x, hz - m.pos.z) > 3) goTo(hx, hz, speed * 1.1);
     if (m.type === 'hen' && !m.baby) { m.eggT -= dt; if (m.eggT <= 0) { m.eggT = 90 + Math.random() * 120; this.dropItem(EGG, 1, m.pos.x, m.pos.y + 0.25, m.pos.z, true); m.squash = 1; playTone(600, 0.08, 'square', 0.04); } }
     m.soundT -= dt;
-    if (m.soundT <= 0) { m.soundT = 8 + Math.random() * 16; if (nd < 16) this.mobSound(m); }
+    if (m.soundT <= 0 && m.state !== 'sleep') { m.soundT = 8 + Math.random() * 16; if (nd < 16) this.mobSound(m); }
     return { wantX, wantZ, speed };
   }
 
@@ -339,7 +406,10 @@ export class MobManager {
       else if (this.authority) {
         if (m.rider) {/* driven by rider */ }
         else if (world.isLoaded(m.pos.x, m.pos.z)) {
-          const ai = this.think(m, dt, world, players);
+          for (const k in m.status) { m.status[k] -= dt; if (m.status[k] <= 0) delete m.status[k]; }
+          if (m.status.burn && Math.random() < dt) this.hurt(m, 1, null, 0);
+          const held = m.status.freeze || m.status.web || m.status.stun;
+          const ai = held ? { wantX: 0, wantZ: 0, speed: 0 } : this.think(m, dt, world, players);
           m.physics(dt, world, ai.wantX, ai.wantZ, ai.speed);
         }
         // despawn far away
@@ -394,6 +464,7 @@ export class MobManager {
     m.phase += dt * (4 + m.speedVis * 3.2) * (m.amt > 0.05 ? 1 : 0);
     const s = m.phase, a = m.amt;
     for (const p of Object.values(P)) { p.rotation.set(0, 0, 0); p.position.copy(p.userData.rest); }
+    m.inner.position.y = 0;
     // spawn pop + squash
     m.spawnPop = Math.min(1, m.spawnPop + dt * 2.5);
     const pop = m.spawnPop < 1 ? 1 + Math.sin(m.spawnPop * Math.PI * 2.5) * (1 - m.spawnPop) * 0.5 : 1;
@@ -412,6 +483,7 @@ export class MobManager {
     if (grazing) { hp = 0.95 + Math.sin(m.age * 14) * 0.06; hy = Math.sin(m.age * 1.3) * 0.15; }
     m.headYaw += (hy - m.headYaw) * Math.min(1, dt * 5); m.headPitch += (hp - m.headPitch) * Math.min(1, dt * 6);
     if (P.head) { P.head.rotation.y = m.headYaw; P.head.rotation.x = m.headPitch; }
+    if (m.state === 'freeze') m.headYaw *= 0.9;
     // ear twitches
     m.earT -= dt; if (m.earT <= 0) { m.earT = 1.5 + Math.random() * 4; (Math.random() < 0.5 ? (m.earL = 1) : (m.earR = 1)); }
     m.earL = Math.max(0, m.earL - dt * 4); m.earR = Math.max(0, m.earR - dt * 4);
@@ -439,7 +511,7 @@ export class MobManager {
       if (moving && hopPhase > 0.92 && !m._landed) { m.squash = 0.6; m._landed = true; } if (hopPhase < 0.5) m._landed = false;
       P.earL.rotation.x = P.earR.rotation.x = moving ? 0.5 * lift + 0.2 : -0.05;
       P.earL.rotation.z = -0.12 - tw(m.earL) * 0.4; P.earR.rotation.z = 0.12 + tw(m.earR) * 0.4;
-      P.head.position.y += Math.sin(m.age * 18) * 0.08 * (moving ? 0 : 1);  // nose wiggle
+      P.head.position.y += Math.sin(m.age * 18) * 0.08 * (moving || m.state === 'freeze' || m.state === 'sleep' ? 0 : 1);  // nose wiggle
       P.tail.rotation.x = Math.sin(m.age * 6) * 0.1;
     } else {
       // Quadruped diagonal gait.
@@ -455,10 +527,39 @@ export class MobManager {
       if (P.earL) { P.earL.rotation.z = tw(m.earL) * 0.6; P.earR.rotation.z = -tw(m.earR) * 0.6; }
       if (m.rider) { P.legFL.rotation.x *= 1.3; P.legBR.rotation.x *= 1.3; P.legFR.rotation.x *= 1.3; P.legBL.rotation.x *= 1.3; }
     }
+    // Behaviour poses: sleeping, rooting, freezing, scratching, dust-bathing.
+    const st = m.state;
+    m.sleepAmt += ((st === 'sleep' ? 1 : 0) - m.sleepAmt) * Math.min(1, dt * 2);
+    if (m.sleepAmt > 0.01) {
+      const k = m.sleepAmt;
+      m.inner.position.y = -({ yak: 0.5, boar: 0.32, sheep: 0.4, hen: 0.22, bunny: 0.1 }[m.type]) * k * m.scale;
+      for (const n of ['legFL', 'legFR', 'legL', 'legR']) if (P[n]) P[n].rotation.x = 1.45 * k;
+      for (const n of ['legBL', 'legBR']) if (P[n]) P[n].rotation.x = (m.type === 'bunny' ? 0 : -1.45) * k;
+      if (P.head) { P.head.rotation.x = 0.55 * k + Math.sin(m.age * 1.1) * 0.03; P.head.rotation.y = 0.5 * k * (m.id % 2 ? 1 : -1); }
+      if (P.earL && m.type === 'bunny') { P.earL.rotation.x = P.earR.rotation.x = -1.2 * k; }
+      if (P.wingL) { P.wingL.rotation.z = -0.15 * k; P.wingR.rotation.z = 0.15 * k; }
+      m.inner.scale.y *= 1 + Math.sin(m.age * 1.3) * 0.025 * k; // slow sleepy breaths
+      if (Math.random() < dt * 0.25) this.ctx.fx().emit({ x: m.pos.x, y: m.pos.y + m.h + 0.1, z: m.pos.z, vx: 0.1, vy: 0.35, vz: 0, life: 1.6, color: [0.85, 0.9, 1], grav: 0, drag: 0, glow: false, size: 0.08 });
+    }
+    if (st === 'root' && P.head) { P.head.rotation.x = 0.85 + Math.sin(m.age * 15) * 0.12; P.head.rotation.y = Math.sin(m.age * 2.3) * 0.35; if (Math.random() < dt * 4) this.ctx.fx().burst(m.pos.x + Math.sin(m.yaw) * 0.8, m.pos.y + 0.1, m.pos.z + Math.cos(m.yaw) * 0.8, [0.45, 0.32, 0.2], 2, 1.2, { glow: false, grav: 9, life: 0.4 }); }
+    if (st === 'freeze') { if (P.earL) { P.earL.rotation.x = P.earR.rotation.x = -0.12; P.earL.rotation.z = -0.05; P.earR.rotation.z = 0.05; } m.inner.position.y = 0.03; if (P.body) P.body.rotation.x = -0.25; }
+    if (st === 'scratch' && P.legL) { const k = Math.max(0, Math.sin(m.age * 11)); P.legL.rotation.x = -k * 1.1; P.legR.rotation.x = -Math.max(0, Math.sin(m.age * 11 + Math.PI)) * 1.1; if (k > 0.95 && Math.random() < 0.3) this.ctx.fx().burst(m.pos.x - Math.sin(m.yaw) * 0.3, m.pos.y + 0.05, m.pos.z - Math.cos(m.yaw) * 0.3, [0.5, 0.38, 0.25], 2, 1, { glow: false, grav: 9, life: 0.35 }); }
+    if (st === 'dust' && P.body) {
+      m.inner.position.y = -0.2 * m.scale; P.legL.rotation.x = P.legR.rotation.x = 1.4;
+      P.body.rotation.z = Math.sin(m.age * 26) * 0.18; P.wingL.rotation.z = -0.5 - Math.sin(m.age * 30) * 0.4; P.wingR.rotation.z = 0.5 + Math.sin(m.age * 30) * 0.4;
+      if (Math.random() < dt * 8) this.ctx.fx().burst(m.pos.x, m.pos.y + 0.1, m.pos.z, [0.72, 0.6, 0.42], 2, 1.4, { glow: false, grav: 3, life: 0.6 });
+    }
     // Love hearts
     if ((m.love > 0 || m.netState === 4) && Math.random() < dt * 3) this.ctx.fx().emit({ x: m.pos.x + (Math.random() - 0.5) * 0.6, y: m.pos.y + m.h + 0.2, z: m.pos.z + (Math.random() - 0.5) * 0.6, vx: 0, vy: 0.8, vz: 0, life: 1, color: [1, 0.3, 0.5], grav: 0, drag: 0, glow: true });
     // Hurt flash & death tip-over
-    m.mat.emissive.setRGB(m.hurtT > 0 ? 0.6 : 0, 0, 0);
+    const st2 = m.status || {};
+    if (m.hurtT > 0) m.mat.emissive.setRGB(0.6, 0, 0);
+    else if (st2.freeze) m.mat.emissive.setRGB(0.15, 0.4, 0.75);
+    else if (st2.web) m.mat.emissive.setRGB(0.45, 0.45, 0.45);
+    else if (st2.burn) m.mat.emissive.setRGB(0.5, 0.2, 0);
+    else m.mat.emissive.setRGB(0, 0, 0);
+    if (st2.burn && Math.random() < dt * 20) this.ctx.fx().emit({ x: m.pos.x + (Math.random() - 0.5) * m.w, y: m.pos.y + Math.random() * m.h, z: m.pos.z + (Math.random() - 0.5) * m.w, vx: 0, vy: 1.5, vz: 0, life: 0.4, color: Math.random() < 0.5 ? [1, 0.5, 0.1] : [1, 0.85, 0.3], grav: -1, drag: 1, glow: true });
+    if (st2.stun && Math.random() < dt * 6) this.ctx.fx().emit({ x: m.pos.x + Math.cos(m.age * 6) * 0.4, y: m.pos.y + m.h + 0.2, z: m.pos.z + Math.sin(m.age * 6) * 0.4, vx: 0, vy: 0, vz: 0, life: 0.3, color: [1, 1, 0.4], grav: 0, drag: 0, glow: true });
     if (m.deadT >= 0) { m.root.rotation.z = Math.min(1, m.deadT * 2.5) * Math.PI / 2; m.mat.emissive.setRGB(0.5, 0, 0); }
   }
 
@@ -467,7 +568,9 @@ export class MobManager {
     if (m.deadT >= 0) return;
     m.hp -= dmg; m.hurtT = 0.35;
     if (from) { const dx = m.pos.x - from.x, dz = m.pos.z - from.z, l = Math.hypot(dx, dz) || 1; m.vel.x += dx / l * knock; m.vel.z += dz / l * knock; m.vel.y = Math.min(8, 4 + knock * 0.4); }
-    m.state = 'flee'; m.timer = 4; m.fleeFrom = from ? from.clone() : null;
+    m.state = 'flee'; m.timer = 4; m.fleeFrom = from ? from.clone() : null; m.tame = false;
+    // Panic spreads through the herd.
+    for (const o of this.mobs.values()) if (o !== m && o.deadT < 0 && (o.herd && o.herd === m.herd || o.type === m.type) && o.pos.distanceTo(m.pos) < 12) { o.state = 'flee'; o.timer = 3 + Math.random() * 2; o.fleeFrom = m.fleeFrom || m.pos.clone(); }
     this.mobSound(m);
     if (m.rider) { this.ctx.dismount(m); }
     if (m.hp <= 0) {
@@ -476,6 +579,8 @@ export class MobManager {
       if (m.type === 'sheep' && !m.sheared) this.dropItem(WOOL_COLORS[m.woolIdx][1], 1, m.pos.x, m.pos.y + 0.5, m.pos.z, true);
     }
   }
+  setStatus(m, s, t) { if (m.deadT >= 0) return; m.status[s] = Math.max(m.status[s] || 0, t); if (s === 'freeze' || s === 'web') { m.vel.x = m.vel.z = 0; } }
+  pull(m, to) { const d = to.clone().sub(m.pos); const l = d.length() || 1; m.vel.set(d.x / l * Math.min(18, l * 2.2), 6, d.z / l * Math.min(18, l * 2.2)); }
   feed(m) {
     if (m.deadT >= 0) return false;
     if (m.baby) { m.growT -= 40; this.ctx.fx().burst(m.pos.x, m.pos.y + m.h, m.pos.z, [0.4, 1, 0.4], 8, 1.5, { grav: 0 }); return true; }
@@ -558,10 +663,10 @@ export class MobManager {
   }
 
   // ----- network snapshot -----
-  stateCode(m) { return m.deadT >= 0 ? 5 : m.state === 'graze' ? 2 : m.state === 'flee' ? 3 : m.love > 0 ? 4 : 0; }
+  stateCode(m) { return m.deadT >= 0 ? 5 : m.state === 'graze' ? 2 : m.state === 'flee' ? 3 : m.love > 0 ? 4 : m.state === 'sleep' ? 6 : m.state === 'root' || m.state === 'scratch' ? 7 : m.state === 'freeze' ? 8 : m.state === 'dust' ? 9 : 0; }
   snapshot() {
     const out = [];
-    for (const m of this.mobs.values()) out.push([m.id, MOB_TYPES.indexOf(m.type), +m.pos.x.toFixed(2), +m.pos.y.toFixed(2), +m.pos.z.toFixed(2), +m.yaw.toFixed(2), this.stateCode(m), (m.baby ? 1 : 0) | (m.sheared ? 2 : 0) | (m.hurtT > 0 ? 4 : 0), m.woolIdx, m.rider || 0]);
+    for (const m of this.mobs.values()) out.push([m.id, MOB_TYPES.indexOf(m.type), +m.pos.x.toFixed(2), +m.pos.y.toFixed(2), +m.pos.z.toFixed(2), +m.yaw.toFixed(2), this.stateCode(m), (m.baby ? 1 : 0) | (m.sheared ? 2 : 0) | (m.hurtT > 0 ? 4 : 0) | (m.status.freeze ? 8 : 0) | (m.status.web ? 16 : 0) | (m.status.burn ? 32 : 0) | (m.status.stun ? 64 : 0), m.woolIdx, m.rider || 0]);
     return out;
   }
   applySnapshot(list, myId) {
@@ -573,9 +678,10 @@ export class MobManager {
       if (m.riderLocal) continue;
       m.target.set(x, y, z);
       if (Math.abs(wrap(yaw - m.yaw)) > 0.01 && m.speedVis < 0.3) m.yaw += wrap(yaw - m.yaw) * 0.5;
-      m.netState = st; m.state = st === 2 ? 'graze' : st === 3 ? 'flee' : 'idle';
+      m.netState = st; m.state = ['idle', 'idle', 'graze', 'flee', 'idle', 'idle', 'sleep', m.type === 'boar' ? 'root' : 'scratch', 'freeze', 'dust'][st] || 'idle';
       if (st === 5 && m.deadT < 0) m.deadT = 0;
       if ((fl & 4) && m.hurtT <= 0) m.hurtT = 0.3;
+      m.status = {}; if (fl & 8) m.status.freeze = 1; if (fl & 16) m.status.web = 1; if (fl & 32) m.status.burn = 1; if (fl & 64) m.status.stun = 1;
       const baby = !!(fl & 1), sh = !!(fl & 2);
       if (baby !== m.baby || sh !== m.sheared) { m.baby = baby; m.sheared = sh; m.applyLook(); }
       m.rider = rider || null;

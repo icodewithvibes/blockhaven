@@ -1,128 +1,559 @@
 [
  {
-  "file": "the-flash.png",
-  "name": "The Flash",
-  "power": "speed",
-  "title": "The Flash",
-  "source": "https://www.minecraftskins.com/skin/20558523/"
+  "hero": "Spider-Man",
+  "kit": "spider",
+  "skins": [
+   {
+    "file": "spider-man.png",
+    "name": "Advanced Suit",
+    "source": "https://www.minecraftskins.com/skin/14983961/"
+   },
+   {
+    "file": "spider-man-24421775.png",
+    "name": "Iron Spider",
+    "source": "https://www.minecraftskins.com/skin/24421775/"
+   },
+   {
+    "file": "spider-man-24482261.png",
+    "name": "Classic",
+    "source": "https://www.minecraftskins.com/skin/24482261/"
+   }
+  ]
  },
  {
-  "file": "reverse-flash.png",
-  "name": "Reverse Flash",
-  "power": "speed",
-  "title": "Reverse Flash Gamer",
-  "source": "https://www.minecraftskins.com/skin/16904880/"
+  "hero": "Miles Morales",
+  "kit": "spider",
+  "skins": [
+   {
+    "file": "miles-morales-24181603.png",
+    "name": "Classic",
+    "source": "https://www.minecraftskins.com/skin/24181603/"
+   },
+   {
+    "file": "miles-morales-24442279.png",
+    "name": "Marvel's Spider-Man",
+    "source": "https://www.minecraftskins.com/skin/24442279/"
+   }
+  ]
  },
  {
-  "file": "quicksilver.png",
-  "name": "Quicksilver",
-  "power": "speed",
-  "title": "*CONTEST ENTRY* Quicksilver (Uncanny Avengers)",
-  "source": "https://www.minecraftskins.com/skin/14785165/"
+  "hero": "Spider-Gwen",
+  "kit": "spider",
+  "skins": [
+   {
+    "file": "spider-gwen-23389606.png",
+    "name": "Across the Spider-Verse",
+    "source": "https://www.minecraftskins.com/skin/23389606/"
+   },
+   {
+    "file": "spider-gwen-24452190.png",
+    "name": "Spider-Woman",
+    "source": "https://www.minecraftskins.com/skin/24452190/"
+   }
+  ]
  },
  {
-  "file": "superman.png",
-  "name": "Cyborg Superman",
-  "power": "flight",
-  "title": "Cyborg Superman",
-  "source": "https://www.minecraftskins.com/skin/15059729/"
+  "hero": "Superman",
+  "kit": "kryptonian",
+  "skins": [
+   {
+    "file": "superman-2.png",
+    "name": "Classic",
+    "source": "https://www.minecraftskins.com/skin/24207958/"
+   },
+   {
+    "file": "superman-24084390.png",
+    "name": "Superman (2025)",
+    "source": "https://www.minecraftskins.com/skin/24084390/"
+   },
+   {
+    "file": "superman-24256768.png",
+    "name": "DCU",
+    "source": "https://www.minecraftskins.com/skin/24256768/"
+   },
+   {
+    "file": "superman.png",
+    "name": "Cyborg Superman",
+    "source": "https://www.minecraftskins.com/skin/15059729/"
+   }
+  ]
  },
  {
-  "file": "superman-2.png",
-  "name": "Superman (classic)",
-  "power": "flight",
-  "title": "Superman",
-  "source": "https://www.minecraftskins.com/skin/24207958/"
+  "hero": "Supergirl",
+  "kit": "kryptonian",
+  "skins": [
+   {
+    "file": "supergirl-24207950.png",
+    "name": "Classic",
+    "source": "https://www.minecraftskins.com/skin/24207950/"
+   },
+   {
+    "file": "supergirl-21746917.png",
+    "name": "CW",
+    "source": "https://www.minecraftskins.com/skin/21746917/"
+   }
+  ]
  },
  {
-  "file": "iron-man.png",
-  "name": "Iron Glow",
-  "power": "flight",
-  "title": "Iron Glow (cool effect)",
-  "source": "https://www.minecraftskins.com/skin/15168499/"
+  "hero": "Wonder Woman",
+  "kit": "amazon",
+  "skins": [
+   {
+    "file": "wonder-woman.png",
+    "name": "Classic",
+    "source": "https://www.minecraftskins.com/skin/19854535/"
+   },
+   {
+    "file": "wonder-woman-22903186.png",
+    "name": "Absolute",
+    "source": "https://www.minecraftskins.com/skin/22903186/"
+   },
+   {
+    "file": "wonder-woman-23272288.png",
+    "name": "Justice League Unlimited",
+    "source": "https://www.minecraftskins.com/skin/23272288/"
+   }
+  ]
  },
  {
-  "file": "hulk.png",
-  "name": "Hulk",
-  "power": "strength",
-  "title": "Hulk SMASH!",
-  "source": "https://www.minecraftskins.com/skin/16300420/"
+  "hero": "Iron Man",
+  "kit": "armor",
+  "skins": [
+   {
+    "file": "iron-man-24366466.png",
+    "name": "Mark 7",
+    "source": "https://www.minecraftskins.com/skin/24366466/"
+   },
+   {
+    "file": "iron-man-24434667.png",
+    "name": "Mark 85",
+    "source": "https://www.minecraftskins.com/skin/24434667/"
+   },
+   {
+    "file": "iron-man.png",
+    "name": "Iron Glow",
+    "source": "https://www.minecraftskins.com/skin/15168499/"
+   }
+  ]
  },
  {
-  "file": "thor.png",
-  "name": "Thor",
-  "power": "storm",
-  "title": "thor odinson (thor love and thunder)",
-  "source": "https://www.minecraftskins.com/skin/20545903/"
+  "hero": "War Machine",
+  "kit": "armor",
+  "skins": [
+   {
+    "file": "war-machine-24091631.png",
+    "name": "Comics",
+    "source": "https://www.minecraftskins.com/skin/24091631/"
+   }
+  ]
  },
  {
-  "file": "black-panther.png",
-  "name": "Black Panther",
-  "power": "strength",
-  "title": "Black Panther - e f f e c t",
-  "source": "https://www.minecraftskins.com/skin/17140315/"
+  "hero": "Hulk",
+  "kit": "hulk",
+  "skins": [
+   {
+    "file": "hulk.png",
+    "name": "Hulk SMASH!",
+    "source": "https://www.minecraftskins.com/skin/16300420/"
+   },
+   {
+    "file": "hulk-24054063.png",
+    "name": "Comics",
+    "source": "https://www.minecraftskins.com/skin/24054063/"
+   },
+   {
+    "file": "hulk-24317071.png",
+    "name": "Marvel Rivals",
+    "source": "https://www.minecraftskins.com/skin/24317071/"
+   }
+  ]
  },
  {
-  "file": "captain-america.png",
-  "name": "Captain America",
-  "power": "strength",
-  "title": "Captain America",
-  "source": "https://www.minecraftskins.com/skin/20273804/"
+  "hero": "She-Hulk",
+  "kit": "hulk",
+  "skins": [
+   {
+    "file": "she-hulk-24067277.png",
+    "name": "Comics",
+    "source": "https://www.minecraftskins.com/skin/24067277/"
+   },
+   {
+    "file": "she-hulk-21070194.png",
+    "name": "MCU",
+    "source": "https://www.minecraftskins.com/skin/21070194/"
+   }
+  ]
  },
  {
-  "file": "human-torch.png",
-  "name": "Human Torch",
-  "power": "pyro",
-  "title": "Human Torch (Johnny Storm) | The Fantastic Four: First Steps",
-  "source": "https://www.minecraftskins.com/skin/23462215/"
+  "hero": "Black Panther",
+  "kit": "panther",
+  "skins": [
+   {
+    "file": "black-panther.png",
+    "name": "T'Challa",
+    "source": "https://www.minecraftskins.com/skin/17140315/"
+   },
+   {
+    "file": "black-panther-24452926.png",
+    "name": "Classic",
+    "source": "https://www.minecraftskins.com/skin/24452926/"
+   },
+   {
+    "file": "black-panther-24032901.png",
+    "name": "Shuri",
+    "source": "https://www.minecraftskins.com/skin/24032901/"
+   }
+  ]
  },
  {
-  "file": "ghost-rider.png",
-  "name": "Ghost Rider",
-  "power": "pyro",
-  "title": "Ghost Rider",
-  "source": "https://www.minecraftskins.com/skin/3132577/"
+  "hero": "Captain America",
+  "kit": "captain",
+  "skins": [
+   {
+    "file": "captain-america.png",
+    "name": "Classic",
+    "source": "https://www.minecraftskins.com/skin/20273804/"
+   },
+   {
+    "file": "captain-america-24056193.png",
+    "name": "Comics",
+    "source": "https://www.minecraftskins.com/skin/24056193/"
+   },
+   {
+    "file": "captain-america-24365187.png",
+    "name": "Avengers (2012)",
+    "source": "https://www.minecraftskins.com/skin/24365187/"
+   }
+  ]
  },
  {
-  "file": "iceman.png",
-  "name": "Iceman",
-  "power": "cryo",
-  "title": "Iceman",
-  "source": "https://www.minecraftskins.com/skin/22953593/"
+  "hero": "Thor",
+  "kit": "thunder",
+  "skins": [
+   {
+    "file": "thor.png",
+    "name": "Love and Thunder",
+    "source": "https://www.minecraftskins.com/skin/20545903/"
+   },
+   {
+    "file": "thor-24218795.png",
+    "name": "MCU",
+    "source": "https://www.minecraftskins.com/skin/24218795/"
+   },
+   {
+    "file": "thor-24222458.png",
+    "name": "Infinity War",
+    "source": "https://www.minecraftskins.com/skin/24222458/"
+   }
+  ]
  },
  {
-  "file": "frozone.png",
-  "name": "Frozone",
-  "power": "cryo",
-  "title": "Frozone (Increadibles)(ce)",
-  "source": "https://www.minecraftskins.com/skin/23059552/"
+  "hero": "Storm",
+  "kit": "storm",
+  "skins": [
+   {
+    "file": "storm-18589386.png",
+    "name": "Classic",
+    "source": "https://www.minecraftskins.com/skin/18589386/"
+   },
+   {
+    "file": "storm-22487002.png",
+    "name": "X-Men '97",
+    "source": "https://www.minecraftskins.com/skin/22487002/"
+   }
+  ]
  },
  {
-  "file": "nightcrawler.png",
-  "name": "Nightcrawler",
-  "power": "blink",
-  "title": "Nightcrawler X-MEN '97",
-  "source": "https://www.minecraftskins.com/skin/22481542/"
+  "hero": "Human Torch",
+  "kit": "pyro",
+  "skins": [
+   {
+    "file": "human-torch.png",
+    "name": "First Steps",
+    "source": "https://www.minecraftskins.com/skin/23462215/"
+   },
+   {
+    "file": "human-torch-23452400.png",
+    "name": "Flame On",
+    "source": "https://www.minecraftskins.com/skin/23452400/"
+   },
+   {
+    "file": "human-torch-24095646.png",
+    "name": "Flame Effects",
+    "source": "https://www.minecraftskins.com/skin/24095646/"
+   }
+  ]
  },
  {
-  "file": "spider-man.png",
-  "name": "Spider-Man",
-  "power": "strength",
-  "title": "Spider-Man Advanced Suit PS4",
-  "source": "https://www.minecraftskins.com/skin/14983961/"
+  "hero": "Ghost Rider",
+  "kit": "hellfire",
+  "skins": [
+   {
+    "file": "ghost-rider.png",
+    "name": "Classic",
+    "source": "https://www.minecraftskins.com/skin/3132577/"
+   },
+   {
+    "file": "ghost-rider-24135706.png",
+    "name": "Comics",
+    "source": "https://www.minecraftskins.com/skin/24135706/"
+   },
+   {
+    "file": "ghost-rider-22523956.png",
+    "name": "Rider",
+    "source": "https://www.minecraftskins.com/skin/22523956/"
+   }
+  ]
  },
  {
-  "file": "batman.png",
-  "name": "Batman",
-  "power": "none",
-  "title": "Batman No Armor (Batman V Superman)",
-  "source": "https://www.minecraftskins.com/skin/22045188/"
+  "hero": "Iceman",
+  "kit": "cryo",
+  "skins": [
+   {
+    "file": "iceman.png",
+    "name": "Classic",
+    "source": "https://www.minecraftskins.com/skin/22953593/"
+   },
+   {
+    "file": "iceman-22561977.png",
+    "name": "X-Men",
+    "source": "https://www.minecraftskins.com/skin/22561977/"
+   }
+  ]
  },
  {
-  "file": "wonder-woman.png",
-  "name": "Wonder Woman",
-  "power": "flight",
-  "title": "Wonder Woman",
-  "source": "https://www.minecraftskins.com/skin/19854535/"
+  "hero": "Frozone",
+  "kit": "cryo",
+  "skins": [
+   {
+    "file": "frozone.png",
+    "name": "The Incredibles",
+    "source": "https://www.minecraftskins.com/skin/23059552/"
+   }
+  ]
+ },
+ {
+  "hero": "Nightcrawler",
+  "kit": "teleporter",
+  "skins": [
+   {
+    "file": "nightcrawler.png",
+    "name": "X-Men '97",
+    "source": "https://www.minecraftskins.com/skin/22481542/"
+   },
+   {
+    "file": "nightcrawler-22561979.png",
+    "name": "X-Men",
+    "source": "https://www.minecraftskins.com/skin/22561979/"
+   }
+  ]
+ },
+ {
+  "hero": "Batman",
+  "kit": "gadgets",
+  "skins": [
+   {
+    "file": "batman.png",
+    "name": "No Armor",
+    "source": "https://www.minecraftskins.com/skin/22045188/"
+   },
+   {
+    "file": "batman-24378108.png",
+    "name": "Classic",
+    "source": "https://www.minecraftskins.com/skin/24378108/"
+   },
+   {
+    "file": "batman-24397792.png",
+    "name": "Animated Series",
+    "source": "https://www.minecraftskins.com/skin/24397792/"
+   }
+  ]
+ },
+ {
+  "hero": "Captain Marvel",
+  "kit": "cosmic",
+  "skins": [
+   {
+    "file": "captain-marvel-22739234.png",
+    "name": "Classic",
+    "source": "https://www.minecraftskins.com/skin/22739234/"
+   },
+   {
+    "file": "captain-marvel-24016748.png",
+    "name": "The Marvels",
+    "source": "https://www.minecraftskins.com/skin/24016748/"
+   }
+  ]
+ },
+ {
+  "hero": "Doctor Strange",
+  "kit": "mystic",
+  "skins": [
+   {
+    "file": "doctor-strange-22739218.png",
+    "name": "Classic",
+    "source": "https://www.minecraftskins.com/skin/22739218/"
+   },
+   {
+    "file": "doctor-strange-24107934.png",
+    "name": "Comics",
+    "source": "https://www.minecraftskins.com/skin/24107934/"
+   }
+  ]
+ },
+ {
+  "hero": "Scarlet Witch",
+  "kit": "mystic",
+  "skins": [
+   {
+    "file": "scarlet-witch-21837595.png",
+    "name": "Classic",
+    "source": "https://www.minecraftskins.com/skin/21837595/"
+   },
+   {
+    "file": "scarlet-witch-24182679.png",
+    "name": "Comics",
+    "source": "https://www.minecraftskins.com/skin/24182679/"
+   }
+  ]
+ },
+ {
+  "hero": "Wolverine",
+  "kit": "claws",
+  "skins": [
+   {
+    "file": "wolverine-24054924.png",
+    "name": "Comics",
+    "source": "https://www.minecraftskins.com/skin/24054924/"
+   },
+   {
+    "file": "wolverine-23803587.png",
+    "name": "Deadpool & Wolverine",
+    "source": "https://www.minecraftskins.com/skin/23803587/"
+   }
+  ]
+ },
+ {
+  "hero": "Deadpool",
+  "kit": "claws",
+  "skins": [
+   {
+    "file": "deadpool-24415328.png",
+    "name": "Classic",
+    "source": "https://www.minecraftskins.com/skin/24415328/"
+   },
+   {
+    "file": "deadpool-24222753.png",
+    "name": "Suited Up",
+    "source": "https://www.minecraftskins.com/skin/24222753/"
+   }
+  ]
+ },
+ {
+  "hero": "Green Lantern",
+  "kit": "lantern",
+  "skins": [
+   {
+    "file": "green-lantern-24383638.png",
+    "name": "Hal Jordan",
+    "source": "https://www.minecraftskins.com/skin/24383638/"
+   },
+   {
+    "file": "green-lantern-24344134.png",
+    "name": "John Stewart",
+    "source": "https://www.minecraftskins.com/skin/24344134/"
+   },
+   {
+    "file": "green-lantern-24307776.png",
+    "name": "Movie (2011)",
+    "source": "https://www.minecraftskins.com/skin/24307776/"
+   }
+  ]
+ },
+ {
+  "hero": "Ant-Man",
+  "kit": "sizeshift",
+  "skins": [
+   {
+    "file": "ant-man-19933186.png",
+    "name": "MCU",
+    "source": "https://www.minecraftskins.com/skin/19933186/"
+   },
+   {
+    "file": "ant-man-21371522.png",
+    "name": "Quantumania",
+    "source": "https://www.minecraftskins.com/skin/21371522/"
+   }
+  ]
+ },
+ {
+  "hero": "Aquaman",
+  "kit": "ocean",
+  "skins": [
+   {
+    "file": "aquaman-20336228.png",
+    "name": "Classic",
+    "source": "https://www.minecraftskins.com/skin/20336228/"
+   },
+   {
+    "file": "aquaman-21156536.png",
+    "name": "Flashpoint",
+    "source": "https://www.minecraftskins.com/skin/21156536/"
+   }
+  ]
+ },
+ {
+  "hero": "The Flash",
+  "kit": "speedster",
+  "skins": [
+   {
+    "file": "the-flash.png",
+    "name": "Classic",
+    "source": "https://www.minecraftskins.com/skin/20558523/"
+   },
+   {
+    "file": "the-flash-24348856.png",
+    "name": "CW",
+    "source": "https://www.minecraftskins.com/skin/24348856/"
+   },
+   {
+    "file": "the-flash-24414027.png",
+    "name": "Wally West",
+    "source": "https://www.minecraftskins.com/skin/24414027/"
+   }
+  ]
+ },
+ {
+  "hero": "Kid Flash",
+  "kit": "speedster",
+  "skins": [
+   {
+    "file": "kid-flash-13551076.png",
+    "name": "CW",
+    "source": "https://www.minecraftskins.com/skin/13551076/"
+   }
+  ]
+ },
+ {
+  "hero": "Reverse-Flash",
+  "kit": "speedster",
+  "skins": [
+   {
+    "file": "reverse-flash.png",
+    "name": "Reverse Flash",
+    "source": "https://www.minecraftskins.com/skin/16904880/"
+   }
+  ]
+ },
+ {
+  "hero": "Quicksilver",
+  "kit": "speedster",
+  "skins": [
+   {
+    "file": "quicksilver.png",
+    "name": "Uncanny Avengers",
+    "source": "https://www.minecraftskins.com/skin/14785165/"
+   }
+  ]
  }
 ]

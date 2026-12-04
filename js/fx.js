@@ -10,10 +10,36 @@ export class FX {
     // Glow particles (additive) and solid particles (normal blending).
     this.glow = this.makePoints(0.17, THREE.AdditiveBlending);
     this.solid = this.makePoints(0.12, THREE.NormalBlending);
-    this.rings = []; this.bolts = []; this.beams = []; this.projectiles = []; this.timers = [];
+    this.shapes = []; this.rings = []; this.bolts = []; this.beams = []; this.projectiles = []; this.timers = [];
     this.flash = 0;
     this.ringGeo = new THREE.RingGeometry(0.85, 1, 28).rotateX(-Math.PI / 2);
     this.beamGeo = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
+    this.sphereGeo = new THREE.IcosahedronGeometry(1, 2);
+    // Vapour cone: open cone whose tip points along +Z (direction of travel).
+    this.coneGeo = new THREE.ConeGeometry(1, 1, 20, 1, true).rotateX(-Math.PI / 2).translate(0, 0, -0.5);
+    this.discGeo = new THREE.RingGeometry(0.2, 1, 40);
+    for (const g of [this.beamGeo, this.sphereGeo, this.coneGeo, this.discGeo]) g.userData.shared = true;
+  }
+  // Generic animated mesh: grows from s0 to s1 (per axis) and fades over dur.
+  shape(geo, color, pos, opt = {}) {
+    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: new THREE.Color(...color), transparent: true, opacity: opt.op ?? 0.6, blending: opt.normal ? THREE.NormalBlending : THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    m.position.copy(pos); if (opt.look) m.lookAt(opt.look); if (opt.quat) m.quaternion.copy(opt.quat);
+    m.renderOrder = 4; m.frustumCulled = false; this.scene.add(m);
+    this.shapes.push({ m, t: 0, dur: opt.dur ?? 0.5, s0: opt.s0 || [0.2, 0.2, 0.2], s1: opt.s1 || [3, 3, 3], op: opt.op ?? 0.6, ease: opt.ease ?? 2 });
+    return m;
+  }
+  // Expanding shockwave bubble.
+  shell(x, y, z, color, maxR = 6, dur = 0.5, op = 0.35) { return this.shape(this.sphereGeo, color, new THREE.Vector3(x, y, z), { s0: [0.3, 0.3, 0.3], s1: [maxR, maxR, maxR], dur, op }); }
+  // Sonic boom: a white vapour cone around the flier plus a shock disc facing the direction of travel.
+  sonicBoom(pos, dir, color = [1, 1, 1]) {
+    const look = pos.clone().add(dir);
+    this.shape(this.coneGeo, [0.9, 0.95, 1], pos, { look, s0: [1.2, 1.2, 1.5], s1: [4.5, 4.5, 6], dur: 0.7, op: 0.55, normal: true });
+    this.shape(this.coneGeo, color, pos.clone().addScaledVector(dir, 0.6), { look: look.clone().addScaledVector(dir, 0.6), s0: [0.8, 0.8, 1], s1: [3, 3, 4], dur: 0.45, op: 0.5 });
+    this.shape(this.discGeo, [1, 1, 1], pos.clone().addScaledVector(dir, -0.5), { look: pos.clone().addScaledVector(dir, -2), s0: [1, 1, 1], s1: [14, 14, 14], dur: 0.6, op: 0.7 });
+    this.shape(this.discGeo, [0.8, 0.9, 1], pos.clone().addScaledVector(dir, -3), { look: pos.clone().addScaledVector(dir, -5), s0: [2, 2, 2], s1: [22, 22, 22], dur: 0.9, op: 0.4 });
+    this.shell(pos.x, pos.y, pos.z, [1, 1, 1], 9, 0.45, 0.25);
+    for (let i = 0; i < 40; i++) { const a = Math.random() * Math.PI * 2, r = 1 + Math.random() * 2.5; const up = Math.abs(dir.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0); const u = new THREE.Vector3().crossVectors(dir, up).normalize(), v = new THREE.Vector3().crossVectors(dir, u); const o = u.multiplyScalar(Math.cos(a) * r).add(v.multiplyScalar(Math.sin(a) * r)); this.emit({ x: pos.x + o.x, y: pos.y + o.y, z: pos.z + o.z, vx: o.x * 6 - dir.x * 10, vy: o.y * 6 - dir.y * 10, vz: o.z * 6 - dir.z * 10, life: 0.6, color: [0.95, 0.97, 1], grav: 0, drag: 3, glow: false }); }
+    this.flash = Math.max(this.flash, 0.5);
   }
   makePoints(size, blending) {
     const geo = new THREE.BufferGeometry();
@@ -131,6 +157,13 @@ export class FX {
       sys.geo.setDrawRange(0, n);
       sys.geo.attributes.position.needsUpdate = sys.geo.attributes.color.needsUpdate = true;
     }
+    for (let i = this.shapes.length - 1; i >= 0; i--) {
+      const sh = this.shapes[i]; sh.t += dt; const k = sh.t / sh.dur;
+      if (k >= 1) { this.scene.remove(sh.m); sh.m.material.dispose(); this.shapes.splice(i, 1); continue; }
+      const e = 1 - Math.pow(1 - k, sh.ease);
+      sh.m.scale.set(sh.s0[0] + (sh.s1[0] - sh.s0[0]) * e, sh.s0[1] + (sh.s1[1] - sh.s0[1]) * e, sh.s0[2] + (sh.s1[2] - sh.s0[2]) * e);
+      sh.m.material.opacity = sh.op * (1 - k) * (1 - k);
+    }
     for (let i = this.rings.length - 1; i >= 0; i--) {
       const r = this.rings[i]; r.t += dt; const k = r.t / r.dur;
       if (k >= 1) { this.scene.remove(r.m); r.m.material.dispose(); this.rings.splice(i, 1); continue; }
@@ -154,8 +187,8 @@ export class FX {
       const hit = world && world.raycast(p.pos, dir, step + 0.05);
       const mobHit = p.hitMob ? p.hitMob(p.pos, dir, step + 0.3) : null;
       if (hit || mobHit || p.life <= 0) {
-        if (p.mesh) { this.scene.remove(p.mesh); p.mesh.geometry.dispose(); p.mesh.material.dispose(); }
         this.projectiles.splice(i, 1);
+        if (p.mesh) { this.scene.remove(p.mesh); p.mesh.traverse(o => { if (o.isMesh || o.isPoints || o.isSprite) { if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose(); if (o.material) o.material.dispose(); } }); }
         if (p.onHit) p.onHit(hit, p, mobHit);
         continue;
       }

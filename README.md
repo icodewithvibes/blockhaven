@@ -5,17 +5,22 @@ A light, online voxel sandbox built to run well on Chromebooks (ARM Mali GPUs, W
 **Play:** https://icodewithvibes.github.io/blockhaven/
 
 ## Features
-- Chunked voxel world with greedy meshing, ambient occlusion, water, ice, trees and biomes. Renders at ~540p and upscales.
-- Every option lives in on-screen menus (no F-keys needed): settings, FPS counter, render distance, resolution scale, FPS cap.
-- Standard 64×64 and legacy 64×32 player skins (classic and slim, all overlay layers): upload, paste, drag-and-drop, or load from a URL.
-- Superpowers picked in the Skin menu, with effect colours taken from your skin: Speedster, Flight, Super Strength, Pyro, Cryo, Blink, Storm.
-- Bundled hero skins that also set the matching power with one click.
-- Animals (hens, boars, yaks, sheep, bunnies) that graze, flee, follow, breed, lay eggs, hatch, and can be sheared or ridden.
+- Ten biomes (plains, forest, birch, swamp, taiga, snowy taiga, desert, badlands, savanna, jungle) with their own trees, plants and ambient particles. Wind sways leaves and grass; water has waves, reflections and flow; a sky dome with sun glow, stars and blocky clouds.
+- 32 heroes with 73 skin versions, grouped like folders in the Skin menu. Each hero has a kit of four canon abilities (F, G, C, X): Speed Force, phasing and slowed time for speedsters; web swing, web zip, wall crawl and spider-sense; flight with a visible sonic boom, heat vision and freeze breath; Hulk's mega-leap; and kits for Iron Man, Thor, Storm, Doctor Strange, Captain Marvel, Wolverine, Green Lantern, Ant-Man, Aquaman and more.
+- Bosses: the Golem King, the Hive Queen, and Doom in his green-lit citadel (bring 3 Doom Shards). Shared online.
+- Structures with treasure chests and secrets: towers, desert temples, jungle hives, stone circles, buried dungeons and libraries.
+- Animals that graze, sleep at night, move in herds, stampede, and run from sprinting players; they can be fed, bred, sheared and ridden.
+- Something watches from the tree line at night.
+- Classic blocky menus, a pixel font, and an in-game guide (Controls, Heroes, World, Bosses, Secrets).
+- Every option lives in on-screen menus: settings, FPS counter, render distance, resolution scale, FPS cap.
+- Standard 64×64 and legacy 64×32 skins: upload, paste, drag-and-drop, or load from a URL.
 - Creative and survival modes, inventory and crafting, chat.
 - Online play, peer-to-peer over WebRTC (PeerJS). One player opens the world to friends and shares the 5-letter code.
 
 ## Controls
-WASD move · Space jump / fly up · Shift sneak / fly down · R or double-tap W sprint · F use power · E inventory · T chat · V camera · Esc menu.
+WASD move · Space jump / fly up · Shift sneak / fly down · R or double-tap W sprint · F G C X hero abilities · E inventory · T chat · V camera · Esc menu.
+
+Chromebook touchpads: press **Z** to switch between Break and Place mode, so a normal click places blocks and uses things. Alt+click and Q also place.
 
 ## Run locally
 Serve the folder with any static web server (ES modules don't load from `file://`), for example `npx serve .`.
@@ -24,23 +29,80 @@ Serve the folder with any static web server (ES modules don't load from `file://
 Engine: [three.js](https://threejs.org). Networking: [PeerJS](https://peerjs.com).
 
 The bundled skins in `skins/` were made by their creators on The Skindex (minecraftskins.com):
-- The Flash: https://www.minecraftskins.com/skin/20558523/
-- Reverse Flash ("Reverse Flash Gamer"): https://www.minecraftskins.com/skin/16904880/
-- Quicksilver: https://www.minecraftskins.com/skin/14785165/
-- Cyborg Superman: https://www.minecraftskins.com/skin/15059729/
-- Superman: https://www.minecraftskins.com/skin/24207958/
-- Iron Glow: https://www.minecraftskins.com/skin/15168499/
-- Hulk ("Hulk SMASH!"): https://www.minecraftskins.com/skin/16300420/
-- Thor: https://www.minecraftskins.com/skin/20545903/
-- Black Panther: https://www.minecraftskins.com/skin/17140315/
-- Captain America: https://www.minecraftskins.com/skin/20273804/
-- Human Torch: https://www.minecraftskins.com/skin/23462215/
-- Ghost Rider: https://www.minecraftskins.com/skin/3132577/
-- Iceman: https://www.minecraftskins.com/skin/22953593/
-- Frozone: https://www.minecraftskins.com/skin/23059552/
-- Nightcrawler: https://www.minecraftskins.com/skin/22481542/
 - Spider-Man (Advanced Suit): https://www.minecraftskins.com/skin/14983961/
-- Batman: https://www.minecraftskins.com/skin/22045188/
-- Wonder Woman: https://www.minecraftskins.com/skin/19854535/
+- Spider-Man (Iron Spider): https://www.minecraftskins.com/skin/24421775/
+- Spider-Man (Classic): https://www.minecraftskins.com/skin/24482261/
+- Miles Morales (Classic): https://www.minecraftskins.com/skin/24181603/
+- Miles Morales (Marvel's Spider-Man): https://www.minecraftskins.com/skin/24442279/
+- Spider-Gwen (Across the Spider-Verse): https://www.minecraftskins.com/skin/23389606/
+- Spider-Gwen (Spider-Woman): https://www.minecraftskins.com/skin/24452190/
+- Superman (Classic): https://www.minecraftskins.com/skin/24207958/
+- Superman (Superman (2025)): https://www.minecraftskins.com/skin/24084390/
+- Superman (DCU): https://www.minecraftskins.com/skin/24256768/
+- Superman (Cyborg Superman): https://www.minecraftskins.com/skin/15059729/
+- Supergirl (Classic): https://www.minecraftskins.com/skin/24207950/
+- Supergirl (CW): https://www.minecraftskins.com/skin/21746917/
+- Wonder Woman (Classic): https://www.minecraftskins.com/skin/19854535/
+- Wonder Woman (Absolute): https://www.minecraftskins.com/skin/22903186/
+- Wonder Woman (Justice League Unlimited): https://www.minecraftskins.com/skin/23272288/
+- Iron Man (Mark 7): https://www.minecraftskins.com/skin/24366466/
+- Iron Man (Mark 85): https://www.minecraftskins.com/skin/24434667/
+- Iron Man (Iron Glow): https://www.minecraftskins.com/skin/15168499/
+- War Machine (Comics): https://www.minecraftskins.com/skin/24091631/
+- Hulk (Hulk SMASH!): https://www.minecraftskins.com/skin/16300420/
+- Hulk (Comics): https://www.minecraftskins.com/skin/24054063/
+- Hulk (Marvel Rivals): https://www.minecraftskins.com/skin/24317071/
+- She-Hulk (Comics): https://www.minecraftskins.com/skin/24067277/
+- She-Hulk (MCU): https://www.minecraftskins.com/skin/21070194/
+- Black Panther (T'Challa): https://www.minecraftskins.com/skin/17140315/
+- Black Panther (Classic): https://www.minecraftskins.com/skin/24452926/
+- Black Panther (Shuri): https://www.minecraftskins.com/skin/24032901/
+- Captain America (Classic): https://www.minecraftskins.com/skin/20273804/
+- Captain America (Comics): https://www.minecraftskins.com/skin/24056193/
+- Captain America (Avengers (2012)): https://www.minecraftskins.com/skin/24365187/
+- Thor (Love and Thunder): https://www.minecraftskins.com/skin/20545903/
+- Thor (MCU): https://www.minecraftskins.com/skin/24218795/
+- Thor (Infinity War): https://www.minecraftskins.com/skin/24222458/
+- Storm (Classic): https://www.minecraftskins.com/skin/18589386/
+- Storm (X-Men '97): https://www.minecraftskins.com/skin/22487002/
+- Human Torch (First Steps): https://www.minecraftskins.com/skin/23462215/
+- Human Torch (Flame On): https://www.minecraftskins.com/skin/23452400/
+- Human Torch (Flame Effects): https://www.minecraftskins.com/skin/24095646/
+- Ghost Rider (Classic): https://www.minecraftskins.com/skin/3132577/
+- Ghost Rider (Comics): https://www.minecraftskins.com/skin/24135706/
+- Ghost Rider (Rider): https://www.minecraftskins.com/skin/22523956/
+- Iceman (Classic): https://www.minecraftskins.com/skin/22953593/
+- Iceman (X-Men): https://www.minecraftskins.com/skin/22561977/
+- Frozone (The Incredibles): https://www.minecraftskins.com/skin/23059552/
+- Nightcrawler (X-Men '97): https://www.minecraftskins.com/skin/22481542/
+- Nightcrawler (X-Men): https://www.minecraftskins.com/skin/22561979/
+- Batman (No Armor): https://www.minecraftskins.com/skin/22045188/
+- Batman (Classic): https://www.minecraftskins.com/skin/24378108/
+- Batman (Animated Series): https://www.minecraftskins.com/skin/24397792/
+- Captain Marvel (Classic): https://www.minecraftskins.com/skin/22739234/
+- Captain Marvel (The Marvels): https://www.minecraftskins.com/skin/24016748/
+- Doctor Strange (Classic): https://www.minecraftskins.com/skin/22739218/
+- Doctor Strange (Comics): https://www.minecraftskins.com/skin/24107934/
+- Scarlet Witch (Classic): https://www.minecraftskins.com/skin/21837595/
+- Scarlet Witch (Comics): https://www.minecraftskins.com/skin/24182679/
+- Wolverine (Comics): https://www.minecraftskins.com/skin/24054924/
+- Wolverine (Deadpool & Wolverine): https://www.minecraftskins.com/skin/23803587/
+- Deadpool (Classic): https://www.minecraftskins.com/skin/24415328/
+- Deadpool (Suited Up): https://www.minecraftskins.com/skin/24222753/
+- Green Lantern (Hal Jordan): https://www.minecraftskins.com/skin/24383638/
+- Green Lantern (John Stewart): https://www.minecraftskins.com/skin/24344134/
+- Green Lantern (Movie (2011)): https://www.minecraftskins.com/skin/24307776/
+- Ant-Man (MCU): https://www.minecraftskins.com/skin/19933186/
+- Ant-Man (Quantumania): https://www.minecraftskins.com/skin/21371522/
+- Aquaman (Classic): https://www.minecraftskins.com/skin/20336228/
+- Aquaman (Flashpoint): https://www.minecraftskins.com/skin/21156536/
+- The Flash (Classic): https://www.minecraftskins.com/skin/20558523/
+- The Flash (CW): https://www.minecraftskins.com/skin/24348856/
+- The Flash (Wally West): https://www.minecraftskins.com/skin/24414027/
+- Kid Flash (CW): https://www.minecraftskins.com/skin/13551076/
+- Reverse-Flash (Reverse Flash): https://www.minecraftskins.com/skin/16904880/
+- Quicksilver (Uncanny Avengers): https://www.minecraftskins.com/skin/14785165/
+
+Pixel font: [Pixelify Sans](https://fonts.google.com/specimen/Pixelify+Sans) (SIL Open Font License).
 
 Blockhaven is an original fan project. It is not affiliated with Mojang or Microsoft, or with the owners of any characters the bundled fan skins depict.

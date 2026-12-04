@@ -1,5 +1,7 @@
 // All block art is generated procedurally at startup (original art, ~0 bytes to download).
-import { TILES, BLOCKS } from './blocks.js';
+// The style is classic 16x16 pixel art: each material uses a small ramp of 4-6 shades,
+// clustered noise instead of white noise, and bevels/outlines on bricks, ores and planks.
+import { TILES, BLOCKS, TYPE, PLANT } from './blocks.js';
 import { mulberry32 } from './noise.js';
 
 const S = 16;
@@ -7,122 +9,372 @@ const S = 16;
 function painterKit(d, r) {
   const set = (x, y, c, a = 255) => {
     const i = ((y & 15) * S + (x & 15)) * 4;
-    d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = a;
+    d[i] = Math.max(0, Math.min(255, c[0])); d[i + 1] = Math.max(0, Math.min(255, c[1])); d[i + 2] = Math.max(0, Math.min(255, c[2])); d[i + 3] = a;
   };
-  const vary = (c, amt) => { const k = 1 + (r() - 0.5) * amt; return [c[0] * k, c[1] * k, c[2] * k]; };
+  const get = (x, y) => { const i = ((y & 15) * S + (x & 15)) * 4; return [d[i], d[i + 1], d[i + 2], d[i + 3]]; };
+  const mul = (c, k) => [c[0] * k, c[1] * k, c[2] * k];
+  const vary = (c, amt) => mul(c, 1 + (r() - 0.5) * amt);
+  const ramp = (c, ks = [0.62, 0.75, 0.87, 1, 1.12]) => ks.map(k => mul(c, k));
+  // Tileable value noise (cell = 2, 4, 8 or 16 px), smoothed.
+  const vnoise = cell => {
+    const n = S / cell, g = Array.from({ length: n * n }, () => r());
+    const sm = t => t * t * (3 - 2 * t);
+    return (x, y) => {
+      const fx = x / cell, fy = y / cell, x0 = Math.floor(fx), y0 = Math.floor(fy), tx = sm(fx - x0), ty = sm(fy - y0);
+      const v = (a, b) => g[(((b % n) + n) % n) * n + (((a % n) + n) % n)];
+      const a = v(x0, y0) * (1 - tx) + v(x0 + 1, y0) * tx, b = v(x0, y0 + 1) * (1 - tx) + v(x0 + 1, y0 + 1) * tx;
+      return a * (1 - ty) + b * ty;
+    };
+  };
+  const fbm = (w = [0.5, 0.3, 0.2], cells = [8, 4, 2]) => { const ns = cells.map(vnoise); return (x, y) => ns.reduce((s, f, i) => s + f(x, y) * w[i], 0); };
+  // Paint the whole tile from a shade ramp driven by clustered noise + a bit of per-pixel grain.
+  const paintRamp = (pal, grain = 0.25, f = fbm(), a = 255) => {
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const v = Math.max(0, Math.min(0.999, f(x, y) + (r() - 0.5) * grain));
+      set(x, y, pal[Math.floor(v * pal.length)], a);
+    }
+  };
   const fill = (c, amt, a = 255) => { for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) set(x, y, vary(c, amt), a); };
   const speck = (c, n, amt = 0.15) => { for (let k = 0; k < n; k++) set(Math.floor(r() * S), Math.floor(r() * S), vary(c, amt)); };
-  const blob = (c, n) => {
+  const clear = () => { for (let i = 0; i < d.length; i++) d[i] = 0; };
+  // Ore veins: small clusters with a dark rim and a bright highlight pixel.
+  const ore = (c, n) => {
     for (let k = 0; k < n; k++) {
-      const bx = Math.floor(r() * 13) + 1, by = Math.floor(r() * 13) + 1;
-      for (let j = 0; j < 4; j++) set(bx + (r() < 0.5 ? 0 : 1), by + (r() < 0.5 ? 0 : 1), vary(c, 0.2));
+      const bx = 1 + Math.floor(r() * 12), by = 1 + Math.floor(r() * 12);
+      const cells = [[0, 0], [1, 0], [0, 1], [1, 1], [2, 1], [1, 2]].filter(() => r() < 0.8);
+      for (const [dx, dy] of cells) for (const [ox, oy] of [[1, 0], [0, 1]]) { const p = get(bx + dx + ox, by + dy + oy); set(bx + dx + ox, by + dy + oy, mul(p, 0.72)); }
+      for (const [dx, dy] of cells) set(bx + dx, by + dy, vary(c, 0.18));
+      set(bx, by, mul(c, 1.35));
     }
   };
-  return { set, vary, fill, speck, blob, r };
+  // Bevelled rectangle (bricks, plates): light top/left edge, dark bottom/right edge.
+  const bevel = (x0, y0, w, h, base, hi = 1.18, lo = 0.7) => {
+    for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) {
+      let k = 1;
+      if (y === y0 || x === x0) k = hi; else if (y === y0 + h - 1 || x === x0 + w - 1) k = lo;
+      set(x, y, vary(mul(base, k), 0.12));
+    }
+  };
+  return { set, get, mul, vary, ramp, vnoise, fbm, paintRamp, fill, speck, clear, ore, bevel, r };
 }
 
-const DIRT = [134, 96, 67], GRASS = [95, 159, 53], STONE = [128, 128, 128];
+const DIRT = [134, 96, 67], STONE = [126, 126, 126];
+const GRASS = { grass: [98, 162, 58], dry: [176, 168, 86], lush: [62, 152, 44], swamp: [88, 112, 58] };
 
-const PAINT = {
-  grass_top: k => { k.fill(GRASS, 0.35); k.speck([120, 185, 70], 14); },
-  dirt: k => { k.fill(DIRT, 0.25); k.speck([100, 70, 48], 22); k.speck([165, 122, 86], 10); },
-  grass_side: k => {
+function grassTop(col) {
+  return k => {
+    k.paintRamp(k.ramp(col, [0.7, 0.8, 0.9, 1, 1.1]), 0.35, k.fbm([0.35, 0.35, 0.3], [4, 2, 2]));
+    for (let i = 0; i < 18; i++) { const x = Math.floor(k.r() * S), y = Math.floor(k.r() * S); k.set(x, y, k.mul(col, 0.62)); k.set(x, y - 1, k.mul(col, 1.15)); }
+  };
+}
+function grassSide(col) {
+  return k => {
     PAINT.dirt(k);
     for (let x = 0; x < S; x++) {
-      const g = 2 + Math.floor(k.r() * 3);
-      for (let y = 0; y < g; y++) k.set(x, y, k.vary(GRASS, 0.3));
-      if (k.r() < 0.4) k.set(x, g, k.vary(GRASS, 0.3));
+      let g = 3 + Math.floor(k.r() * 2);
+      if (k.r() < 0.25) g += 2 + Math.floor(k.r() * 2);           // drips
+      for (let y = 0; y < g; y++) k.set(x, y, k.vary(k.mul(col, y === 0 ? 1.1 : y >= g - 1 ? 0.78 : 0.95), 0.18));
+      k.set(x, g, k.mul(k.get(x, g), 0.78));                      // shadow under the grass lip
     }
+  };
+}
+function logSide(bark, dark) {
+  return k => {
+    const f = k.vnoise(4);
+    for (let x = 0; x < S; x++) {
+      const groove = (x % 4 === 0) || (x % 4 === 3 && k.r() < 0.3);
+      for (let y = 0; y < S; y++) {
+        const wob = Math.floor(f(x, y) * 3);
+        k.set(x, y, k.vary(groove || (x + wob) % 5 === 0 ? dark : k.mul(bark, 0.92 + f(x, y) * 0.2), 0.14));
+      }
+    }
+  };
+}
+function logTop(ring, ring2, bark) {
+  return k => {
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      if (x === 0 || y === 0 || x === 15 || y === 15) { k.set(x, y, k.vary(bark, 0.15)); continue; }
+      const d = Math.sqrt((x - 7.5) ** 2 + (y - 7.5) ** 2);
+      k.set(x, y, k.vary(Math.floor(d * 0.85) % 2 ? ring : ring2, 0.07));
+    }
+  };
+}
+function leaves(col, holes = 0.18) {
+  return k => {
+    const f = k.fbm([0.5, 0.5], [4, 2]), pal = k.ramp(col, [0.55, 0.7, 0.85, 1, 1.18]);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      if (k.r() < holes) { k.set(x, y, [0, 0, 0], 0); continue; }
+      const v = Math.max(0, Math.min(0.999, f(x, y) + (k.r() - 0.5) * 0.45));
+      k.set(x, y, pal[Math.floor(v * pal.length)]);
+    }
+  };
+}
+function terra(col) {
+  return k => { k.paintRamp(k.ramp(col, [0.88, 0.94, 1, 1.05]), 0.2, k.fbm([0.6, 0.4], [8, 4])); };
+}
+// Plants: transparent background, drawn as two crossed quads in the world.
+function blades(cols, n = 9, maxH = 13) {
+  return k => {
+    k.clear();
+    for (let i = 0; i < n; i++) {
+      let x = 1 + Math.floor(k.r() * 14); const h = 5 + Math.floor(k.r() * (maxH - 5)); const lean = k.r() < 0.5 ? -1 : 1;
+      for (let j = 0; j < h; j++) { if (j > h * 0.6 && k.r() < 0.4) x += lean; k.set(x, 15 - j, k.vary(cols[Math.min(cols.length - 1, Math.floor(j / h * cols.length))], 0.12)); }
+    }
+  };
+}
+function flower(petal, center, stem = [70, 130, 40]) {
+  return k => {
+    k.clear();
+    for (let y = 8; y < 16; y++) k.set(7, y, k.vary(stem, 0.1));
+    k.set(6, 12, stem); k.set(5, 11, stem); k.set(8, 13, stem); k.set(9, 12, stem);
+    for (const [dx, dy] of [[0, -2], [-2, 0], [2, 0], [0, 2], [-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1], [-1, 0], [1, 0], [0, 1]]) k.set(7 + dx, 5 + dy, k.vary(petal, 0.12));
+    k.set(7, 5, center);
+  };
+}
+function mushroom(cap, spots) {
+  return k => {
+    k.clear();
+    for (let y = 9; y < 15; y++) { k.set(7, y, [226, 214, 196]); k.set(8, y, [206, 194, 176]); }
+    for (let y = 5; y < 10; y++) for (let x = 4; x < 12; x++) { if (y === 5 && (x < 6 || x > 9)) continue; k.set(x, y, k.vary(k.mul(cap, y === 9 ? 0.75 : 1), 0.1)); }
+    if (spots) for (const [x, y] of [[6, 6], [9, 7], [5, 8], [10, 8]]) k.set(x, y, [240, 240, 236]);
+  };
+}
+function altarSide(glow) {
+  return k => {
+    PAINT.obsidian(k);
+    // A glowing rune drawn in the middle.
+    const rune = [[7, 3], [8, 3], [7, 4], [8, 4], [5, 6], [6, 6], [9, 6], [10, 6], [7, 7], [8, 7], [6, 8], [9, 8], [7, 9], [8, 9], [5, 10], [10, 10], [7, 11], [8, 11], [7, 12], [8, 12]];
+    for (const [x, y] of rune) k.set(x, y, k.vary(glow, 0.15));
+    for (let x = 1; x < 15; x++) { k.set(x, 1, k.mul(glow, 0.5)); k.set(x, 14, k.mul(glow, 0.5)); }
+  };
+}
+
+const PAINT = {
+  grass_top: grassTop(GRASS.grass), grass_side: grassSide(GRASS.grass),
+  dry_grass_top: grassTop(GRASS.dry), dry_grass_side: grassSide(GRASS.dry),
+  lush_grass_top: grassTop(GRASS.lush), lush_grass_side: grassSide(GRASS.lush),
+  swamp_grass_top: grassTop(GRASS.swamp), swamp_grass_side: grassSide(GRASS.swamp),
+  dirt: k => {
+    k.paintRamp(k.ramp(DIRT, [0.7, 0.82, 0.92, 1, 1.1]), 0.3, k.fbm([0.4, 0.35, 0.25], [4, 2, 2]));
+    for (let i = 0; i < 6; i++) { const x = Math.floor(k.r() * 15), y = Math.floor(k.r() * 15); k.set(x, y, [160, 130, 100]); k.set(x + 1, y + 1, [92, 66, 46]); }
   },
   stone: k => {
-    k.fill(STONE, 0.16);
-    for (let n = 0; n < 7; n++) {
-      const y = Math.floor(k.r() * S), x = Math.floor(k.r() * S), len = 2 + Math.floor(k.r() * 4);
-      for (let i = 0; i < len; i++) k.set(x + i, y, k.vary([100, 100, 100], 0.1));
+    k.paintRamp(k.ramp(STONE, [0.78, 0.88, 0.96, 1.04, 1.12]), 0.2, k.fbm([0.5, 0.3, 0.2], [8, 4, 2]));
+    for (let n = 0; n < 5; n++) {
+      let x = Math.floor(k.r() * S), y = Math.floor(k.r() * S); const len = 2 + Math.floor(k.r() * 4);
+      for (let i = 0; i < len; i++) { k.set(x, y, k.mul(STONE, 0.7)); k.set(x, y - 1, k.mul(STONE, 1.12)); x++; if (k.r() < 0.3) y++; }
     }
   },
   cobble: k => {
     const pts = [];
-    for (let i = 0; i < 9; i++) pts.push([k.r() * S, k.r() * S, 0.8 + k.r() * 0.4]);
+    for (let i = 0; i < 10; i++) pts.push([k.r() * S, k.r() * S, 0.82 + k.r() * 0.36]);
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-      let d1 = 1e9, d2 = 1e9, best = 0;
+      let d1 = 1e9, d2 = 1e9, best = 0, bdx = 0, bdy = 0;
       pts.forEach((p, i) => {
-        let dx = Math.abs(x + 0.5 - p[0]), dy = Math.abs(y + 0.5 - p[1]);
-        dx = Math.min(dx, S - dx); dy = Math.min(dy, S - dy);
-        const dd = Math.sqrt(dx * dx + dy * dy);
-        if (dd < d1) { d2 = d1; d1 = dd; best = i; } else if (dd < d2) d2 = dd;
+        let dx = x + 0.5 - p[0], dy = y + 0.5 - p[1];
+        if (dx > 8) dx -= 16; if (dx < -8) dx += 16; if (dy > 8) dy -= 16; if (dy < -8) dy += 16;
+        const dd = Math.hypot(dx, dy);
+        if (dd < d1) { d2 = d1; d1 = dd; best = i; bdx = dx; bdy = dy; } else if (dd < d2) d2 = dd;
       });
-      if (d2 - d1 < 1.1) k.set(x, y, k.vary([72, 72, 72], 0.15));
-      else k.set(x, y, k.vary([130 * pts[best][2], 130 * pts[best][2], 130 * pts[best][2]], 0.18));
+      const base = k.mul(STONE, pts[best][2]);
+      if (d2 - d1 < 1.0) k.set(x, y, k.vary([62, 62, 64], 0.15));
+      else k.set(x, y, k.vary(k.mul(base, 1 + (-bdx - bdy) * 0.025), 0.1)); // lit from top-left
     }
   },
-  sand: k => { k.fill([219, 207, 160], 0.1); k.speck([190, 175, 130], 12); },
-  log_side: k => {
-    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++)
-      k.set(x, y, k.vary(x % 4 === 0 ? [78, 60, 36] : [104, 82, 50], 0.18));
+  mossy_cobble: k => {
+    PAINT.cobble(k); const f = k.vnoise(4);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) if (f(x, y) > 0.55 && k.r() < 0.8) k.set(x, y, k.vary([82, 118, 52], 0.25));
   },
-  log_top: k => {
+  sand: k => { k.paintRamp(k.ramp([219, 206, 158], [0.9, 0.95, 1, 1.04]), 0.35, k.fbm([0.5, 0.5], [4, 2])); k.speck([180, 165, 120], 8); },
+  red_sand: k => { k.paintRamp(k.ramp([190, 102, 44], [0.88, 0.94, 1, 1.06]), 0.35, k.fbm([0.5, 0.5], [4, 2])); k.speck([150, 80, 34], 8); },
+  sandstone_side: k => {
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-      if (x === 0 || y === 0 || x === 15 || y === 15) { k.set(x, y, k.vary([104, 82, 50], 0.15)); continue; }
-      const d = Math.sqrt((x - 7.5) ** 2 + (y - 7.5) ** 2);
-      k.set(x, y, k.vary(Math.floor(d * 0.9) % 2 ? [172, 140, 88] : [148, 116, 70], 0.08));
+      const band = y < 3 ? 1.08 : y < 5 ? 0.86 : y > 12 ? 0.9 : 1;
+      k.set(x, y, k.vary(k.mul([216, 200, 150], band), 0.07));
     }
+    for (let x = 0; x < S; x++) if (k.r() < 0.3) k.set(x, 4, [170, 152, 108]);
   },
-  leaves: k => {
-    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-      if (k.r() < 0.2) k.set(x, y, [40, 90, 30], 0); else k.set(x, y, k.vary([58, 128, 40], 0.55));
-    }
+  sandstone_top: k => { k.paintRamp(k.ramp([220, 205, 155], [0.92, 0.97, 1, 1.04]), 0.15, k.fbm([0.6, 0.4], [8, 4])); },
+  terra_orange: terra([168, 88, 40]), terra_red: terra([142, 60, 46]), terra_yellow: terra([186, 134, 36]),
+  terra_white: terra([208, 178, 160]), terra_brown: terra([96, 64, 46]),
+  log_side: logSide([110, 86, 52], [70, 54, 32]), log_top: logTop([176, 142, 90], [150, 116, 70], [104, 82, 50]),
+  birch_side: k => {
+    k.fill([220, 218, 210], 0.06);
+    for (let i = 0; i < 9; i++) { const x = Math.floor(k.r() * 14), y = Math.floor(k.r() * 16), w = 1 + Math.floor(k.r() * 3); for (let j = 0; j < w; j++) k.set(x + j, y, [42, 40, 38]); }
+    for (let y = 0; y < S; y++) if (k.r() < 0.2) k.set(Math.floor(k.r() * 16), y, [190, 188, 178]);
   },
+  birch_top: logTop([214, 196, 140], [192, 172, 120], [220, 218, 210]),
+  spruce_side: logSide([84, 60, 38], [52, 36, 22]), spruce_top: logTop([150, 112, 70], [128, 94, 58], [84, 60, 38]),
+  jungle_side: k => { logSide([118, 92, 50], [80, 62, 30])(k); for (let i = 0; i < 10; i++) k.set(Math.floor(k.r() * 16), Math.floor(k.r() * 16), [92, 120, 50]); },
+  jungle_top: logTop([178, 132, 84], [156, 112, 66], [118, 92, 50]),
+  acacia_side: logSide([108, 100, 92], [74, 68, 62]), acacia_top: logTop([196, 108, 56], [172, 90, 44], [108, 100, 92]),
+  leaves: leaves([60, 132, 40]), birch_leaves: leaves([110, 150, 70], 0.16), spruce_leaves: leaves([44, 92, 60], 0.14),
+  jungle_leaves: leaves([46, 140, 30], 0.12), acacia_leaves: leaves([110, 140, 40], 0.2),
   planks: k => {
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-      const row = y >> 2, seamX = row % 2 ? 3 : 11;
-      const seam = (y & 3) === 3 || x === seamX;
-      k.set(x, y, seam ? k.vary([112, 86, 52], 0.1) : k.vary([172, 138, 86], 0.12));
+      const row = y >> 2, seamX = row % 2 ? 4 : 12;
+      const gap = (y & 3) === 3, seam = x === seamX;
+      const grain = Math.sin((x + row * 5) * 0.9 + (y & 3)) > 0.6 ? 0.9 : 1;
+      let c = [172, 138, 86];
+      if (gap) c = [96, 74, 44]; else if (seam) c = [128, 98, 60]; else if ((y & 3) === 0) c = k.mul(c, 1.07); else c = k.mul(c, grain);
+      k.set(x, y, k.vary(c, 0.08));
     }
+    for (const [x, y] of [[2, 1], [14, 1], [6, 9], [10, 13]]) k.set(x, y, [88, 66, 40]);
   },
   glass: k => {
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
       const edge = x === 0 || y === 0 || x === 15 || y === 15;
-      if (edge) k.set(x, y, [205, 232, 240]);
-      else if ((x === y + 3 && x > 3 && x < 8) || (x === y + 5 && x > 6 && x < 10)) k.set(x, y, [235, 250, 255]);
+      if (edge) k.set(x, y, (x + y) % 2 ? [205, 230, 240] : [180, 210, 225]);
+      else if ((x === y + 3 && x > 3 && x < 8) || (x === y + 5 && x > 6 && x < 10) || (x === y - 6 && x > 2 && x < 5)) k.set(x, y, [240, 252, 255]);
       else k.set(x, y, [0, 0, 0], 0);
     }
   },
-  water: k => { k.fill([48, 92, 205], 0.14, 170); },
-  ice: k => { k.fill([150, 200, 245], 0.08, 200); for (let i = 0; i < 6; i++) { const x = Math.floor(k.r() * 12), y = Math.floor(k.r() * 12); for (let j = 0; j < 4; j++) k.set(x + j, y + j, [225, 245, 255], 220); } },
-  bedrock: k => {
-    const pal = [[40, 40, 40], [85, 85, 85], [60, 60, 60], [120, 120, 120]];
-    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) k.set(x, y, pal[Math.floor(k.r() * 4)]);
-  },
-  brick: k => {
+  water: k => {
+    const f = k.fbm([0.6, 0.4], [8, 4]);
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-      const row = y >> 2;
-      const mortar = (y & 3) === 3 || x === (row % 2 ? 0 : 8);
-      k.set(x, y, mortar ? k.vary([186, 180, 170], 0.06) : k.vary([150, 66, 52], 0.2));
+      const v = f(x, y) + Math.sin((x + y * 0.5) * 0.8) * 0.08;
+      k.set(x, y, k.mul([46, 92, 210], 0.85 + v * 0.35), 165);
     }
   },
-  snow: k => { k.fill([243, 247, 252], 0.05); },
+  ice: k => { k.fill([150, 200, 245], 0.06, 200); for (let i = 0; i < 6; i++) { const x = Math.floor(k.r() * 12), y = Math.floor(k.r() * 12); for (let j = 0; j < 4; j++) k.set(x + j, y + j, [225, 245, 255], 220); } },
+  packed_ice: k => { k.paintRamp(k.ramp([140, 180, 235], [0.88, 0.95, 1, 1.06]), 0.2, k.fbm([0.6, 0.4], [8, 4])); for (let i = 0; i < 5; i++) { const x = Math.floor(k.r() * 13), y = Math.floor(k.r() * 13); for (let j = 0; j < 3; j++) k.set(x + j, y + j, [210, 232, 255]); } },
+  bedrock: k => { const pal = [[36, 36, 36], [70, 70, 70], [54, 54, 54], [104, 104, 104], [86, 86, 86]]; k.paintRamp(pal, 0.6, k.fbm([0.5, 0.5], [4, 2])); },
+  brick: k => {
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const row = y >> 2, off = row % 2 ? 0 : 4, bx = (x + off) & 7, by = y & 3;
+      if (by === 3 || bx === 7) { k.set(x, y, k.vary([180, 172, 160], 0.06)); continue; }
+      const k2 = by === 0 ? 1.15 : bx === 6 ? 0.8 : 1;
+      k.set(x, y, k.vary(k.mul([150, 68, 52], k2), 0.16));
+    }
+  },
+  stone_brick: k => {
+    k.fill([60, 60, 60], 0.05);
+    for (const [x, y, w, h] of [[0, 0, 8, 8], [8, 0, 8, 8], [0, 8, 4, 8], [4, 8, 8, 8], [12, 8, 4, 8]]) k.bevel(x, y, w, h, [128, 128, 126]);
+  },
+  cracked_brick: k => {
+    PAINT.stone_brick(k);
+    let x = 3, y = 1; for (let i = 0; i < 14; i++) { k.set(x, y, [44, 44, 44]); y++; x += k.r() < 0.5 ? 1 : 0; }
+    x = 11; y = 9; for (let i = 0; i < 6; i++) { k.set(x, y, [44, 44, 44]); x--; y += k.r() < 0.5 ? 1 : 0; }
+  },
+  mossy_brick: k => {
+    PAINT.stone_brick(k); const f = k.vnoise(4);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) if (f(x, y) > 0.58) k.set(x, y, k.vary([84, 120, 54], 0.25));
+  },
+  chiseled: k => {
+    k.bevel(0, 0, 16, 16, [128, 128, 126]);
+    for (let i = 3; i < 13; i++) { k.set(i, 3, [86, 86, 86]); k.set(i, 12, [160, 160, 158]); k.set(3, i, [86, 86, 86]); k.set(12, i, [160, 160, 158]); }
+    for (const [x, y] of [[7, 6], [8, 6], [6, 7], [9, 7], [6, 8], [9, 8], [7, 9], [8, 9]]) k.set(x, y, [80, 80, 80]);
+  },
+  snow: k => { k.paintRamp(k.ramp([240, 245, 252], [0.94, 0.97, 1, 1.02]), 0.2, k.fbm([0.6, 0.4], [4, 2])); },
+  snow_block: k => PAINT.snow(k),
   snow_side: k => {
     PAINT.dirt(k);
-    for (let x = 0; x < S; x++) { const g = 3 + Math.floor(k.r() * 3); for (let y = 0; y < g; y++) k.set(x, y, k.vary([243, 247, 252], 0.05)); }
+    for (let x = 0; x < S; x++) { const g = 3 + Math.floor(k.r() * 3); for (let y = 0; y < g; y++) k.set(x, y, k.vary([243, 247, 252], 0.04)); k.set(x, g, [200, 206, 214]); }
   },
   gravel: k => {
-    const pal = [[140, 135, 130], [110, 105, 100], [165, 160, 155], [92, 88, 85]];
-    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) k.set(x, y, k.vary(pal[Math.floor(k.r() * 4)], 0.1));
+    const pal = [[150, 144, 140], [118, 112, 108], [170, 164, 160], [92, 88, 85], [132, 126, 120]];
+    for (let y = 0; y < S; y += 2) for (let x = 0; x < S; x += 2) {
+      const c = pal[Math.floor(k.r() * 5)];
+      k.set(x, y, k.mul(c, 1.1)); k.set(x + 1, y, c); k.set(x, y + 1, c); k.set(x + 1, y + 1, k.mul(c, 0.8));
+    }
   },
-  coal_ore: k => { PAINT.stone(k); k.blob([34, 34, 34], 5); },
-  iron_ore: k => { PAINT.stone(k); k.blob([206, 166, 128], 5); },
+  coal_ore: k => { PAINT.stone(k); k.ore([38, 38, 40], 5); },
+  iron_ore: k => { PAINT.stone(k); k.ore([214, 170, 134], 5); },
+  gold_ore: k => { PAINT.stone(k); k.ore([248, 210, 60], 5); },
+  diamond_ore: k => { PAINT.stone(k); k.ore([96, 232, 226], 5); },
+  obsidian: k => { k.paintRamp([[16, 10, 26], [26, 16, 40], [40, 24, 60], [58, 36, 84]], 0.4, k.fbm([0.5, 0.5], [4, 2])); },
   glow: k => {
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
       const frame = x === 0 || y === 0 || x === 15 || y === 15 || x === 7 || y === 7;
-      k.set(x, y, frame ? k.vary([110, 80, 40], 0.1) : k.vary([255, 222, 120], 0.14));
+      const d = Math.min(Math.abs(x - 3.5), Math.abs(x - 11.5)) + Math.min(Math.abs(y - 3.5), Math.abs(y - 11.5));
+      k.set(x, y, frame ? k.vary([110, 80, 40], 0.1) : k.vary(k.mul([255, 222, 120], 1.08 - d * 0.04), 0.06));
     }
   },
+  lantern: k => {
+    k.fill([40, 40, 44], 0.05);
+    for (let y = 3; y < 13; y++) for (let x = 4; x < 12; x++) k.set(x, y, k.vary(k.mul([255, 200, 90], 1.1 - Math.abs(x - 7.5) * 0.05), 0.08));
+    for (let x = 3; x < 13; x++) { k.set(x, 2, [70, 70, 76]); k.set(x, 13, [70, 70, 76]); }
+    for (let y = 2; y < 14; y++) { k.set(3, y, [70, 70, 76]); k.set(12, y, [70, 70, 76]); }
+  },
+  cactus_side: k => {
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const rib = x % 4 === 1;
+      k.set(x, y, k.vary(rib ? [44, 110, 40] : [72, 148, 56], 0.1));
+    }
+    for (let i = 0; i < 10; i++) k.set(Math.floor(k.r() * 4) * 4 + 1, Math.floor(k.r() * 16), [220, 220, 180]);
+  },
+  cactus_top: k => { k.fill([82, 156, 62], 0.1); for (let i = 2; i < 14; i++) { k.set(i, 2, [50, 112, 42]); k.set(i, 13, [50, 112, 42]); k.set(2, i, [50, 112, 42]); k.set(13, i, [50, 112, 42]); } },
+  pumpkin_side: k => { for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) k.set(x, y, k.vary(x % 4 === 0 ? [180, 96, 20] : [222, 128, 30], 0.08)); },
+  pumpkin_top: k => { PAINT.pumpkin_side(k); for (let y = 6; y < 10; y++) for (let x = 6; x < 10; x++) k.set(x, y, [96, 74, 30]); },
+  melon_side: k => { for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) k.set(x, y, k.vary((x + Math.floor(y / 3)) % 4 === 0 ? [140, 180, 60] : [92, 148, 40], 0.1)); },
+  melon_top: k => { k.fill([110, 160, 46], 0.12); for (let i = 0; i < 16; i++) k.set(i, i, [150, 190, 70]); },
+  tall_grass: blades([[70, 130, 40], [96, 162, 56], [120, 186, 70]]),
+  dry_tall_grass: blades([[150, 140, 70], [180, 168, 90], [200, 190, 110]], 8),
+  fern: k => {
+    k.clear();
+    for (const [sx, lean] of [[5, -1], [8, 0], [11, 1]]) {
+      let x = sx;
+      for (let y = 15; y > 3; y--) { k.set(x, y, k.vary([60, 120, 50], 0.1)); if (y % 2 === 0) { k.set(x - 1, y, [74, 140, 58]); k.set(x + 1, y, [74, 140, 58]); } if (y < 9 && y % 3 === 0) x += lean; }
+    }
+  },
+  flower_red: flower([214, 40, 40], [40, 30, 20]), flower_yellow: flower([246, 214, 50], [210, 140, 30]),
+  flower_blue: flower([70, 120, 230], [240, 230, 120]), flower_white: flower([236, 236, 236], [240, 200, 60]),
+  dead_bush: k => {
+    k.clear(); const c = [118, 84, 44];
+    for (const [x0, dx] of [[7, -1], [8, 1], [7, 0]]) { let x = x0; for (let y = 15; y > 5; y--) { k.set(x, y, k.vary(c, 0.15)); if (k.r() < 0.4) x += dx; if (k.r() < 0.25) k.set(x + (k.r() < 0.5 ? -1 : 1), y, c); } }
+  },
+  mushroom_red: mushroom([200, 36, 30], true), mushroom_brown: mushroom([150, 106, 74], false),
+  web: k => {
+    k.clear(); const c = [230, 230, 236];
+    for (let i = 0; i < 16; i++) { k.set(i, i, c, 220); k.set(15 - i, i, c, 220); k.set(i, 7, c, 200); k.set(7, i, c, 200); }
+    for (const r of [3, 6]) for (let a = 0; a < 16; a++) { const t = a / 16 * Math.PI * 2; k.set(Math.round(7.5 + Math.cos(t) * r), Math.round(7.5 + Math.sin(t) * r), c, 200); }
+  },
+  doom_steel: k => {
+    k.fill([30, 52, 38], 0.06);
+    for (const [x, y] of [[0, 0], [8, 0], [0, 8], [8, 8]]) k.bevel(x, y, 8, 8, [46, 76, 54], 1.25, 0.6);
+    for (const [x, y] of [[1, 1], [6, 1], [1, 6], [6, 6], [9, 1], [14, 1], [9, 6], [14, 6], [1, 9], [6, 9], [1, 14], [6, 14], [9, 9], [14, 9], [9, 14], [14, 14]]) k.set(x, y, [120, 140, 120]);
+  },
+  doom_trim: k => {
+    PAINT.doom_steel(k);
+    for (let x = 0; x < S; x++) for (const y of [6, 7, 8, 9]) k.set(x, y, k.vary(y === 6 ? [240, 206, 90] : y === 9 ? [150, 110, 30] : [214, 172, 60], 0.08));
+    for (let x = 1; x < S; x += 4) { k.set(x, 7, [70, 130, 70]); k.set(x, 8, [70, 130, 70]); }
+  },
+  chest_side: k => {
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const edge = x === 0 || x === 15 || y === 0 || y === 15, band = y === 6 || y === 7;
+      k.set(x, y, k.vary(edge ? [70, 46, 22] : band ? [60, 40, 20] : (y & 3) === 3 ? [130, 90, 44] : [168, 118, 56], 0.08));
+    }
+    for (let y = 5; y < 10; y++) for (let x = 6; x < 10; x++) k.set(x, y, y === 5 || x === 6 ? [255, 230, 120] : [200, 160, 50]);
+    k.set(7, 7, [60, 40, 20]); k.set(8, 7, [60, 40, 20]);
+  },
+  chest_top: k => {
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const edge = x === 0 || x === 15 || y === 0 || y === 15;
+      k.set(x, y, k.vary(edge ? [70, 46, 22] : (x & 3) === 3 ? [130, 90, 44] : [176, 124, 60], 0.08));
+    }
+  },
+  altar_golem: altarSide([110, 230, 120]), altar_queen: altarSide([200, 120, 255]), altar_doom: altarSide([90, 255, 120]),
+  altar_top: k => {
+    PAINT.obsidian(k);
+    for (let a = 0; a < 40; a++) { const t = a / 40 * Math.PI * 2; k.set(Math.round(7.5 + Math.cos(t) * 6), Math.round(7.5 + Math.sin(t) * 6), [220, 180, 255]); }
+    for (let i = 4; i < 12; i++) { k.set(i, i, [220, 180, 255]); k.set(15 - i, i, [220, 180, 255]); }
+  },
+  bookshelf: k => {
+    PAINT.planks(k);
+    const cols = [[150, 40, 40], [40, 70, 150], [50, 120, 50], [170, 130, 40], [110, 50, 120], [200, 200, 190]];
+    for (const y0 of [1, 9]) for (let x = 1; x < 15;) {
+      const w = 1 + Math.floor(k.r() * 2), h = 5 + Math.floor(k.r() * 2), c = cols[Math.floor(k.r() * cols.length)];
+      for (let xx = x; xx < Math.min(15, x + w); xx++) for (let y = y0 + 6 - h; y < y0 + 6; y++) k.set(xx, y, k.vary(k.mul(c, xx === x ? 1.15 : 1), 0.06));
+      x += w;
+    }
+  },
+  gold_block: k => { k.bevel(0, 0, 16, 16, [240, 200, 60], 1.15, 0.72); for (let i = 3; i < 13; i += 3) for (let j = 3; j < 13; j += 3) k.set(i, j, [255, 240, 160]); },
+  diamond_block: k => { k.bevel(0, 0, 16, 16, [96, 220, 214], 1.2, 0.7); for (let i = 2; i < 14; i += 4) for (let j = 2; j < 14; j += 4) { k.set(i, j, [220, 255, 255]); k.set(i + 1, j + 1, [60, 160, 160]); } },
 };
 const WOOL = { white: [232, 232, 232], red: [176, 46, 38], blue: [52, 70, 168], yellow: [240, 190, 40], green: [86, 140, 40], black: [30, 30, 34] };
 for (const [n, c] of Object.entries(WOOL)) {
   PAINT['wool_' + n] = k => {
-    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) k.set(x, y, k.vary((x + y) % 4 === 0 ? c.map(v => v * 0.88) : c, 0.1));
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) k.set(x, y, k.vary((x + y) % 4 === 0 ? c.map(v => v * 0.86) : (x - y + 32) % 4 === 0 ? c.map(v => Math.min(255, v * 1.06 + 4)) : c, 0.07));
   };
 }
 
@@ -134,7 +386,8 @@ export function buildTiles() {
   const images = [];
   TILES.forEach((name, i) => {
     const d = new Uint8ClampedArray(S * S * 4);
-    PAINT[name](painterKit(d, mulberry32(1000 + i * 7919)));
+    if (!PAINT[name]) console.warn('missing painter', name);
+    else PAINT[name](painterKit(d, mulberry32(1000 + i * 7919)));
     data.set(d, i * S * S * 4);
     images.push(d);
   });
@@ -149,7 +402,7 @@ function tileCanvas(i) {
   return c;
 }
 
-// Isometric inventory icons.
+// Isometric inventory icons (plants are drawn flat, like a sprite).
 export function makeIcons() {
   const icons = [];
   const tc = TILES.map((_, i) => tileCanvas(i));
@@ -157,6 +410,7 @@ export function makeIcons() {
     if (!b || b.id === 0) continue;
     const c = document.createElement('canvas'); c.width = c.height = 64;
     const g = c.getContext('2d'); g.imageSmoothingEnabled = false;
+    if (TYPE[b.id] === PLANT) { g.drawImage(tc[b.side], 4, 4, 56, 56); icons[b.id] = c.toDataURL(); continue; }
     const k = 64 / 32;
     const face = (img, a, bb, cc, dd, e, f, shade) => {
       g.setTransform(a * k, bb * k, cc * k, dd * k, e * k, f * k);

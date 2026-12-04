@@ -1,7 +1,7 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { BLOCKS, B, TYPE, SOLID, LIQUID, CREATIVE_LIST } from './blocks.js';
+import { BLOCKS, B, TYPE, SOLID, LIQUID, PLANT, CREATIVE_LIST } from './blocks.js';
 import { buildTiles, makeIcons, makeCracks, blockColors } from './textures.js';
-import { World, CS, H, makeBlockMaterials, buildBlockGeometry } from './world.js';
+import { World, CS, H, makeBlockMaterials, buildBlockGeometry, BIOMES } from './world.js';
 import { Player } from './player.js';
 import { PlayerModel, processSkin, loadImage, defaultSkinCanvas, makeFirstPersonArm, drawSkinPreview } from './skin.js';
 import { Inventory, RECIPES } from './inventory.js';
@@ -12,7 +12,11 @@ import { hashStr } from './noise.js';
 import { ITEMS, ITEM_LIST, EGG, isItem, nameOf, addItemIcons } from './items.js';
 import { MobManager, MOB_INFO } from './mobs.js';
 import { FX, AfterImages } from './fx.js';
-import { Powers, PowerTrail, POWERS, skinColor, powerColor, fireballFx, slamFx, blinkFx, lightningFx, iceBeamFx } from './powers.js';
+import { Powers, PowerTrail, POWERS, KITS, ABILITIES, KEYS, kitId, skinColor, powerColor, playVis } from './powers.js';
+import { Sky } from './sky.js';
+import { BossManager, BOSS_INFO } from './bosses.js';
+import { Watchers } from './watchers.js';
+import { chestLoot, doomPos, ITEM_DOOM_SHARD } from './structures.js';
 
 THREE.ColorManagement.enabled = false;
 const $ = id => document.getElementById(id);
@@ -50,6 +54,10 @@ const PALETTE = [...CREATIVE_LIST, ...ITEM_LIST];
 const sun = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.MeshBasicMaterial({ color: 0xfff3b0, fog: false }));
 const moon = new THREE.Mesh(new THREE.PlaneGeometry(22, 22), new THREE.MeshBasicMaterial({ color: 0xdfe6ff, fog: false }));
 for (const m of [sun, moon]) { m.renderOrder = -1; m.material.depthWrite = false; scene.add(m); }
+const sky = new Sky(scene);
+// A green pillar of light over Doom's citadel, visible from far away.
+const beacon = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 260, 8, 1, true), new THREE.MeshBasicMaterial({ color: 0x33ff66, transparent: true, opacity: 0.22, fog: false, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+beacon.visible = false; scene.add(beacon);
 
 // Block selection outline + crack overlay.
 const selBox = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.004, 1.004, 1.004)), new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.55 }));
@@ -80,7 +88,7 @@ const G = {
   state: 'title', world: null, player: new Player(), inv: new Inventory(), mode: 'creative', seed: 0, time: 0.3,
   remotes: new Map(), isClient: false, camMode: 0, swingCount: 0, fpSwing: 1, wantSwing: false,
   mouseL: false, mouseR: false, breakCD: 0, placeCD: 0, mining: null, mineProg: 0, mineSwingT: 0,
-  drownT: 0, regenT: 0, saveT: 0, lastHealthShown: -1, expectUnlock: false, pendingEdits: [], pendingWelcome: null,
+  drownT: 0, regenT: 0, saveT: 0, timeScale: 1, fovKick: 0, placeMode: !!settings.placeMode, biome: '', biomeT: 0, lastHealthShown: -1, expectUnlock: false, pendingEdits: [], pendingWelcome: null,
 };
 const SAVE_KEY = 'bh_world';
 
@@ -101,21 +109,49 @@ const powerCtx = {
   shake: a => { shakeAmt = Math.max(shakeAmt, a); },
   toast: m => toast(m),
   ghost: () => afterImages.spawn(localModel, myColor()),
-  mobRay: (o, d, max) => mobs.raycast(o, d, max),
-  hurtMobsNear: (x, y, z, r, dmg, knock) => {
-    const from = new THREE.Vector3(x, y, z);
-    for (const m of mobs.mobs.values()) if (m.deadT < 0 && m.pos.distanceTo(from) < r) mobAct(m, 'hit', { dmg, knock, from: [x, y, z] });
+  scene,
+  mobRay: (o, d, max) => { const a = mobs.raycast(o, d, max), b = bosses.raycast(o, d, max); return !a ? b : !b ? a : a.dist < b.dist ? a : b; },
+  mobsNear: (x, y, z, r) => {
+    const out = [];
+    for (const m of mobs.mobs.values()) if (m.deadT < 0 && Math.hypot(m.pos.x - x, m.pos.y + (m.h || 1) / 2 - y, m.pos.z - z) < r + 0.4) out.push(m);
+    return out.concat(bosses.near(x, y, z, r));
   },
+  hitMob: (m, dmg, knock, from) => (m.isBoss ? bossAct : mobAct)(m, 'hit', { dmg, knock, from }),
+  statusMob: (m, st, t) => (m.isBoss ? bossAct : mobAct)(m, 'status', { s: st, t }),
+  pullMob: (m, to) => { if (!m.isBoss) mobAct(m, 'pull', { to: [to.x, to.y, to.z] }); },
+  hurtMobsNear: (x, y, z, r, dmg, knock) => { for (const m of powerCtx.mobsNear(x, y, z, r)) powerCtx.hitMob(m, dmg, knock, [x, y, z]); },
+  timeScale: v => { G.timeScale = v; },
+  setModelScale: v => { localModel.root.scale.setScalar(v); },
+  fovKick: n => { G.fovKick = Math.max(G.fovKick, n); },
+  overlay: (name, on) => setOverlay(name, on),
+  danger: () => {
+    const me = G.player.pos;
+    for (const b of bosses.list.values()) if (b.deadT < 0 && b.windup && b.pos.distanceTo(me) < 40) return b.info.name + ' is about to strike!';
+    if (watchers.watching) return 'something is watching you...';
+    return null;
+  },
+  heal: n => { const p = G.player; if (p.health > 0 && p.health < 20) p.health = Math.min(20, p.health + n); },
+  vis: (kind, args) => powers.vis(kind, args),
 };
+// Screen overlays used by powers (spider-sense, slowed time, x-ray...). on=undefined means a one-shot pulse.
+const ovEls = {};
+function setOverlay(name, on) {
+  let el = ovEls[name];
+  if (!el) { el = ovEls[name] = document.createElement('div'); el.className = 'ov ov-' + name; $('overlays').appendChild(el); }
+  if (on === undefined) { el.classList.remove('pulse'); void el.offsetWidth; el.classList.add('pulse'); }
+  else el.classList.toggle('on', !!on);
+}
+function clearOverlays() { for (const el of Object.values(ovEls)) el.classList.remove('on', 'pulse'); }
 const powers = new Powers(powerCtx);
 const mobs = new MobManager(scene, {
   world: () => G.world, fx: () => fx,
   players: () => {
     const l = [];
-    if (G.world && G.state !== 'title') l.push({ pos: G.player.pos, holding: heldItemId() });
-    for (const r of G.remotes.values()) if (r.seen) l.push({ pos: r.pos, holding: r.holding || 0 });
+    if (G.world && G.state !== 'title') l.push({ pos: G.player.pos, holding: heldItemId(), speed: G.player.speed });
+    for (const r of G.remotes.values()) if (r.seen) l.push({ pos: r.pos, holding: r.holding || 0, speed: r.speed });
     return l;
   },
+  night: () => dayAmount() < 0.3,
   setBlock: (x, y, z, id) => powerCtx.setBlock(x, y, z, id),
   netFx: m => net.sendCustom({ t: 'fx', ...m }),
   netDrop: d => net.sendCustom({ t: 'drop', d }),
@@ -126,9 +162,81 @@ const mobs = new MobManager(scene, {
   blockMesh,
   dismount: m => { if (G.riding === m) dismount(); },
 });
+// ---------------- Bosses & watchers ----------------
+const bosses = new BossManager(scene, {
+  fx: () => fx, world: () => G.world,
+  players: () => {
+    const l = [];
+    if (G.world && G.state === 'playing') l.push({ id: 'me', pos: G.player.pos });
+    for (const r of G.remotes.values()) if (r.seen) l.push({ id: r.id, pos: r.pos });
+    return l;
+  },
+  localPos: () => (G.world && G.state === 'playing' ? G.player.pos : null),
+  vis: e => { playVis(powerCtx, [e]); net.sendCustom({ t: 'fx', k: 'vb', l: [e] }); },
+  say: text => { bossSay(text); net.sendCustom({ t: 'say', text }); },
+  shake: a => powerCtx.shake(a),
+  setBlock: (x, y, z, id) => powerCtx.setBlock(x, y, z, id),
+  net: m => { if (net.online && net.role === 'host') net.broadcast(m); },
+  hurtPlayer: (p, n, from, knock) => {
+    if (p.id === 'me') hurtLocal(n, from, knock);
+    else net.sendCustom({ t: 'phurt', to: p.id, n, f: from ? [from.x, from.y, from.z] : null, k: knock });
+  },
+  webPlayer: p => { const x = Math.floor(p.pos.x), y = Math.floor(p.pos.y + 0.5), z = Math.floor(p.pos.z); if (G.world && !G.world.getBlock(x, y, z)) powerCtx.setBlock(x, y, z, B.WEB); },
+  drop: (id, n, x, y, z) => mobs.dropItem(id, n, x, y, z, true),
+  bossDefeated: type => { net.sendCustom({ t: 'bossdown', type }); onBossDown(type); },
+});
+const watchers = new Watchers(scene, { world: () => G.world, player: () => G.player });
+function bossSay(text) { addChat(null, text); toast(text); }
+function onBossDown(type) {
+  playTone(392, 0.25, 'square', 0.07); setTimeout(() => playTone(523, 0.25, 'square', 0.07), 220); setTimeout(() => playTone(784, 0.6, 'square', 0.07), 440);
+  if (type === 'doom') setTimeout(() => bossSay('★ You defeated DOOM! Latveria is free. Grab his mask — you earned it. ★'), 2500);
+}
+// Damage from bosses (and other players' bosses) with knockback; powers can block or soften it.
+function hurtLocal(n, from, knock) {
+  const p = G.player; if (G.state !== 'playing') return;
+  n = powers.takeDamage(n, from);
+  if (from && knock) { const dx = p.pos.x - from.x, dz = p.pos.z - from.z, l = Math.hypot(dx, dz) || 1; p.vel.x += dx / l * knock * 0.7; p.vel.z += dz / l * knock * 0.7; p.vel.y = Math.max(p.vel.y, knock * 0.4); p.ballistic = true; }
+  if (n <= 0) return;
+  powerCtx.shake(Math.min(0.6, n * 0.08));
+  if (G.mode === 'survival') damage(n);
+  else { const h = $('hurt'); h.style.opacity = 1; setTimeout(() => (h.style.opacity = 0), 150); playTone(180, 0.15, 'sawtooth', 0.08); }
+}
+function bossAct(b, act, o = {}) {
+  if (!bosses.authority) { net.sendCustom({ t: 'bossact', id: b.id, act, o }); if (act === 'hit') b.hurtT = 0.25; return; }
+  if (act === 'hit') bosses.hurt(b, o.dmg || 1, o.from ? new THREE.Vector3(...o.from) : null, o.knock ?? 4);
+  else if (act === 'status') bosses.setStatus(b, o.s, o.t);
+}
+const ALTARS = { [B.ALTAR_GOLEM]: 'golem', [B.ALTAR_QUEEN]: 'queen', [B.ALTAR_DOOM]: 'doom' };
+function useAltar(hit) {
+  const kind = ALTARS[hit.id];
+  if (kind === 'doom' && G.mode === 'survival') {
+    const have = G.inv.count(ITEM_DOOM_SHARD);
+    if (have < 3) { toast(`The throne hums... it wants 3 Doom Shards (you have ${have}). Search the chests of the world.`); playTone(90, 0.5, 'sine', 0.08); return; }
+    G.inv.remove(ITEM_DOOM_SHARD, 3);
+  }
+  swing();
+  if (bosses.authority) { const err = bosses.summon(kind, hit.x, hit.y, hit.z); if (err) { toast(err.startsWith('is') ? BOSS_INFO[kind].name + ' ' + err : err); if (kind === 'doom' && G.mode === 'survival') G.inv.add(ITEM_DOOM_SHARD, 3); } }
+  else net.sendCustom({ t: 'summon', kind, x: hit.x, y: hit.y, z: hit.z });
+}
+// Open (or break) a treasure chest: the loot goes straight to you; whatever doesn't fit drops.
+function lootChest(x, y, z) {
+  const loot = chestLoot(G.world, x, y, z);
+  powerCtx.setBlock(x, y, z, 0);
+  const names = [];
+  for (const it of loot) {
+    const left = G.inv.add(it.id, it.count);
+    if (left > 0) mobs.dropItem(it.id, left, x + 0.5, y + 0.6, z + 0.5, true);
+    names.push((it.count > 1 ? it.count + '× ' : '') + nameOf(it.id));
+  }
+  fx.burst(x + 0.5, y + 0.8, z + 0.5, [[1, 0.85, 0.2], [1, 1, 0.7]], 26, 4, { grav: 5, life: 0.8 });
+  playTone(660, 0.1, 'square', 0.06); setTimeout(() => playTone(990, 0.18, 'square', 0.06), 110);
+  toast('Treasure! ' + (names.join(', ') || 'Empty...'));
+  if (loot.some(l => l.id === ITEM_DOOM_SHARD)) setTimeout(() => toast(`A Doom Shard pulses green... (${G.inv.count(ITEM_DOOM_SHARD)}/3) Follow the green light in the sky.`), 2700);
+}
 function heldItemId() { const s = G.inv.selected(); return s ? s.id : 0; }
 let mySkinColor = null;
 function myColor() { return powerColor(settings.power || 'none', mySkinColor); }
+function dayAmount() { const s = Math.sin(G.time * Math.PI * 2); return Math.max(0, Math.min(1, s * 2.2 + 0.35)); }
 
 // ---------------- Skin ----------------
 const mySkin = { canvas: null, dataURL: '', detected: false, slim: false };
@@ -173,7 +281,7 @@ const net = new Net({
   getState: () => {
     const p = G.player;
     const s = { p: [+p.pos.x.toFixed(2), +p.pos.y.toFixed(2), +p.pos.z.toFixed(2)], y: +p.yaw.toFixed(3), pi: +p.pitch.toFixed(3), sn: p.sneak ? 1 : 0, sw: G.swingCount,
-      tk: powers.trailKind(p), po: G.riding ? 'sit' : powers.pose(p), c: myColor().map(v => +v.toFixed(2)), h: heldItemId() };
+      tk: powers.trailKind(p), po: G.riding ? 'sit' : powers.pose(p), c: myColor().map(v => +v.toFixed(2)), h: heldItemId(), sz: +(p.sizeMul || 1).toFixed(2) };
     if (G.riding) { const m = G.riding; s.rd = [m.id, +m.pos.x.toFixed(2), +m.pos.y.toFixed(2), +m.pos.z.toFixed(2), +m.yaw.toFixed(2)]; }
     return s;
   },
@@ -187,6 +295,7 @@ const net = new Net({
     if (s.sw !== r.sw) { r.sw = s.sw; r.swingNow = true; }
     if (!r.seen) { r.pos.copy(r.t); r.seen = true; }
     r.tk = s.tk || null; r.pose = s.po || null; r.col = Array.isArray(s.c) ? s.c : [1, 1, 1]; r.holding = s.h || 0;
+    const sz = Math.max(0.1, Math.min(4, +s.sz || 1)); if (r.model.root.scale.x !== sz) r.model.root.scale.setScalar(sz);
     // Remote rider drives the animal they're on (host is authoritative for everything else).
     if (s.rd && mobs.authority) { const m = mobs.mobs.get(s.rd[0]); if (m) { m.rider = id; m.pos.set(s.rd[1], s.rd[2], s.rd[3]); m.yaw = s.rd[4]; } }
     else if (mobs.authority) for (const m of mobs.mobs.values()) if (m.rider === id) m.rider = null;
@@ -230,20 +339,20 @@ function onCustom(m, from) {
     case 'mobs': if (!mobs.authority) mobs.applySnapshot(m.l); return false;
     case 'mobact': { const mob = mobs.mobs.get(m.id); if (mob && mobs.authority) mobAct(mob, m.act, m.o || {}, from); return false; }
     case 'mobspawn': if (mobs.authority) mobs.hatchAt(m.x, m.y, m.z, m.type, !!m.baby); return false;
+    case 'boss': if (!bosses.authority && Array.isArray(m.l)) bosses.applySnapshot(m.l); return false;
+    case 'bossact': { const b = bosses.list.get(m.id); if (b && bosses.authority) bossAct(b, m.act, m.o || {}); return false; }
+    case 'phurt': if (net.online && m.to === net.myId) hurtLocal(+m.n || 1, Array.isArray(m.f) ? new THREE.Vector3(...m.f) : null, +m.k || 0); return false;
+    case 'say': if (typeof m.text === 'string') bossSay(m.text.slice(0, 200)); return true;
+    case 'bossdown': onBossDown(m.type); return true;
+    case 'summon': if (bosses.authority && ['golem', 'queen', 'doom'].includes(m.kind)) bosses.summon(m.kind, m.x | 0, m.y | 0, m.z | 0); return false;
   }
   return false;
 }
 function playRemoteFx(m) {
-  const a = m.a || [], col = Array.isArray(m.col) ? m.col : [1, 0.8, 0.2];
+  if (m.k === 'vb') { if (Array.isArray(m.l)) { try { playVis(powerCtx, m.l.slice(0, 60)); } catch (e) { console.warn(e); } } return; }
+  const a = m.a || [];
   const V = (i) => new THREE.Vector3(a[i], a[i + 1], a[i + 2]);
   switch (m.k) {
-    case 'fireball': fireballFx(powerCtx, V(0), V(3), col, false); break;
-    case 'slam': slamFx(fx, a[0], a[1], a[2]); break;
-    case 'blink': blinkFx(fx, V(0), V(3), col); break;
-    case 'bolt': lightningFx(powerCtx, V(0), col); break;
-    case 'ice': iceBeamFx(fx, V(0), V(3), col); break;
-    case 'boom': fx.ring(a[0], a[1] + 0.9, a[2], [1, 1, 1], 5, 0.5); playTone(60, 0.4, 'sawtooth', 0.1); break;
-    case 'zap': case 'takeoff': fx.ring(a[0], a[1] + 0.1, a[2], col, 3, 0.4); break;
     case 'hatch': if (!mobs.authority) mobs.hatchAt(a[0], a[1], a[2], a[3], !!a[4]); break;
     case 'throw': throwEggFx(V(0), V(3), false); break;
   }
@@ -256,6 +365,8 @@ function mobAct(mob, act, o = {}, from = 'me') {
   if (act === 'hit') mobs.hurt(mob, o.dmg || 1, src, o.knock ?? 4);
   else if (act === 'feed') mobs.feed(mob);
   else if (act === 'shear') mobs.shear(mob);
+  else if (act === 'status') mobs.setStatus(mob, o.s, o.t);
+  else if (act === 'pull' && Array.isArray(o.to)) mobs.pull(mob, new THREE.Vector3(...o.to));
 }
 
 function throwEggFx(o, d, owner) {
@@ -330,6 +441,9 @@ function startWorld(o) {
   const p = G.player = new Player();
   p.onDamage = n => damage(n); p.onStep = () => stepSound();
   mobs.clear(); mobs.authority = !G.isClient; G.riding = null;
+  bosses.clear(); bosses.authority = !G.isClient; watchers.clear(); clearOverlays();
+  G.timeScale = 1; G.fovKick = 0; G.biome = ''; localModel.root.scale.setScalar(1);
+  const dp = doomPos(G.seed); beacon.position.set(dp.x + 0.5, 140, dp.z + 0.5); beacon.visible = true;
   if (o.mobs) mobs.load(o.mobs);
   powers.setPower(settings.power || 'none');
   if (o.player) {
@@ -353,7 +467,7 @@ function finishLoading() {
   }
   G.state = 'playing';
   showScreen(null); $('hud').classList.remove('hidden');
-  renderHotbar(); renderHearts(true);
+  renderHotbar(); renderHearts(true); renderModeTag(); abKit = null;
   $('roomTag').classList.toggle('hidden', !net.online);
   if (net.online) $('roomTag').textContent = (net.role === 'host' ? 'Hosting · code ' : 'Online · room ') + net.code;
   lockPointer();
@@ -361,7 +475,7 @@ function finishLoading() {
 
 function quitToTitle(save = true) {
   if (save) saveWorld();
-  net.close(); clearRemotes(); mobs.clear(); G.riding = null;
+  net.close(); clearRemotes(); mobs.clear(); bosses.clear(); watchers.clear(); clearOverlays(); G.riding = null; beacon.visible = false;
   if (G.world) { G.world.dispose(); G.world = null; }
   G.isClient = false; G.state = 'title';
   $('hud').classList.add('hidden'); localModel.root.visible = false;
@@ -379,6 +493,7 @@ function swing() { G.swingCount++; G.fpSwing = 0; G.wantSwing = true; }
 function breakBlock(hit) {
   const id = hit.id, w = G.world;
   if (G.mode === 'survival' && BLOCKS[id].hardness === Infinity) return;
+  if (id === B.CHEST) { lootChest(hit.x, hit.y, hit.z); spawnBreak(hit.x, hit.y, hit.z, id); return; }
   w.setBlock(hit.x, hit.y, hit.z, 0);
   net.sendBlock(hit.x, hit.y, hit.z, 0);
   spawnBreak(hit.x, hit.y, hit.z, id);
@@ -391,7 +506,7 @@ function placeBlock(hit) {
   const x = hit.x + hit.nx, y = hit.y + hit.ny, z = hit.z + hit.nz;
   if (y < 0 || y >= H || !G.world.isLoaded(x, z)) return false;
   const cur = G.world.getBlock(x, y, z);
-  if (cur && TYPE[cur] !== LIQUID) return false;
+  if (cur && TYPE[cur] !== LIQUID && TYPE[cur] !== PLANT) return false;
   if (SOLID[s.id]) {
     const hits = (px, py, pz, h) => x + 1 > px - 0.3 && x < px + 0.3 && y + 1 > py && y < py + h && z + 1 > pz - 0.3 && z < pz + 0.3;
     const p = G.player;
@@ -422,22 +537,23 @@ function updateInteraction(dt) {
   if (hit) selBox.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
   G.breakCD -= dt; G.placeCD -= dt;
   const locked = !!document.pointerLockElement || G.testInput;
-  const mh = mobs.raycast(eyePos(tmpV), lookDir(dirV), 4.5);
+  const mh = powerCtx.mobRay(eyePos(tmpV), lookDir(dirV), 4.5);
   const mobFirst = mh && (!hit || mh.dist < eyePos(new THREE.Vector3()).distanceTo(new THREE.Vector3(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5)) - 0.4);
   if (mobFirst) selBox.visible = false;
   // Hitting animals
   if (G.mouseL && locked && mobFirst) {
     if (G.breakCD <= 0) {
-      const p = G.player, strong = powers.id === 'strength';
-      mobAct(mh.mob, 'hit', { dmg: strong ? 6 : 1, knock: strong ? 14 : 4, from: [p.pos.x, p.pos.y, p.pos.z] });
+      const p = G.player, pu = powers.punch(), strong = pu.big;
+      powerCtx.hitMob(mh.mob, pu.dmg, pu.knock, [p.pos.x, p.pos.y, p.pos.z]);
       if (strong) { fx.ring(mh.mob.pos.x, mh.mob.pos.y + 0.5, mh.mob.pos.z, [1, 0.9, 0.6], 2, 0.3); shakeAmt = Math.max(shakeAmt, 0.2); }
       fx.burst(mh.mob.pos.x, mh.mob.pos.y + mh.mob.h * 0.6, mh.mob.pos.z, [1, 1, 1], 6, 2, { grav: 2, life: 0.3 });
       swing(); G.breakCD = 0.4;
     }
     G.mining = null; crackMesh.visible = false;
   } else if (G.mouseL && locked && hit) {
-    if (G.mode === 'creative' || powers.id === 'strength') {
-      if (powers.id === 'strength' && G.breakCD <= 0) { fx.burst(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, [1, 0.9, 0.6], 8, 3, { grav: 2, life: 0.3 }); shakeAmt = Math.max(shakeAmt, 0.08); }
+    const smash = powers.punch().breakAll && BLOCKS[hit.id].hardness !== Infinity;
+    if (G.mode === 'creative' || smash) {
+      if (smash && G.breakCD <= 0) { fx.burst(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, [1, 0.9, 0.6], 8, 3, { grav: 2, life: 0.3 }); shakeAmt = Math.max(shakeAmt, 0.08); }
       if (G.breakCD <= 0) { breakBlock(hit); swing(); G.breakCD = 0.25; }
       crackMesh.visible = false;
     } else {
@@ -459,7 +575,9 @@ function updateInteraction(dt) {
   if ((G.mouseR || G.keyPlace) && locked && G.placeCD <= 0) {
     G.placeCD = 0.25;
     const s = G.inv.selected(), id = s ? s.id : 0;
-    if (mobFirst) {
+    if (hit && !mobFirst && hit.id === B.CHEST) { lootChest(hit.x, hit.y, hit.z); swing(); G.placeCD = 0.4; return; }
+    if (hit && !mobFirst && ALTARS[hit.id]) { useAltar(hit); G.placeCD = 0.8; return; }
+    if (mobFirst && !mh.mob.isBoss) {
       const m = mh.mob;
       if (id === B.LEAVES) { mobAct(m, 'feed'); if (G.mode === 'survival') G.inv.consumeSelected(); swing(); playSound('grass', 'dig'); return; }
       if (!id && m.type === 'sheep' && !m.sheared && !m.baby) { mobAct(m, 'shear'); swing(); return; }
@@ -485,7 +603,7 @@ function updateInteraction(dt) {
 // ---------------- Health ----------------
 function damage(n) {
   if (G.mode !== 'survival' || G.state !== 'playing') return;
-  const p = G.player; p.health = Math.max(0, p.health - n);
+  const p = G.player; p.health = Math.max(0, p.health - Math.max(1, Math.round(n)));
   playTone(180, 0.15, 'sawtooth', 0.12);
   const h = $('hurt'); h.style.opacity = 1; setTimeout(() => (h.style.opacity = 0), 150);
   if (p.health <= 0) die();
@@ -532,10 +650,11 @@ document.addEventListener('mousemove', e => {
 });
 document.addEventListener('mousedown', e => {
   if (document.pointerLockElement !== canvas) return;
-  if (e.button === 0) { G.mouseL = true; G.breakCD = 0; }
+  // Chromebook-friendly: in Place mode (Z) or with Alt held, a normal click places/uses instead of breaking.
+  if (e.button === 0) { if (e.altKey || G.placeMode) { G.mouseR = true; G.placeCD = 0; G.leftAsRight = true; } else { G.mouseL = true; G.breakCD = 0; } }
   if (e.button === 2) { G.mouseR = true; G.placeCD = 0; }
 });
-document.addEventListener('mouseup', e => { if (e.button === 0) G.mouseL = false; if (e.button === 2) G.mouseR = false; });
+document.addEventListener('mouseup', e => { if (e.button === 0) { G.mouseL = false; if (G.leftAsRight) { G.mouseR = false; G.leftAsRight = false; } } if (e.button === 2) G.mouseR = false; });
 document.addEventListener('contextmenu', e => e.preventDefault());
 document.addEventListener('wheel', e => {
   if (document.pointerLockElement !== canvas) return;
@@ -569,12 +688,21 @@ document.addEventListener('keydown', e => {
     if (k === 't' || k === '/') { openChat(k === '/' ? '/' : ''); e.preventDefault(); return; }
     if (k === 'v') cycleCamera();
     if (k === 'q') { G.keyPlace = true; G.placeCD = 0; }
-    if (k === 'f') powers.press();
+    const slot = ABIL_KEYS[k]; if (slot !== undefined) powers.press(slot);
+    if (k === 'z') togglePlaceMode();
   }
   keys.add(k);
   if ([' ', 'tab'].includes(k)) e.preventDefault();
 });
-document.addEventListener('keyup', e => { const k = e.key.toLowerCase(); keys.delete(k); if (k === 'q') G.keyPlace = false; if (k === 'f') powers.release(); });
+document.addEventListener('keyup', e => { const k = e.key.toLowerCase(); keys.delete(k); if (k === 'q') G.keyPlace = false; const slot = ABIL_KEYS[k]; if (slot !== undefined) powers.release(slot); });
+const ABIL_KEYS = Object.fromEntries(KEYS.map((key, i) => [key.toLowerCase(), i]));
+function togglePlaceMode() {
+  G.placeMode = !G.placeMode; settings.placeMode = G.placeMode; saveSettings();
+  G.mouseL = G.mouseR = false; renderModeTag();
+  toast(G.placeMode ? 'Place mode: click to place blocks & use things (Z to switch back)' : 'Break mode: click to break & attack (Z to switch)');
+  playTone(G.placeMode ? 700 : 500, 0.06, 'square', 0.05);
+}
+function renderModeTag() { const t = $('modeTag'); t.textContent = G.placeMode ? '■ PLACE  [Z]' : '⛏ BREAK  [Z]'; t.classList.toggle('place', G.placeMode); }
 window.addEventListener('blur', () => { keys.clear(); G.mouseL = G.mouseR = false; });
 
 function readInput() {
@@ -653,7 +781,7 @@ $('btnModeP').onclick = () => setMode(G.mode === 'creative' ? 'survival' : 'crea
 $('btnRespawn').onclick = respawn;
 for (const [btn, from] of [['btnSettingsT', 'scrTitle'], ['btnSettingsP', 'scrPause']]) $(btn).onclick = () => { returnTo = from; openSettings(); };
 for (const [btn, from] of [['btnSkinT', 'scrTitle'], ['btnSkinP', 'scrPause']]) $(btn).onclick = () => { returnTo = from; openSkin(); };
-for (const [btn, from] of [['btnHelpT', 'scrTitle'], ['btnHelpP', 'scrPause']]) $(btn).onclick = () => { returnTo = from; showScreen('scrHelp'); };
+for (const [btn, from] of [['btnHelpT', 'scrTitle'], ['btnHelpP', 'scrPause']]) $(btn).onclick = () => { returnTo = from; renderGuide(); showScreen('scrHelp'); };
 $('btnHelpDone').onclick = () => showScreen(returnTo);
 
 // Settings screen
@@ -682,34 +810,93 @@ function openSkin() { $('skinModel').value = settings.skinModel; $('skinStatus')
 $('btnSkinDone').onclick = () => showScreen(returnTo);
 $('powerSel').innerHTML = Object.entries(POWERS).map(([k, v]) => `<option value="${k}">${v.name}</option>`).join('');
 function refreshPowerUI() {
-  $('powerSel').value = settings.power || 'none';
-  $('powerDesc').textContent = POWERS[settings.power || 'none'].desc + (settings.power && settings.power !== 'none' ? ` Effect colour comes from your skin.` : '');
-  const c = myColor().map(v => Math.round(v * 255));
-  $('powerTag').innerHTML = settings.power && settings.power !== 'none' ? `<span style="color:rgb(${c})">⚡</span> ${POWERS[settings.power].name} [F]` : '';
+  const k = kitId(settings.power || 'none');
+  $('powerSel').value = k;
+  $('powerDesc').textContent = KITS[k].desc || POWERS[k].desc;
+  $('powerTag').textContent = '';
+  abKit = null;
+}
+// Ability bar (F G C X) above the hotbar.
+let abKit = null, abT = 0;
+function renderAbilities(dt) {
+  abT -= dt; if (abT > 0 && abKit === powers.id) return; abT = 0.1;
+  const bar = $('abilityBar'), sl = powers.slots();
+  if (abKit !== powers.id) {
+    abKit = powers.id;
+    const c = myColor().map(v => Math.round(v * 255));
+    bar.innerHTML = sl.map((a, i) => `<div class="ab" data-i="${i}" title="${a.name}: ${a.desc}"><div class="cd"></div><span class="ic">${a.icon}</span><span class="k">${a.key}</span><span class="nm">${a.name}</span></div>`).join('');
+    bar.style.setProperty('--pc', `rgb(${c})`);
+  }
+  sl.forEach((a, i) => {
+    const el = bar.children[i]; if (!el) return;
+    el.classList.toggle('on', !!a.on); el.classList.toggle('cool', a.cd > 0 && !a.on);
+    el.firstChild.style.height = a.on && a.timed ? (100 - a.timed * 100) + '%' : a.cd > 0 && a.max ? Math.min(100, a.cd / a.max * 100) + '%' : '0%';
+  });
+}
+// Boss health bar at the top of the screen.
+let bossShown = null;
+function renderBossBar() {
+  const b = bosses.active(), el = $('bossBar');
+  if (!b) { if (bossShown) { el.classList.add('hidden'); bossShown = null; } return; }
+  if (bossShown !== b) { bossShown = b; el.classList.remove('hidden'); el.className = 'boss-' + b.type; $('bossName').textContent = b.info.name + (b.type === 'doom' && b.phase > 1 ? ' — ' + ['', '', 'ENRAGED', 'DESPERATE'][b.phase] : ''); }
+  $('bossFill').style.width = Math.max(0, b.hp / b.maxHp * 100) + '%';
+  if (b.type === 'doom') $('bossName').textContent = 'DOOM' + (b.phase > 1 ? ' — ' + ['', '', 'ENRAGED', 'DESPERATE'][b.phase] : '');
+}
+// Biome name pops up when you walk into a new one.
+function updateBiome(dt) {
+  G.biomeT -= dt; if (G.biomeT > 0) return; G.biomeT = 0.6;
+  const p = G.player, b = G.world.biomeAt(Math.floor(p.pos.x), Math.floor(p.pos.z));
+  if (b === G.biome) return;
+  const first = !G.biome; G.biome = b;
+  const el = $('biomeTitle'); el.textContent = (BIOMES[b] && BIOMES[b].name) || b;
+  el.classList.remove('show'); void el.offsetWidth; if (!first || true) el.classList.add('show');
 }
 $('powerSel').addEventListener('change', e => { settings.power = e.target.value; saveSettings(); powers.setPower(settings.power); refreshPowerUI(); });
-// Bundled hero skins (skins/index.json): face icons; clicking wears the skin and picks its power.
-(async () => {
-  let list = [];
-  try { list = await (await fetch('skins/index.json')).json(); } catch { return; }
-  const box = $('skinPresets');
-  for (const s of list) {
-    const b = document.createElement('button'); b.className = 'preset'; b.title = `${s.name} (${POWERS[s.power]?.name || 'No power'})`;
-    const cv = document.createElement('canvas'); cv.width = cv.height = 8;
-    const img = new Image();
-    img.onload = () => { const g = cv.getContext('2d'); g.drawImage(img, 8, 8, 8, 8, 0, 0, 8, 8); if (img.height >= 32) g.drawImage(img, 40, 8, 8, 8, 0, 0, 8, 8); };
-    img.src = 'skins/' + s.file;
-    const label = document.createElement('span'); label.textContent = s.name;
-    b.append(cv, label);
-    b.onclick = async () => {
+// Bundled hero skins (skins/index.json), grouped by hero like folders: pick a hero, then the version you like.
+let HERO_GROUPS = [];
+function faceCanvas(file, size = 8) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 8; cv.className = 'face';
+  const img = new Image();
+  img.onload = () => { const g = cv.getContext('2d'); g.drawImage(img, 8, 8, 8, 8, 0, 0, 8, 8); if (img.height >= 32) g.drawImage(img, 40, 8, 8, 8, 0, 0, 8, 8); };
+  img.src = 'skins/' + file;
+  return cv;
+}
+function kitSummary(kit) {
+  const k = KITS[kit]; if (!k || !k.ab.length) return 'No powers';
+  return k.ab.map((n, i) => `${KEYS[i]}: ${ABILITIES[n].name}`).join(' · ');
+}
+function renderHeroes(open) {
+  const box = $('skinPresets'); box.innerHTML = '';
+  $('heroCrumb').innerHTML = open ? `<button class="ghost tiny" id="heroBack">◂ All heroes</button> <b>${open.hero}</b> <span class="muted">— ${KITS[open.kit].name}: ${kitSummary(open.kit)}</span>` : `<span class="muted">${HERO_GROUPS.length} heroes · pick one to see their skins</span>`;
+  if (open) $('heroBack').onclick = () => renderHeroes(null);
+  if (!open) {
+    for (const g of HERO_GROUPS) {
+      const btn = document.createElement('button'); btn.className = 'preset folder'; btn.title = `${g.hero} — ${KITS[g.kit].name}`;
+      const label = document.createElement('span'); label.textContent = g.hero;
+      const n = document.createElement('i'); n.className = 'count'; n.textContent = g.skins.length;
+      btn.append(faceCanvas(g.skins[0].file), label, n);
+      btn.onclick = () => renderHeroes(g);
+      box.appendChild(btn);
+    }
+    return;
+  }
+  for (const v of open.skins) {
+    const btn = document.createElement('button'); btn.className = 'preset'; btn.title = `${open.hero} — ${v.name}`;
+    const label = document.createElement('span'); label.textContent = v.name;
+    btn.append(faceCanvas(v.file), label);
+    btn.onclick = async () => {
       try {
-        await loadSkinBlob(await (await fetch('skins/' + s.file)).blob());
-        settings.power = POWERS[s.power] ? s.power : 'none'; saveSettings(); powers.setPower(settings.power); refreshPowerUI();
-        $('skinStatus').textContent = `Now wearing ${s.name} — power: ${POWERS[settings.power].name}. Skin by its Skindex creator.`;
+        await loadSkinBlob(await (await fetch('skins/' + v.file)).blob());
+        settings.power = open.kit; saveSettings(); powers.setPower(settings.power); refreshPowerUI();
+        $('skinStatus').textContent = `Now playing as ${open.hero} (${v.name}). Powers: ${kitSummary(open.kit)}. Skin by its Skindex creator.`;
       } catch { $('skinStatus').textContent = 'Could not load that skin.'; }
     };
-    box.appendChild(b);
+    box.appendChild(btn);
   }
+}
+(async () => {
+  try { HERO_GROUPS = await (await fetch('skins/index.json')).json(); } catch { return; }
+  renderHeroes(null);
 })();
 $('btnSkinFile').onclick = () => $('skinFile').click();
 $('skinFile').addEventListener('change', e => { const f = e.target.files[0]; if (f) loadSkinBlob(f); e.target.value = ''; });
@@ -765,7 +952,7 @@ function renderHearts(force) {
   G.lastHealthShown = p.health;
   if (G.mode !== 'survival') { $('hearts').innerHTML = ''; return; }
   let h = '';
-  for (let i = 0; i < 10; i++) { const v = p.health - i * 2; h += `<span style="color:${v >= 2 ? '#ff3b3b' : v === 1 ? '#ff9b9b' : '#3a1a1a'}">❤</span>`; }
+  for (let i = 0; i < 10; i++) { const v = p.health - i * 2; h += `<i style="background-image:url(${HEART[v >= 2 ? 2 : v >= 1 ? 1 : 0]})"></i>`; }
   $('hearts').innerHTML = h;
 }
 let heldT = 0;
@@ -870,7 +1057,11 @@ window.addEventListener('resize', resize);
 
 const skyDay = new THREE.Color(0.53, 0.72, 1.0), skyNight = new THREE.Color(0.02, 0.03, 0.08), skyWater = new THREE.Color(0.08, 0.2, 0.55);
 const sunset = new THREE.Color(0.95, 0.55, 0.3);
-function updateSky() {
+const topDay = new THREE.Color(0.22, 0.42, 0.92), topNight = new THREE.Color(0.005, 0.008, 0.03), topDusk = new THREE.Color(0.25, 0.25, 0.55);
+const sunWarm = new THREE.Color(1, 0.96, 0.86), sunDusk = new THREE.Color(1, 0.5, 0.22), moonCol = new THREE.Color(0.32, 0.38, 0.6);
+const skyTop = new THREE.Color(), sunCol = new THREE.Color(), sunDirV = new THREE.Vector3();
+let skyT = 0;
+function updateSky(dt = 0) {
   const a = G.time * Math.PI * 2, s = Math.sin(a);
   const day = Math.max(0, Math.min(1, s * 2.2 + 0.35));
   const col = skyNight.clone().lerp(skyDay, day);
@@ -880,6 +1071,17 @@ function updateSky() {
   const fogCol = under ? skyWater : col;
   scene.background.copy(fogCol); scene.fog.color.copy(fogCol); mats.shared.uFogColor.value.copy(fogCol);
   mats.shared.uDay.value = day;
+  skyT += dt;
+  skyTop.copy(topNight).lerp(topDay, day).lerp(topDusk, dusk * 0.8);
+  if (s > -0.05) sunCol.copy(sunWarm).lerp(sunDusk, Math.min(1, dusk * 2)); else sunCol.copy(moonCol);
+  sunDirV.set(Math.cos(a), Math.sin(a), 0.25).normalize();
+  const sh = mats.shared, wind = 0.75 + 0.45 * Math.sin(skyT * 0.07) + 0.2 * Math.sin(skyT * 0.31);
+  sh.uTime.value = skyT; sh.uWind.value = wind; sh.uSkyTop.value.copy(skyTop); sh.uSunCol.value.copy(sunCol);
+  sh.uSunDir.value.copy(s > -0.05 ? sunDirV : sunDirV.clone().negate());
+  sky.setVisible(!under);
+  if (!under) sky.update(dt, camera, { top: skyTop, horizon: col, sunDir: sunDirV, sunCol, day, dusk, biome: G.biome, underwater: under, wind,
+    groundAt: (x, z) => { let y = Math.min(H - 1, Math.floor(p.pos.y) + 12); const ix = Math.floor(x), iz = Math.floor(z); while (y > 0 && !G.world.isSolid(ix, y, iz)) y--; return y + 1; } });
+  if (beacon.visible) { beacon.material.opacity = 0.16 + 0.08 * Math.sin(skyT * 2) + (1 - day) * 0.12; beacon.rotation.y += dt * 0.3; }
   ambient.intensity = 0.7 + 1.5 * day; sunLight.intensity = 0.3 + 1.3 * day;
   const far = settings.renderDist * CS - 2;
   const fn = under ? 2 : far * 0.62, ff = under ? 14 : far;
@@ -908,7 +1110,9 @@ function updateCamera() {
     camera.position.set(tmpV.x + dirV.x * sign * d, tmpV.y + dirV.y * sign * d, tmpV.z + dirV.z * sign * d);
     if (sign > 0) camera.rotation.set(-p.pitch, p.yaw + Math.PI, 0);
   }
-  if (Math.abs(camera.fov - settings.fov * (p.sprint ? 1.12 : 1)) > 0.1) { camera.fov += (settings.fov * (p.sprint ? 1.12 : 1) - camera.fov) * 0.25; camera.updateProjectionMatrix(); }
+  G.fovKick *= 0.94;
+  const fovT = Math.min(130, settings.fov * (p.sprint ? 1.12 : 1) + G.fovKick + (p.flying && p.sprint && p.flySpeed ? 8 : 0));
+  if (Math.abs(camera.fov - fovT) > 0.1) { camera.fov += (fovT - camera.fov) * 0.25; camera.updateProjectionMatrix(); }
 }
 
 function updateHand(dt) {
@@ -1018,7 +1222,11 @@ function frame(now) {
     updateSurvival(dt);
     net.update(dt);
     updateRemotes(dt);
-    mobs.update(dt, camera.position);
+    const dts = dt * (G.timeScale || 1);
+    mobs.update(dts, camera.position);
+    bosses.update(dts);
+    watchers.update(dt, camera, dayAmount() < 0.2 && G.state === 'playing');
+    if (G.state === 'playing') { renderAbilities(dt); renderBossBar(); updateBiome(dt); }
     if (net.role === 'host') { G.mobNetT = (G.mobNetT || 0) + dt; if (G.mobNetT > 0.12) { G.mobNetT = 0; net.broadcast({ t: 'mobs', l: mobs.snapshot() }); } }
     if (G.inv.version !== hotVer) renderHotbar();
     renderHearts(false);
@@ -1026,7 +1234,7 @@ function frame(now) {
   }
 
   updateCamera();
-  updateSky();
+  updateSky(dt);
   // Local model (visible in 3rd person, always animated so it's ready).
   localModel.root.visible = G.camMode !== 0;
   localModel.root.position.copy(p.pos);
@@ -1065,7 +1273,79 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) saveW
 // Debug handle for testing from the console.
 window.__bh = { G, net, settings, scene, camera, renderer };
 
+// ---------------- Classic look: pixel hearts, dirt menus, splash text ----------------
+const HEART = (() => {
+  const shape = ['.XX.XX.', 'XRRXRRX', 'XRWRRRX', 'XRRRRRX', '.XRRRX.', '..XRX..', '...X...'];
+  return [0, 1, 2].map(kind => {
+    const c = document.createElement('canvas'); c.width = c.height = 9; const g = c.getContext('2d');
+    shape.forEach((row, y) => [...row].forEach((ch, x) => {
+      if (ch === '.') return;
+      const filled = kind === 2 || (kind === 1 && x < 4);
+      g.fillStyle = ch === 'X' ? '#1a0a0a' : !filled ? '#3a1414' : ch === 'W' ? '#ffd0d0' : '#e01818';
+      g.fillRect(x + 1, y + 1, 1, 1);
+    }));
+    return c.toDataURL();
+  });
+})();
+(() => {
+  // Menu background: the dirt texture, darkened, tiled big and blocky.
+  const S = 16, off = 2 * S * S * 4, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d'), im = g.createImageData(S, S);
+  for (let i = 0; i < S * S * 4; i += 4) { im.data[i] = tiles.data[off + i] * 0.32; im.data[i + 1] = tiles.data[off + i + 1] * 0.32; im.data[i + 2] = tiles.data[off + i + 2] * 0.32; im.data[i + 3] = 255; }
+  g.putImageData(im, 0, 0);
+  document.documentElement.style.setProperty('--dirt', `url(${c.toDataURL()})`);
+  const SPLASH = ['Now with DOOM!', 'Hulk leaps for real now!', 'Don\'t stare at the trees at night...', '32 heroes!', 'Sonic booms included!', 'Chromebook approved!', 'Look for the green light!', 'Some walls are not walls.', 'Bamf!', 'Also try Survival!', 'Spider-sense tingling!', 'Not affiliated with anyone!', 'Hand-made pixels!', 'Watch out for the Hive Queen!', 'Press Z if clicking is hard!'];
+  $('splash').textContent = SPLASH[Math.floor(Math.random() * SPLASH.length)];
+})();
+
+// ---------------- Guide ----------------
+const GUIDE = {
+  Controls: () => `
+    <h3>Moving</h3><p><b>WASD</b> move · <b>Space</b> jump / swim up · <b>Shift</b> sneak / fly down · <b>Double-tap W</b> or hold <b>R</b> to sprint · <b>Double-tap Space</b> to fly (Creative, or heroes who fly)</p>
+    <h3>Breaking &amp; placing (Chromebook friendly)</h3>
+    <p><b>Click</b> breaks blocks and attacks. To place blocks or use things (feed animals, open chests, ride horses, wake altars) you can:</p>
+    <p>• press <b>Z</b> to switch to <b>Place mode</b>: now a normal one-finger click places. Press <b>Z</b> again to go back to Break mode (the corner shows which mode you're in), or</p>
+    <p>• hold <b>Alt</b> and click, or</p>
+    <p>• press or hold <b>Q</b> while aiming, or</p>
+    <p>• two-finger click (right click), as before.</p>
+    <h3>Hero powers</h3><p><b>F</b>, <b>G</b>, <b>C</b>, <b>X</b> use your hero's four abilities (shown above the hotbar). Some you tap, some you hold, some switch on and off.</p>
+    <h3>Other</h3><p><b>1–9</b> / scroll pick a slot · <b>E</b> inventory &amp; crafting · <b>T</b> chat · <b>V</b> camera view · <b>Esc</b> menu</p>
+    <p>Chat commands: <code>/time day</code> <code>/time night</code> <code>/gamemode creative|survival</code> <code>/tp x y z</code> <code>/seed</code></p>`,
+  Heroes: () => {
+    const byKit = {};
+    for (const g of HERO_GROUPS) (byKit[g.kit] = byKit[g.kit] || []).push(g.hero);
+    return '<p>Pick a hero in <b>Skin</b>: open their folder and click the version you like. Wearing a hero gives you their powers.</p>' +
+      Object.entries(KITS).filter(([k]) => k !== 'none').map(([k, kit]) => `<div class="kit"><b>${kit.name}</b> <span class="who">${(byKit[k] || []).join(', ')}</span>
+      ${kit.ab.map((n, i) => `<div class="ab-line"><b>${KEYS[i]}</b> ${ABILITIES[n].icon} ${ABILITIES[n].name}: ${ABILITIES[n].desc}</div>`).join('')}
+      ${kit.passive ? `<div class="ab-line">Passive: ${kit.passive}</div>` : ''}</div>`).join('');
+  },
+  World: () => `
+    <h3>Biomes</h3><p>Plains, forests, birch woods, swamps, taiga, snowy taiga, desert, badlands, savanna and jungle. Each has its own trees, plants, animals and weather in the air.</p>
+    <h3>Animals</h3><p>Animals graze, sleep at night, stick together in herds and run when you sprint at them or hurt one. Hold leaves and they'll follow you; feed two to make a baby. Right-click (or Place mode) a horse to ride it.</p>
+    <h3>Treasure</h3><p>Chests hide in towers, desert temples, jungle hives, stone circles, buried dungeons and libraries. Click or right-click a chest to take its loot.</p>
+    <h3>Night</h3><p>When the sun goes down... keep an eye on the tree line. It's probably nothing.</p>`,
+  Bosses: () => `
+    <h3>The Golem King</h3><p>Sleeps under an altar in the middle of a ring of standing stones. Wake the altar (Place mode / right-click). He slams the ground, throws boulders and charges through walls. Drops the <b>Golem Heart</b>.</p>
+    <h3>The Hive Queen</h3><p>Her altar is deep in a web-choked jungle temple. She spits webs, pounces, and calls a brood of spiderlings. Drops the <b>Queen's Fang</b>.</p>
+    <h3>DOOM</h3><p>Rules from a green-lit citadel far from spawn: follow the <b>green beam of light</b> in the sky. His throne only wakes for someone carrying <b>3 Doom Shards</b> (in Survival), found in treasure chests. He fires homing bolts, sweeps a beam, summons Doombots, teleports and calls down green lightning, and gets angrier as he weakens. Drops <b>Doom's Mask</b>.</p>
+    <p>Boss fights are shared online: everyone in the world can join in.</p>`,
+  Secrets: () => `
+    <p>Not everything is what it looks like. A few hints:</p>
+    <p>• Some walls (and floors) are not really there. Try walking into odd-looking stone bricks, especially in the middle of a floor.</p>
+    <p>• A desert temple's fancy chiselled floor tile is worth a closer look... from above, and then below.</p>
+    <p>• A mossy pile of stones in the open means someone buried something underneath.</p>
+    <p>• A lantern sitting on a carved block marks a forgotten library. Dig.</p>
+    <p>• Doom's citadel has a vault even Doom forgot about.</p>
+    <p>• The tall figures at night don't hurt you. They just watch. Try walking toward one.</p>
+    <p>• Spider-sense tingles when something is about to strike, or when something is watching.</p>`,
+};
+let guideTab = 'Controls';
+function renderGuide() {
+  $('guideTabs').innerHTML = Object.keys(GUIDE).map(k => `<button class="${k === guideTab ? 'sel' : ''}" data-tab="${k}">${k}</button>`).join('');
+  $('guideBody').innerHTML = GUIDE[guideTab](); $('guideBody').scrollTop = 0;
+}
+$('guideTabs').addEventListener('click', e => { const t = e.target.closest('[data-tab]'); if (t) { guideTab = t.dataset.tab; renderGuide(); } });
+
 // ---------------- Boot ----------------
 applySettings();
-window.__bh.setSkin = (c, slim) => setMySkin(c, !!slim, false); window.__bh.powers = powers; window.__bh.mobs = mobs; window.__bh.fx = fx; window.__bh.localModel = localModel;
+window.__bh.setSkin = (c, slim) => setMySkin(c, !!slim, false); window.__bh.powers = powers; window.__bh.bosses = bosses; window.__bh.watchers = watchers; window.__bh.sky = sky; window.__bh.lootChest = lootChest; window.__bh.mobs = mobs; window.__bh.fx = fx; window.__bh.localModel = localModel;
 initSkin().then(() => { refreshTitle(); refreshPowerUI(); showScreen('scrTitle'); requestAnimationFrame(frame); });
