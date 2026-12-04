@@ -36,8 +36,35 @@ export function alienPos(seed, world) {
   if (world) crashCache.set(seed, best);
   return best;
 }
-const CRASH_R = 11;
-export function nearCrash(world, x, z) { const c = alienPos(world.seed, world); return Math.abs(x - c.x) < CRASH_R + 4 && Math.abs(z - c.z) < CRASH_R + 4; }
+// The crash site is laid out in its own frame (ship flying +lx, skid trench behind it toward -lx, Zorp's lounge
+// off to +lz), turned to whichever of the four directions keeps the trench on dry ground.
+const frameCache = new Map();
+function crashFrame(world) {
+  const c = alienPos(world.seed, world);
+  if (frameCache.has(world.seed)) return frameCache.get(world.seed);
+  const rot = (k, a, b) => k === 0 ? [a, b] : k === 1 ? [-b, a] : k === 2 ? [-a, -b] : [b, -a];
+  const base = Math.max(SEA + 2, world.heightAt(c.x, c.z));
+  let best = 0, bestS = -1e9;
+  for (let k = 0; k < 4; k++) {
+    let s = 0;
+    for (let t = 12; t <= 44; t += 4) { const [X, Z] = rot(k, -t, 0), h = world.heightAt(c.x + X, c.z + Z); s += (h > SEA + 1 ? 1 : -2) - Math.abs(h - base) * 0.08; }
+    const [LX, LZ] = rot(k, 3, 22), hl = world.heightAt(c.x + LX, c.z + LZ); s += hl > SEA + 1 ? 2 : -4;
+    if (s > bestS) { bestS = s; best = k; }
+  }
+  const k = best;
+  const f = {
+    c, base, k,
+    W: (a, b) => { const [X, Z] = rot(k, a, b); return [c.x + X, c.z + Z]; }, // local -> world
+    L: (x, z) => rot((4 - k) % 4, x - c.x, z - c.z), // world -> local
+  };
+  frameCache.set(world.seed, f);
+  return f;
+}
+const REACH = 46;
+export function nearCrash(world, x, z) {
+  const c = alienPos(world.seed, world);
+  return Math.abs(x - c.x) < REACH + 2 && Math.abs(z - c.z) < REACH + 2;
+}
 
 function chunkPut(cx, cz, data) {
   const ox = cx * CS, oz = cz * CS;
@@ -52,40 +79,122 @@ function chunkGet(cx, cz, data) {
   return (x, y, z) => { x -= ox; z -= oz; if (x < 0 || z < 0 || x >= CS || z >= CS || y < 0 || y >= H) return 0; return data[(y * CS + z) * CS + x]; };
 }
 
+// Zorp's crash: a long skid trench ploughed through the ground, an impact crater with a raised dirt rim and an
+// ash-grey scorched bowl, and his saucer jammed into it at a steep angle: a lens-shaped hull with running lights,
+// portholes, a glass cockpit dome, a glowing drive core underneath and a torn-open breach into the cabin
+// (pilot seat, console, cracked reactor, bunks). Pieces that tore off lie along the trench.
+// Up on the rise beside it, his lounge: a salvaged-panel canopy, a couch facing the wreck, rug, speakers,
+// lava lamp, cooler, a satellite dish and a crystal fire pit.
 export function stampCrash(world, cx, cz, data) {
   const c = alienPos(world.seed, world);
   const ox = cx * CS, oz = cz * CS;
-  if (c.x + CRASH_R + 2 < ox || c.x - CRASH_R - 2 > ox + CS || c.z + CRASH_R + 2 < oz || c.z - CRASH_R - 2 > oz + CS) return;
-  const put = chunkPut(cx, cz, data), get = chunkGet(cx, cz, data), s = world.seed;
-  const base = Math.max(SEA + 2, world.heightAt(c.x, c.z));
-  // Scorched crater, with a skid mark leading into it.
-  for (let dz = -CRASH_R; dz <= CRASH_R; dz++) for (let dx = -CRASH_R - 8; dx <= CRASH_R; dx++) {
-    const x = c.x + dx, z = c.z + dz;
-    if (x < ox || x >= ox + CS || z < oz || z >= oz + CS) continue;
-    const r = Math.hypot(dx, dz), skid = dx < 0 && Math.abs(dz) < 2 + (-dx) * 0.08;
-    if (r > CRASH_R && !skid) continue;
-    const bowl = r <= CRASH_R ? Math.round((1 - (r / CRASH_R) ** 2) * 3) : 1;
-    const top = base - bowl;
-    for (let y = H - 1; y > top; y--) if (get(x, y, z) !== B.WATER || y > SEA) put(x, y, z, 0);
-    for (let y = top - 2; y <= top; y++) if (!get(x, y, z)) put(x, y, z, B.DIRT);
-    const h = hash3(x, 31, z, s);
-    put(x, top, z, h < 0.35 ? B.GRAVEL : h < 0.55 ? B.COBBLE : h < 0.6 ? B.MOON_DUST : B.DIRT);
+  if (c.x + REACH < ox || c.x - REACH > ox + CS - 1 || c.z + REACH < oz || c.z - REACH > oz + CS - 1) return;
+  const put0 = chunkPut(cx, cz, data), get = chunkGet(cx, cz, data), s = world.seed;
+  const F = crashFrame(world), base = F.base;
+  const R = (x, y, z) => hash3(x, y + 900, z, s);
+  const hAt = (a, b) => { const [x, z] = F.W(a, b); return world.heightAt(x, z); };
+  const P = (a, y, b, id) => { const [x, z] = F.W(a, b); put0(x, y, z, id); }; // put in local coords
+  // Ground shape at a local column (null = untouched).
+  const surf = (a, b) => {
+    const g = hAt(a, b), r = Math.hypot(a / 1.2, b), w = 1.6 + Math.max(0, a + 42) * 0.05;
+    if (r <= 12) return { top: base - Math.round((1 - (r / 12) ** 2) * 3), mat: r < 7.5 ? B.GRAVEL : B.DIRT };
+    if (a < -8 && a >= -42 && Math.abs(b) <= w) return { top: Math.min(g, base) - (Math.abs(b) < w - 1 ? 2 : 1), mat: Math.abs(b) < 1 ? B.GRAVEL : B.DIRT };
+    if (r <= 15) { const f = (r - 12) / 3; return { top: Math.round(base * (1 - f) + Math.max(g, base - 2) * f) + (r < 14 ? 1 : 0), mat: B.DIRT }; }
+    if (a < -8 && a >= -42 && Math.abs(b) <= w + 2) return { top: g + 1, mat: B.DIRT };
+    return null;
+  };
+  for (let z = oz; z < oz + CS; z++) for (let x = ox; x < ox + CS; x++) {
+    const [a, b] = F.L(x, z), sf = surf(a, b); if (!sf) continue;
+    const g = world.heightAt(x, z);
+    for (let y = H - 1; y > sf.top; y--) if (get(x, y, z) !== B.WATER || y > SEA) put0(x, y, z, 0);
+    for (let y = Math.min(g, sf.top) - 2; y < sf.top; y++) if (!get(x, y, z) || y > g) put0(x, y, z, B.DIRT);
+    put0(x, sf.top, z, sf.mat);
   }
-  // The saucer: a tilted alien-metal disc, glass dome, glowing crystal running lights. Half buried.
-  for (let dz = -6; dz <= 6; dz++) for (let dx = -6; dx <= 6; dx++) {
-    const r = Math.hypot(dx, dz); if (r > 5.6) continue;
-    const x = c.x + dx, z = c.z + dz, y0 = base - 2 + Math.round(dx * 0.3 + 1.5);
-    put(x, y0, z, r > 4.9 && Math.round((Math.atan2(dz, dx) + Math.PI) / (Math.PI * 2) * 10) % 2 === 0 ? B.CRYSTAL : B.ALIEN_METAL);
-    if (r < 4.2) put(x, y0 + 1, z, B.ALIEN_METAL);
-    if (r < 2.7) { put(x, y0 + 2, z, B.GLASS); if (r < 1.7) put(x, y0 + 3, z, B.GLASS); }
-    if (r < 1.2) put(x, y0 + 2, z, 0);
+  const ground = (a, b) => { const sf = surf(a, b); return sf ? sf.top : hAt(a, b); };
+  // A torn-off tail fin stuck upright in the trench, and an engine pod further back where it first hit.
+  { const g = ground(-20, 0); for (let i = 0; i < 4; i++) for (let k = 0; k <= 3 - i; k++) P(-21 + i, g + 1 + k, 0, B.ALIEN_METAL); P(-21, g + 4, 0, B.CRYSTAL); }
+  { const g = ground(-31, -1);
+    for (let i = 0; i < 4; i++) for (const [bb, e] of [[-1, 0], [0, 0], [-1, 1], [0, 1]]) P(-32 + i, g + 1 + e, bb, i === 3 ? B.CRYSTAL : B.ALIEN_METAL); }
+  // ---- the saucer ----
+  // Modelled as a lens-shaped hull in its own frame (u = nose, v = up, w = side), pitched nose-down into the
+  // crater and rolled a little, then voxelised, so it sits at a real crash angle instead of as a flat disc.
+  const su = 1, yc = base + 1, bAng = 1.75; // the breach faces the lounge (+lz)
+  const th = 0.72, ph = 0.12, cT = Math.cos(th), sT = Math.sin(th), cP = Math.cos(ph), sP = Math.sin(ph);
+  const toLocal = (X, Y, Z) => { const y1 = Y * cP - Z * sP, z1 = Y * sP + Z * cP; return [X * cT - y1 * sT, X * sT + y1 * cT, z1]; };
+  const toShip = (u, v, w) => { const X = u * cT + v * sT, y1 = -u * sT + v * cT; return [Math.round(X), Math.round(y1 * cP + w * sP), Math.round(-y1 * sP + w * cP)]; };
+  const top = rr => rr > 8 ? 0.6 : rr > 2.8 ? 0.6 + (8 - rr) * 0.65 : 4 + Math.sqrt(2.8 * 2.8 - rr * rr) * 0.9;
+  const bot = rr => Math.max(-2.4, -0.6 - Math.max(0, 7 - rr) * 0.3);
+  const hull = (u, v, w, x, z) => {
+    const rr = Math.hypot(u, w); if (rr > 9.6) return -1;
+    const ht = top(rr); if (v > ht || v < bot(rr)) return -1;
+    const ang = Math.atan2(w, u); let da = Math.abs(ang - bAng); if (da > Math.PI) da = Math.PI * 2 - da;
+    if (rr > 3.6 && v > 0.4 && da < 0.6 - R(x, 2, z) * 0.3) return 0; // torn open
+    if (rr < 6.6 && v > 0.4 && v < ht - 1.1) return 0; // the cabin
+    const seg = Math.round((ang + Math.PI) / (Math.PI * 2) * 18);
+    if (rr < 2.8 && v > 3.0) return B.GLASS; // cockpit dome
+    if (rr > 8.7 && v > -0.7 && v < 0.7) return seg % 3 === 0 ? B.CRYSTAL : B.ALIEN_METAL; // running lights
+    if (rr > 5.8 && rr < 7.0 && v > 0.9 && v < 1.9 && seg % 2 === 0) return B.GLASS; // portholes
+    if (rr < 1.7 && v < -1.2) return B.CRYSTAL; // drive core
+    return B.ALIEN_METAL;
+  };
+  for (let z = oz; z < oz + CS; z++) for (let x = ox; x < ox + CS; x++) {
+    const [a, b] = F.L(x, z), X = a - su, Z = b; if (Math.abs(X) > 11 || Math.abs(Z) > 11) continue;
+    for (let Y = -10; Y <= 12; Y++) {
+      const [u, v, w] = toLocal(X, Y, Z), id = hull(u, v, w, x, z);
+      if (id > 0) put0(x, yc + Y, z, id);
+      else if (id === 0 && yc + Y > base - 4) put0(x, yc + Y, z, 0);
+    }
   }
-  // Zorp's hangout: a little couch, a lantern and a glowing crystal.
-  const hz = c.z + 7;
-  put(c.x - 1, base - 1, hz + 1, B.WOOL_PURPLE ?? B.WOOL_BLUE); put(c.x, base - 1, hz + 1, B.WOOL_PURPLE ?? B.WOOL_BLUE); put(c.x + 1, base - 1, hz + 1, B.WOOL_PURPLE ?? B.WOOL_BLUE);
-  put(c.x - 2, base - 1, hz + 1, B.ALIEN_METAL); put(c.x + 2, base - 1, hz + 1, B.ALIEN_METAL);
-  put(c.x + 3, base - 1, hz - 1, B.CRYSTAL); put(c.x - 3, base - 1, hz - 1, B.LANTERN);
+  const LP = (u, v, w, id) => { const [X, Y, Z] = toShip(u, v, w); P(su + X, yc + Y, Z, id); };
+  // Cabin: control console and pilot seat at the nose, the cracked reactor, bunks, a salvage chest.
+  for (let w = -2; w <= 2; w++) { LP(5, 1, w, B.ALIEN_METAL); if (w) LP(5, 2, w, B.CRYSTAL); }
+  LP(3, 1, 0, B.WOOL_BLACK); LP(2, 1, 0, B.WOOL_BLACK); LP(2, 2, 0, B.WOOL_BLACK);
+  LP(-2, 1, 0, B.ALIEN_METAL); LP(-2, 2, 0, B.CRYSTAL); LP(-2, 3, 0, B.GLASS);
+  for (const w of [-3, -4]) { LP(-4, 1, w, B.WOOL_GREEN); LP(-5, 1, w, B.WOOL_GREEN); }
+  LP(-1, 1, -5, B.CHEST); LP(1, 2, -5, B.LANTERN); LP(-5, 3, -2, B.WEB);
+  LP(-1, 6.6, 0, B.FENCE); LP(-1.6, 7.6, 0, B.FENCE); LP(-2.2, 8.6, 0, B.CRYSTAL); // bent antenna, still blinking
+  // Landing legs: struts straight down to the crater floor from the raised side; one snapped off.
+  [[-5, 3.5], [-5, -3.5], [1, -6]].forEach(([u, w], i) => {
+    const [X, Y, Z] = toShip(u, -1.6, w), a = su + X, floor = ground(a, Z);
+    if (i === 2) { P(a, yc + Y - 1, Z, B.FENCE); P(a + 1, floor + 1, Z - 1, B.ALIEN_METAL); P(a + 2, floor + 1, Z - 1, B.FENCE); return; }
+    for (let y = yc + Y - 1; y > floor; y--) P(a, y, Z, y === floor + 1 ? B.ALIEN_METAL : B.FENCE);
+  });
+  // Hull plates ripped off in the breach, lying in the crater toward the lounge.
+  for (const [a, b] of [[-1, 9], [0, 9], [2, 10], [-3, 10]]) P(a, ground(a, b) + 1, b, B.ALIEN_METAL);
+  // ---- Zorp's lounge ----
+  const LX = 3, LZ = 22, gL = Math.max(SEA + 1, hAt(LX, LZ));
+  const Q = (dx, y, dz, id) => P(LX + dx, y, LZ + dz, id);
+  const hQ = (dx, dz) => hAt(LX + dx, LZ + dz);
+  for (let dz = -5; dz <= 5; dz++) for (let dx = -7; dx <= 7; dx++) {
+    for (let y = gL + 1; y <= gL + 8; y++) Q(dx, y, dz, 0);
+    if (Math.abs(dx) > 6 || Math.abs(dz) > 4) continue;
+    for (let y = hQ(dx, dz); y < gL; y++) Q(dx, y, dz, B.DIRT);
+    const edge = Math.abs(dx) === 6 || Math.abs(dz) === 4, rug = Math.abs(dx) <= 2 && Math.abs(dz) <= 1;
+    Q(dx, gL, dz, rug ? (Math.abs(dx) === 2 || Math.abs(dz) === 1 ? B.WOOL_WHITE : B.WOOL_BLUE) : edge ? B.PLANKS : B.ALIEN_METAL);
+  }
+  // Canopy: a salvaged hull panel on fence posts, sloping back, with crystal string lights along the front.
+  for (const dx of [-6, 6]) { for (let y = gL + 1; y <= gL + 3; y++) Q(dx, y, -4, B.FENCE); for (let y = gL + 1; y <= gL + 4; y++) Q(dx, y, 4, B.FENCE); }
+  for (let dz = -4; dz <= 4; dz++) for (let dx = -6; dx <= 6; dx++) Q(dx, gL + 4 + (dz >= 1 ? 1 : 0), dz, dz === -4 && dx % 3 === 0 ? B.CRYSTAL : B.ALIEN_METAL);
+  for (const dx of [-3, 3]) Q(dx, gL + 3, -3, B.LANTERN);
+  // Couch facing the wreck, coffee table, cooler, lava lamp and speakers.
+  for (let dx = -2; dx <= 2; dx++) { Q(dx, gL + 1, 2, B.WOOL_GREEN); Q(dx, gL + 1, 3, B.WOOL_GREEN); Q(dx, gL + 2, 3, B.WOOL_GREEN); }
+  for (const dx of [-3, 3]) { Q(dx, gL + 1, 2, B.ALIEN_METAL); Q(dx, gL + 1, 3, B.ALIEN_METAL); }
+  Q(0, gL + 1, -1, B.ALIEN_METAL); Q(0, gL + 2, -1, B.LANTERN);
+  Q(4, gL + 1, 3, B.CHEST);
+  Q(-4, gL + 1, 3, B.FENCE); Q(-4, gL + 2, 3, B.CRYSTAL);
+  for (const dx of [-5, 5]) { Q(dx, gL + 1, -2, B.WOOL_BLACK); Q(dx, gL + 2, -2, B.WOOL_BLACK); Q(dx, gL + 3, -2, B.GLOW); }
+  // Satellite dish behind the lounge, tuned to the stars.
+  { const g = hQ(-9, 3); for (let y = g + 1; y <= g + 3; y++) Q(-9, y, 3, B.FENCE);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) Q(-9 + a, g + 4 + (b > 0 ? 1 : 0), 3 + b, B.ALIEN_METAL);
+    Q(-9, g + 5, 2, B.FENCE); Q(-9, g + 6, 2, B.CRYSTAL); }
+  // Crystal fire pit with log benches.
+  { const g = hQ(10, 0);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { for (let y = g + 1; y <= g + 4; y++) Q(10 + a, y, b, 0); Q(10 + a, g + 1, b, a || b ? B.COBBLE : B.CRYSTAL); }
+    for (const b of [-3, 3]) for (let a = -1; a <= 1; a++) { for (let y = g + 1; y <= g + 3; y++) Q(10 + a, y, b, 0); Q(10 + a, Math.max(g, hQ(10 + a, b)) + 1, b, B.LOG); } }
 }
+
+/** Where Zorp hangs out: in front of the couch in his lounge. */
+function zorpSpot(world) { const F = crashFrame(world), [x, z] = F.W(3, 23); return { x, z }; }
 
 // ---------- planet terrain ----------
 const CRATER_CELL = 44;
@@ -210,7 +319,7 @@ export function alienSpots(dim, world, pl) {
   const out = [];
   if (dim === 'earth') {
     const c = alienPos(world.seed, world);
-    for (const p of pl) if (Math.hypot(p.x - c.x, p.z - c.z) < 90) { out.push({ type: 'alien', vid: 'zorp', woolIdx: 0, x: c.x, z: c.z + 7 }); break; }
+    for (const p of pl) if (Math.hypot(p.x - c.x, p.z - c.z) < 90) { const lo = zorpSpot(world); out.push({ type: 'alien', vid: 'zorp', woolIdx: 0, x: lo.x, z: lo.z }); break; }
   } else for (const [vid, a] of Object.entries(ALIENS)) if (a.dim === dim) out.push({ type: 'alien', vid, woolIdx: a.col, x: a.at[0], y: 34, z: a.at[1] });
   return out;
 }
