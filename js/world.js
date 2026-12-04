@@ -7,6 +7,7 @@ import { generatePlanet, stampCrash, nearCrash, planetHeight, planetSpawn } from
 
 export const CS = 16, H = 80, SEA = 28;
 const PW = CS + 2, PL = PW * PW;
+const GRASSY = new Set([B.GRASS, B.LUSH_GRASS, B.SWAMP_GRASS, B.DRY_GRASS]);
 
 // ---------- Materials ----------
 // One shader for all terrain. aData = (texture layer, ambient occlusion, flag)
@@ -46,7 +47,7 @@ export function makeBlockMaterials(tex) {
     precision highp sampler2DArray;
     uniform sampler2DArray uTex; uniform float uDay; uniform float uTime; uniform float uAlphaMode;
     uniform vec3 uFogColor; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uSkyTop;
-    uniform float uFogNear; uniform float uFogFar; uniform float uUnder; uniform float uSeaY;
+    uniform float uFogNear; uniform float uFogFar; uniform float uUnder; uniform float uSeaY; uniform float uWind;
     uniform sampler2D uShadow; uniform mat4 uShadowMat; uniform float uShadowOn; uniform float uShadowTexel;
     float sunShadow(vec3 wpos) {
       vec4 sp = uShadowMat * vec4(wpos, 1.0);
@@ -89,6 +90,17 @@ export function makeBlockMaterials(tex) {
       vec4 c = textureGrad(uTex, vec3(f, vLayer), dFdx(vUv), dFdy(vUv));
       if (uAlphaMode < 0.5 && c.a < 0.5) discard;
       vec3 n = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
+      bool green = (vFlag > 0.5 && vFlag < 3.5) || vFlag > 6.5;
+      if (!water && vFlag != 5.0) {
+        // Break up tiling: every block is a touch lighter or darker than its neighbours...
+        vec3 bp = floor(vWorld - n * 0.02);
+        c.rgb *= 0.955 + 0.09 * h21(bp.xz + vec2(bp.y * 7.31, bp.y * 3.17));
+        // ...and grass, leaves and plants drift between sun-dried yellow-green and deep green across the land.
+        if (green) {
+          float m = vnoise(vWorld.xz * 0.028) * 0.65 + vnoise(vWorld.xz * 0.12 + 17.0) * 0.35;
+          c.rgb *= mix(vec3(1.1, 1.05, 0.76), vec3(0.84, 1.03, 0.95), m);
+        }
+      }
       vec3 col;
       float alpha = uAlphaMode < 0.5 ? 1.0 : c.a;
       if (vFlag > 4.5 && vFlag < 5.5) {
@@ -104,6 +116,16 @@ export function makeBlockMaterials(tex) {
         vec3 amb = skyAmb * (0.7 + 0.3 * up) + uSunCol * 0.07 * uDay * uShadowOn * (1.0 - up);
         vec3 lit = amb + uSunCol * sunL * mix(0.62, 1.0, uShadowOn) * sh * uDay + vec3(0.14, 0.17, 0.3) * moonL * (1.0 - uDay);
         col = c.rgb * lit * mix(vAO, vAO * vAO, uShadowOn * 0.6) * 1.18;
+        if (plant > 0.5) col *= mix(0.6, 1.1, clamp(vFlag - 2.0, 0.0, 1.0));   // dark at the roots, bright tips
+        if (green && vFlag < 6.5) {
+          // Sunlight glowing through leaves and blades when you look toward the sun.
+          float back = pow(max(dot(normalize(vWorld - cameraPosition), uSunDir), 0.0), 3.0);
+          col += c.rgb * uSunCol * back * 0.6 * uDay * sh;
+        }
+        if (vFlag > 6.5) col *= 1.0 + 0.06 * sin(vWorld.x * 0.7 + vWorld.z * 0.5 + uTime * 1.3) * uWind;  // wind ripples over grass
+        // Wet sand and stone right at the waterline.
+        float wet = (1.0 - smoothstep(uSeaY + 0.2, uSeaY + 1.1, vWorld.y)) * step(uSeaY - 0.3, vWorld.y);
+        col *= 1.0 - 0.24 * wet * (1.0 - plant);
         if (water && vFlag < 4.5) {
           // Water surface. vUv carries (depth in blocks, shore amount) per corner from the mesher.
           float depth = vUv.x, shore = vUv.y;
@@ -180,6 +202,11 @@ export function makeBlockMaterials(tex) {
       float l = dot(col, vec3(0.299, 0.587, 0.114));
       col = mix(vec3(l), col, 1.2);
       col = mix(col * vec3(0.9, 0.96, 1.1), col * vec3(1.07, 1.01, 0.92), smoothstep(0.15, 0.7, l));
+      // Low mist settling in valleys and over water in the distance.
+      if (uUnder < 0.5 && vFlag != 5.0) {
+        float mist = exp(-max(vWorld.y - uSeaY, 0.0) * 0.1) * smoothstep(12.0, uFogFar * 0.9, vDist) * 0.26;
+        col = mix(col, uFogColor * 1.04, mist);
+      }
       float fog = uUnder > 0.5 ? 1.0 - exp(-max(vDist - uFogNear, 0.0) * 3.0 / (uFogFar - uFogNear)) : smoothstep(uFogNear, uFogFar, vDist);
       vec3 vd = normalize(vWorld - cameraPosition);
       vec3 fogC = mix(uFogColor, uSunCol * 1.1, pow(max(dot(vd, uSunDir), 0.0), 6.0) * 0.45 * uDay * (1.0 - uUnder));
@@ -510,6 +537,25 @@ export class World {
         put(cx + dx, cy + dy, cz + dz, leaf, true);
       }
     };
+    // Natural canopy: an ellipsoid of leaves with a ragged, gappy outer shell.
+    const canopy = (cx, cy, cz, rx, ry, leaf, rag = 0.55) => {
+      const R = Math.ceil(Math.max(rx, ry));
+      for (let dy = -R; dy <= R; dy++) for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
+        const d = (dx * dx + dz * dz) / (rx * rx) + (dy * dy) / (ry * ry);
+        if (d > 1) continue;
+        const n = hash3(wx + (cx - tx) + dx, cy + dy, wz + (cz - tz) + dz, s);
+        if (d > 0.55 && n < rag * (d - 0.55) / 0.45) continue;
+        if (dy === -R && n < 0.5) continue;              // thinner underside
+        put(cx + dx, cy + dy, cz + dz, leaf, true);
+      }
+    };
+    // A limb that climbs outward from the trunk; returns where it ends.
+    const limb = (y0, ang, len, log) => {
+      const ddx = Math.round(Math.cos(ang)), ddz = Math.round(Math.sin(ang)) || (ddx ? 0 : 1);
+      let x = tx, y = y0, z = tz;
+      for (let i = 0; i < len; i++) { x += ddx; z += ddz; if (i % 2 === 1 || i === len - 1) y++; put(x, y, z, log, false); }
+      return [x, y, z];
+    };
     const trunk = (h, log) => { for (let y = gy + 1; y <= gy + h; y++) put(tx, y, tz, log, false); put(tx, gy, tz, B.DIRT, false); };
     const classic = (h, log, leaf, wide) => {
       for (let ly = gy + h - 2; ly <= gy + h + 1; ly++) {
@@ -522,14 +568,31 @@ export class World {
       trunk(h, log);
     };
     switch (t.kind) {
-      case 'oak': classic(4 + Math.floor(t.v * 30) % 3, B.LOG, B.LEAVES, 2); break;
-      case 'birch': classic(5 + Math.floor(t.v * 40) % 3, B.BIRCH_LOG, B.BIRCH_LEAVES, 2); break;
-      case 'bigoak': {
-        const h = 6 + Math.floor(rnd(1) * 3);
-        blob(tx, gy + h, tz, 3, B.LEAVES, 1.4);
-        blob(tx + (rnd(2) < 0.5 ? -2 : 2), gy + h - 2, tz + (rnd(3) < 0.5 ? -1 : 1), 2, B.LEAVES, 1.3);
+      case 'oak': {
+        // Rounded crown on a trunk with two or three limbs, each carrying its own leaf cluster.
+        const h = 5 + Math.floor(rnd(1) * 3), n = 2 + (rnd(2) < 0.5 ? 1 : 0), a0 = rnd(3) * Math.PI * 2;
         trunk(h, B.LOG);
-        put(tx + 1, gy + h - 3, tz, B.LOG, false); put(tx - 1, gy + h - 2, tz, B.LOG, false);
+        canopy(tx, gy + h, tz, 2.4 + rnd(4) * 0.7, 1.9 + rnd(5) * 0.4, B.LEAVES);
+        for (let i = 0; i < n; i++) { const e = limb(gy + h - 2 - (i % 2), a0 + i * (Math.PI * 2 / n) + rnd(6 + i) * 0.8, 2, B.LOG); canopy(e[0], e[1] + 1, e[2], 1.7 + rnd(8 + i) * 0.5, 1.4, B.LEAVES); }
+        if (rnd(12) < 0.4) put(tx + (rnd(13) < 0.5 ? 1 : -1), gy + 1, tz, B.LOG, false); // root flare
+        break;
+      }
+      case 'birch': {
+        // Tall pale trunk, narrow upright crown in two tiers.
+        const h = 6 + Math.floor(rnd(1) * 3);
+        trunk(h, B.BIRCH_LOG);
+        canopy(tx, gy + h - 1, tz, 1.9 + rnd(4) * 0.4, 2.3, B.BIRCH_LEAVES, 0.45);
+        canopy(tx, gy + h + 1, tz, 1.3, 1.4, B.BIRCH_LEAVES, 0.3);
+        if (rnd(5) < 0.6) { const e = limb(gy + h - 3, rnd(6) * Math.PI * 2, 1, B.BIRCH_LOG); canopy(e[0], e[1], e[2], 1.3, 1.1, B.BIRCH_LEAVES, 0.4); }
+        break;
+      }
+      case 'bigoak': {
+        // Old oak: buttressed base, thick limbs spreading wide, a broad layered crown.
+        const h = 7 + Math.floor(rnd(1) * 3), n = 3 + (rnd(2) < 0.5 ? 1 : 0), a0 = rnd(3) * Math.PI * 2;
+        trunk(h, B.LOG);
+        for (const [bx, bz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (rnd(20 + bx * 3 + bz) < 0.6) { put(tx + bx, gy + 1, tz + bz, B.LOG, false); put(tx + bx, gy, tz + bz, B.DIRT, false); }
+        canopy(tx, gy + h + 0.5 | 0, tz, 3.3, 2.3, B.LEAVES);
+        for (let i = 0; i < n; i++) { const e = limb(gy + h - 4 + (i % 3), a0 + i * (Math.PI * 2 / n) + rnd(6 + i) * 0.6, 3, B.LOG); canopy(e[0], e[1] + 1, e[2], 2.2 + rnd(8 + i) * 0.4, 1.6, B.LEAVES); }
         break;
       }
       case 'swampoak': {
@@ -681,7 +744,7 @@ export class World {
               a2 = aoV(sup, svp, occ(1, 1)); a3 = aoV(sum, svp, occ(-1, 1));
             }
             if (liquid && d === 1 && dir > 0) { emitWaterTop(wt, pos[0], pos[1], pos[2], tile, get(pos[0], pos[1] + 1, pos[2]) !== B.WATER ? 0.12 : 0, get); mask[n] = 0; continue; }
-            const flag = blk.emissive ? 5 : liquid ? (d === 1 && dir > 0 ? 4 : 6) : IS_LEAVES(a) ? 1 : 0;
+            const flag = blk.emissive ? 5 : liquid ? (d === 1 && dir > 0 ? 4 : 6) : IS_LEAVES(a) ? 1 : (d === 1 && dir > 0 && GRASSY.has(a)) ? 7 : 0;
             mask[n] = (tile + 1) | (a0 << 8) | (a1 << 10) | (a2 << 12) | (a3 << 14) |
               ((liquid || TYPE[a] === TRANSLUCENT ? 1 : 0) << 16) | (flag << 17) |
               ((liquid && (d !== 1 || dir > 0) && get(pos[0], pos[1] + 1, pos[2]) !== B.WATER ? 1 : 0) << 20);
