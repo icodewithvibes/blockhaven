@@ -1,6 +1,6 @@
 // Local player: movement, collision, swimming, flying, sneaking, fall damage.
 import * as THREE from '../vendor/three.module.min.js';
-import { B, SOLID } from './blocks.js';
+import { B, SOLID, IS_LADDER } from './blocks.js';
 
 const HALF = 0.3, EPS = 1e-4;
 
@@ -27,6 +27,13 @@ export class Player {
     const z0 = Math.floor(z - hw), z1 = Math.floor(z + hw - EPS);
     for (let yy = y0; yy <= y1; yy++) for (let zz = z0; zz <= z1; zz++) for (let xx = x0; xx <= x1; xx++)
     { const id = world.getBlock(xx, yy, zz); if (SOLID[id] || (this.waterWalk && id === B.WATER && yy + 1 <= y + 0.05 && this.speed > 7 && world.getBlock(xx, yy + 1, zz) !== B.WATER)) return true; }
+    return false;
+  }
+  // Inside a ladder's cell (feet or chest height)?
+  onLadderAt(world) {
+    const p = this.pos, hw = this.half * 0.8;
+    for (const yy of [p.y + 0.15, p.y + 1.1]) for (const [dx, dz] of [[0, 0], [-hw, -hw], [hw, -hw], [-hw, hw], [hw, hw]])
+      if (IS_LADDER(world.getBlock(Math.floor(p.x + dx), Math.floor(yy), Math.floor(p.z + dz)))) return true;
     return false;
   }
   supported(world, x, z) {
@@ -76,6 +83,7 @@ export class Player {
     if (webbed) speed *= 0.2;
     // Touching a wall? (for wall-crawling)
     const hw2 = this.half + 0.12;
+    this.onLadder = !this.flying && !this.inWater && this.onLadderAt(world);
     this.onWall = this.climb && !this.flying && (this.collides(world, p.x + hw2 - this.half, p.y + 0.1, p.z, 1) || this.collides(world, p.x - hw2 + this.half, p.y + 0.1, p.z, 1) || this.collides(world, p.x, p.y + 0.1, p.z + hw2 - this.half, 1) || this.collides(world, p.x, p.y + 0.1, p.z - hw2 + this.half, 1));
 
     if (this.flying) {
@@ -107,6 +115,8 @@ export class Player {
         v.y -= 28 * (this.gravMul ?? 1) * dt; if (v.y < -55) v.y = -55;
         if (input.jump && this.onGround) { v.y = 8.6 * Math.sqrt(Math.max(0.5, this.sizeMul)); this.onGround = false; }
         if (this.onWall) { v.y = input.jump || input.fwd > 0 ? 5 : input.sneak ? -3 : 0; }
+        // Ladders: forward or jump climbs, sneak holds on, otherwise slide down slowly.
+        else if (this.onLadder) { v.y = input.jump || input.fwd > 0 ? 3.4 : input.sneak ? 0 : Math.max(v.y, -2.4); }
         if (this.glide && !this.onGround && input.jump && v.y < 0) { v.y = Math.max(v.y, -2.2); v.x += fx * 9 * dt; v.z += fz * 9 * dt; const hs = Math.hypot(v.x, v.z); if (hs > 14) { v.x *= 14 / hs; v.z *= 14 / hs; } }
         if (webbed) v.y = Math.max(v.y, -2);
       }
@@ -133,8 +143,8 @@ export class Player {
     if (this.onGround && !this.keepBallistic) this.ballistic = false;
 
     // Fall damage.
-    if (this.onGround || this.inWater || this.flying || this.onWall || (this.glide && v.y > -3)) {
-      if (this.maxFallY !== null && survival && !this.inWater && !this.flying && !this.noFall && !this.onWall) {
+    if (this.onGround || this.inWater || this.flying || this.onWall || this.onLadder || (this.glide && v.y > -3)) {
+      if (this.maxFallY !== null && survival && !this.inWater && !this.flying && !this.noFall && !this.onWall && !this.onLadder) {
         const fall = (this.maxFallY - p.y) * (this.gravMul ?? 1);
         if (fall > 3.5 && this.onDamage) this.onDamage(Math.floor(fall - 3));
       }

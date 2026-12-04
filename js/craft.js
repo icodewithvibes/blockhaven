@@ -21,6 +21,13 @@ shaped(B.CRAFTING_TABLE, 1, ['PP', 'PP'], { P: B.PLANKS }, 'Basics');
 shaped(B.TORCH, 4, ['c', 'S'], { c: IT.COAL, S: IT.STICK }, 'Basics');
 shaped(B.FURNACE, 1, ['CCC', 'C C', 'CCC'], { C: ANY.C }, 'Basics');
 shaped(B.CHEST, 1, ['PPP', 'P P', 'PPP'], { P: B.PLANKS }, 'Basics');
+// --- working blocks ---
+shaped(B.DOOR, 3, ['PP', 'PP', 'PP'], { P: B.PLANKS }, 'Basics');
+shaped(B.TRAPDOOR, 2, ['PPP', 'PPP'], { P: B.PLANKS }, 'Basics');
+shaped(B.LADDER, 3, ['S S', 'SSS', 'S S'], { S: IT.STICK }, 'Basics');
+shaped(B.GATE, 1, ['SPS', 'SPS'], { S: IT.STICK, P: B.PLANKS }, 'Basics');
+shaped(B.BED, 1, ['WWR', 'PPP'], { W: B.WOOL_WHITE, R: B.WOOL_RED, P: B.PLANKS }, 'Basics');
+shaped(B.BED_BLUE, 1, ['WWB', 'PPP'], { W: B.WOOL_WHITE, B: B.WOOL_BLUE, P: B.PLANKS }, 'Basics');
 // --- tools: wood, stone, iron, gold, diamond ---
 const MATS = [[B.PLANKS, 0], [ANY.C, 1], [IT.IRON_INGOT, 2], [IT.GOLD_INGOT, 3], [IT.DIAMOND, 4]];
 for (const [m, tier] of MATS) {

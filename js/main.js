@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { BLOCKS, B, TYPE, SOLID, LIQUID, PLANT, CREATIVE_LIST, IS_LEAVES } from './blocks.js';
+import { BLOCKS, B, TYPE, SOLID, LIQUID, PLANT, CREATIVE_LIST, IS_LEAVES, IS_DOOR, IS_BED, IS_GATE, IS_TRAPDOOR } from './blocks.js';
 import { buildTiles, makeIcons, makeCracks, blockColors } from './textures.js';
 import { World, CS, H, makeBlockMaterials, buildBlockGeometry, BIOMES } from './world.js';
 import { Player } from './player.js';
@@ -549,7 +549,7 @@ function saveWorld() {
   const p = G.player;
   const data = {
     v: 1, seed: G.seed, mode: G.mode, time: G.time, edits: [], inv: G.inv.toJSON(), mobs: G.dim === 'earth' ? mobs.serialize() : G.dimMobs.earth || [],
-    player: { x: p.pos.x, y: p.pos.y, z: p.pos.z, yaw: p.yaw, pitch: p.pitch, flying: p.flying, health: p.health }, surv: surv.toJSON(), furnaces: [...G.furnaces],
+    player: { x: p.pos.x, y: p.pos.y, z: p.pos.z, yaw: p.yaw, pitch: p.pitch, flying: p.flying, health: p.health }, surv: surv.toJSON(), furnaces: [...G.furnaces], chests: [...G.chests], bed: G.bed,
     talk: talk.toJSON(), dim: G.dim, earthPos: G.earthPos, journey: journey.toJSON(), mask: !!G.mask,
   };
   const dims = { ...G.dimEdits, [G.dim]: G.world.serializeEdits() };
@@ -571,7 +571,7 @@ function startWorld(o) {
   G.inv = new Inventory();
   if (o.inv) G.inv.load(o.inv); else if (G.mode === 'creative') G.inv.setCreativeDefaults();
   surv.reset(); surv.crops = []; if (o.surv) surv.load(o.surv);
-  G.furnaces = new Map(o.furnaces || []);
+  G.furnaces = new Map(o.furnaces || []); G.chests = new Map(o.chests || []); G.bed = o.bed || null;
   const p = G.player = new Player();
   p.onDamage = n => damage(n); p.onStep = () => stepSound();
   mobs.clear(); mobs.authority = !G.isClient; G.riding = null;
@@ -612,7 +612,7 @@ function safeGround(x0, z0) {
 function finishLoading() {
   const p = G.player;
   if (G.needSpawn) {
-    const sp = safeGround(Math.floor(p.pos.x), Math.floor(p.pos.z));
+    const sp = (G.toBed && bedSpot()) || safeGround(Math.floor(p.pos.x), Math.floor(p.pos.z)); G.toBed = false;
     p.pos.set(sp.x + 0.5, sp.y, sp.z + 0.5); G.needSpawn = false;
   }
   G.state = 'playing';
@@ -643,7 +643,9 @@ function swing() { G.swingCount++; G.fpSwing = 0; G.wantSwing = true; }
 function breakBlock(hit) {
   const id = hit.id, w = G.world;
   if (G.mode === 'survival' && BLOCKS[id].hardness === Infinity) return;
-  if (id === B.CHEST) { lootChest(hit.x, hit.y, hit.z); spawnBreak(hit.x, hit.y, hit.z, id); return; }
+  if (id === B.CHEST) spillChest(hit.x, hit.y, hit.z);
+  const mate = partnerOf(hit.x, hit.y, hit.z, id);
+  if (mate) { w.setBlock(mate.x, mate.y, mate.z, 0); net.sendBlock(mate.x, mate.y, mate.z, 0); }
   if (id === B.FURNACE) { const k = hit.x + ',' + hit.y + ',' + hit.z, f = G.furnaces.get(k); if (f) { for (const st of [f.in, f.fuel, f.out]) if (st) mobs.dropItem(st.id, st.count, hit.x + 0.5, hit.y + 0.6, hit.z + 0.5, true); G.furnaces.delete(k); } }
   w.setBlock(hit.x, hit.y, hit.z, 0);
   net.sendBlock(hit.x, hit.y, hit.z, 0);
@@ -662,20 +664,111 @@ function toolBroke(id) {
   const h = powerCtx.handPos(); fx.burst(h.x, h.y, h.z, [0.7, 0.6, 0.5], 12, 3, { glow: false, grav: 12, life: 0.5 });
 }
 
+// ----- Working blocks: doors, trapdoors, gates, ladders, beds -----
+const usable = id => IS_DOOR(id) || IS_GATE(id) || IS_TRAPDOOR(id) || IS_BED(id);
+function someoneIn(x, y, z) {
+  const hits = (px, py, pz, h) => x + 1 > px - 0.3 && x < px + 0.3 && y + 1 > py && y < py + h && z + 1 > pz - 0.3 && z < pz + 0.3;
+  const p = G.player;
+  if (hits(p.pos.x, p.pos.y, p.pos.z, p.height)) return true;
+  for (const r of G.remotes.values()) if (hits(r.pos.x, r.pos.y, r.pos.z, 1.8)) return true;
+  return false;
+}
+// What placing `id` at (x, y, z) really puts down: doors get their top half, beds their head, and doors, gates
+// and ladders turn to face the way you are looking (or the wall you clicked). Null if there's no room.
+function orient(id, x, y, z, hit) {
+  const p = G.player, fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), alongX = Math.abs(fx) > Math.abs(fz);
+  const free = (a, b, c) => { const v = G.world.getBlock(a, b, c); return !v || TYPE[v] === LIQUID || TYPE[v] === PLANT; };
+  if (id === B.DOOR) { if (y + 1 >= H || !free(x, y + 1, z)) return null; const d = B.DOOR + (alongX ? 1 : 0); return [[x, y, z, d], [x, y + 1, z, d + 4]]; }
+  if (id === B.GATE) return [[x, y, z, B.GATE + (alongX ? 1 : 0)]];
+  if (id === B.LADDER) {
+    const side = hit.nx ? (hit.nx > 0 ? 0 : 1) : hit.nz ? (hit.nz > 0 ? 2 : 3) : alongX ? (fx > 0 ? 1 : 0) : (fz > 0 ? 3 : 2);
+    return [[x, y, z, B.LADDER + side]];
+  }
+  if (id === B.BED || id === B.BED_BLUE) {
+    const hx = x + (alongX ? Math.sign(fx) : 0), hz = z + (alongX ? 0 : Math.sign(fz));
+    if (!free(hx, y, hz)) { toast('Not enough room for a bed'); return null; }
+    return [[x, y, z, id], [hx, y, hz, id + 1]];
+  }
+  return [[x, y, z, id]];
+}
+// The other half of a two-block thing (door top/bottom, bed head/foot), if there is one.
+function partnerOf(x, y, z, id) {
+  const g = (a, b, c) => G.world.getBlock(a, b, c);
+  if (IS_DOOR(id)) { const up = id - B.DOOR >= 4, yy = up ? y - 1 : y + 1; return IS_DOOR(g(x, yy, z)) ? { x, y: yy, z } : null; }
+  if (IS_BED(id)) {
+    const want = (id - B.BED) % 2 ? id - 1 : id + 1;
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (g(x + dx, y, z + dz) === want) return { x: x + dx, y, z: z + dz };
+  }
+  return null;
+}
+function useBlock(hit) {
+  const { x, y, z, id } = hit;
+  if (IS_BED(id)) { sleepIn(x, y, z); return; }
+  let cells;
+  const flip = (n, base) => base + ((n - base) ^ 2); // the 'open' bit of a door or gate id
+  if (IS_DOOR(id)) { const m = partnerOf(x, y, z, id); cells = [[x, y, z, flip(id, B.DOOR)]]; if (m) cells.push([m.x, m.y, m.z, flip(G.world.getBlock(m.x, m.y, m.z), B.DOOR)]); }
+  else if (IS_GATE(id)) cells = [[x, y, z, flip(id, B.GATE)]];
+  else cells = [[x, y, z, id === B.TRAPDOOR ? B.TRAPDOOR_OPEN : B.TRAPDOOR]];
+  // Don't shut a door on someone standing in the doorway.
+  if (cells.some(([a, b, c, n]) => SOLID[n] && someoneIn(a, b, c))) return;
+  for (const [a, b, c, n] of cells) powerCtx.setBlock(a, b, c, n);
+  const opening = !SOLID[cells[0][3]];
+  playSound('wood', 'place'); playTone(opening ? 150 : 110, 0.09, 'triangle', 0.05);
+}
+// Sleep (at night only): skips to morning and makes this bed your spawn point.
+function sleepIn(x, y, z) {
+  if (G.dim !== 'earth') { toast('You can\'t sleep here: there is no night to skip.'); return; }
+  G.bed = { x, y, z };
+  if (dayAmount() > 0.45) { toast('Spawn point set. You can only sleep at night.'); return; }
+  if (net.online && net.role !== 'host') { toast('Spawn point set. Only the host can sleep the night away.'); return; }
+  if (G.sleeping) return;
+  G.sleeping = true;
+  let f = document.getElementById('sleepFade');
+  if (!f) { f = document.createElement('div'); f.id = 'sleepFade'; f.style.cssText = 'position:fixed;inset:0;background:#05060c;opacity:0;pointer-events:none;transition:opacity 1.1s ease;z-index:50;display:flex;align-items:center;justify-content:center;color:#cfd6ff;font:600 22px system-ui'; document.body.appendChild(f); }
+  f.textContent = 'Zzz…'; requestAnimationFrame(() => (f.style.opacity = 1));
+  setTimeout(() => {
+    G.time = 0.02; if (G.mode === 'survival') G.player.health = Math.min(20, G.player.health + 6);
+    if (net.online) net.broadcast?.({ t: 'time', v: G.time });
+    f.style.opacity = 0; G.sleeping = false; toast('Good morning! Your bed is your new spawn point.');
+  }, 1700);
+}
+// A free spot next to your bed to wake up in (on the bed itself if it's boxed in). Null if the bed is gone.
+function bedSpot() {
+  const b = G.bed; if (!b || !IS_BED(G.world.getBlock(b.x, b.y, b.z))) { if (b) toast('Your bed was missing or blocked.'); G.bed = null; return null; }
+  const W = G.world, open = (x, y, z) => !W.isSolid(x, y, z) && !W.isSolid(x, y + 1, z) && W.getBlock(x, y, z) !== B.WATER;
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1], [2, 0], [-2, 0], [0, 2], [0, -2]]) {
+    const x = b.x + dx, z = b.z + dz;
+    if (open(x, b.y, z) && W.isSolid(x, b.y - 1, z) && !IS_BED(W.getBlock(x, b.y, z))) return { x, y: b.y, z };
+  }
+  return { x: b.x, y: b.y + 1, z: b.z };
+}
+// Chests keep what you put in them. A chest the world made starts with its treasure in it.
+function chestSlots(x, y, z) {
+  const k = x + ',' + y + ',' + z;
+  if (!G.chests.has(k)) {
+    const slots = Array(27).fill(null), loot = chestLoot(G.world, x, y, z);
+    loot.forEach((it, i) => { slots[(i * 7 + 4) % 27] = newStack(it.id, it.count); });
+    G.chests.set(k, slots);
+    if (loot.some(l => l.id === ITEM_DOOM_SHARD)) setTimeout(() => toast('A Doom Shard pulses green in this chest... Collect all 3 and follow the green light in the sky.'), 300);
+  }
+  return G.chests.get(k);
+}
+function spillChest(x, y, z) {
+  for (const st of chestSlots(x, y, z)) if (st) mobs.dropItem(st.id, st.count, x + 0.5, y + 0.6, z + 0.5, true);
+  G.chests.delete(x + ',' + y + ',' + z);
+}
+
 function placeBlock(hit) {
   const s = G.inv.selected(); if (!s || isItem(s.id)) return false;
   const x = hit.x + hit.nx, y = hit.y + hit.ny, z = hit.z + hit.nz;
   if (y < 0 || y >= H || !G.world.isLoaded(x, z)) return false;
   const cur = G.world.getBlock(x, y, z);
   if (cur && TYPE[cur] !== LIQUID && TYPE[cur] !== PLANT) return false;
-  if (SOLID[s.id]) {
-    const hits = (px, py, pz, h) => x + 1 > px - 0.3 && x < px + 0.3 && y + 1 > py && y < py + h && z + 1 > pz - 0.3 && z < pz + 0.3;
-    const p = G.player;
-    if (hits(p.pos.x, p.pos.y, p.pos.z, p.height)) return false;
-    for (const r of G.remotes.values()) if (hits(r.pos.x, r.pos.y, r.pos.z, 1.8)) return false;
-  }
-  G.world.setBlock(x, y, z, s.id);
-  net.sendBlock(x, y, z, s.id);
+  const put = orient(s.id, x, y, z, hit);
+  if (!put) return false;
+  if (put.some(([px, py, pz, pid]) => SOLID[pid] && someoneIn(px, py, pz))) return false;
+  for (const [px, py, pz, pid] of put) { G.world.setBlock(px, py, pz, pid); net.sendBlock(px, py, pz, pid); }
+  if (s.id === B.CHEST) G.chests.set(x + ',' + y + ',' + z, Array(27).fill(null)); // a chest you place starts empty
   playSound(BLOCKS[s.id].sound, 'place');
   if (G.mode === 'survival') G.inv.consumeSelected();
   return true;
@@ -740,7 +833,7 @@ function updateInteraction(dt) {
   // Using / placing
   const usingNow = (G.mouseR || G.keyPlace) && locked;
   const selNow = G.inv.selected(), selId = selNow ? selNow.id : 0;
-  const onStation = hit && !mobFirst && (hit.id === B.CHEST || hit.id === B.CRAFTING_TABLE || hit.id === B.FURNACE || ALTARS[hit.id]);
+  const onStation = hit && !mobFirst && (hit.id === B.CHEST || hit.id === B.CRAFTING_TABLE || hit.id === B.FURNACE || ALTARS[hit.id] || usable(hit.id));
   if (usingNow && G.mode === 'survival' && ITEMS[selId] && ITEMS[selId].kind === 'food' && !onStation && !(mobFirst && mh.mob.info.npc)) {
     if (surv.canEat(selId)) {
       G.eatT = (G.eatT || 0) + dt; G.eating = true;
@@ -768,7 +861,8 @@ function updateInteraction(dt) {
       } else toast('Plant seeds on farmland (use a hoe on grass or dirt)');
       return;
     }
-    if (hit && !mobFirst && hit.id === B.CHEST) { lootChest(hit.x, hit.y, hit.z); swing(); G.placeCD = 0.4; return; }
+    if (hit && !mobFirst && hit.id === B.CHEST) { openInventory(3, 'chest'); G.placeCD = 0.4; return; }
+    if (hit && !mobFirst && usable(hit.id) && !(G.player.sneak && id && !isItem(id))) { useBlock(hit); swing(); G.placeCD = 0.3; return; }
     if (hit && !mobFirst && ALTARS[hit.id]) { useAltar(hit); G.placeCD = 0.8; return; }
     if (mobFirst && !mh.mob.isBoss) {
       const m = mh.mob;
@@ -815,7 +909,8 @@ function die() {
   showScreen('scrDeath');
 }
 function respawn() {
-  const s = G.world.findSpawn(); const p = G.player;
+  const b = G.dim === 'earth' && G.bed, s = b ? { x: b.x + 0.5, y: b.y, z: b.z + 0.5 } : G.world.findSpawn(); const p = G.player;
+  G.toBed = !!b;
   p.pos.set(s.x, s.y + 1, s.z); p.vel.set(0, 0, 0); p.health = 20; p.maxFallY = null; surv.reset();
   G.needSpawn = true; G.state = 'loading'; showScreen('scrLoading'); $('loadingText').textContent = 'Respawning…';
 }
@@ -1210,13 +1305,13 @@ let cursorStack = null;
 // ---------------- Inventory, crafting, furnace & the creative block index ----------------
 const craftGrid = new Array(9).fill(null);
 let gridW = 2, station = null, hoverId = 0, cTab = 'Building', bookOnlyCan = false;
-G.furnaces = new Map();
+G.furnaces = new Map(); G.chests = new Map(); G.bed = null;
 const isTool = id => ITEMS[id] && ITEMS[id].kind === 'tool';
 const newStack = (id, count, dur) => { const st = { id, count }; if (isTool(id)) st.dur = dur ?? ITEMS[id].dur; return st; };
 function openInventory(n = 2, kind) {
   G.expectUnlock = true; document.exitPointerLock();
   gridW = n === 3 ? 3 : 2;
-  station = kind === 'furnace' ? furnaceAtAim() : null;
+  station = kind === 'furnace' ? furnaceAtAim() : kind === 'chest' ? chestAtAim() : null;
   showScreen('scrInv'); renderInventory();
   if (G.mode === 'creative') setTimeout(() => $('cSearch').focus({ preventScroll: true }), 30);
 }
@@ -1225,6 +1320,11 @@ function furnaceAtAim() {
   const k = hit.x + ',' + hit.y + ',' + hit.z;
   if (!G.furnaces.has(k)) G.furnaces.set(k, { in: null, fuel: null, out: null, burn: 0, burnMax: 1, prog: 0 });
   return { key: k, f: G.furnaces.get(k) };
+}
+function chestAtAim() {
+  const hit = G.world.raycast(eyePos(tmpV), lookDir(dirV), 6); if (!hit || hit.id !== B.CHEST) return null;
+  playTone(240, 0.12, 'triangle', 0.05);
+  return { key: hit.x + ',' + hit.y + ',' + hit.z, chest: chestSlots(hit.x, hit.y, hit.z) };
 }
 function closeInventory(relock) {
   for (let i = 0; i < 9; i++) if (craftGrid[i]) { giveOrDrop(craftGrid[i]); craftGrid[i] = null; }
@@ -1237,7 +1337,7 @@ function giveOrDrop(st) { const left = G.inv.add(st.id, st.count, st.dur); if (l
 
 // ----- creative index -----
 const CATS = {
-  Building: id => !isItem(id) && [B.STONE, B.COBBLE, B.MOSSY_COBBLE, B.PLANKS, B.BRICK, B.GLASS, B.SANDSTONE, B.STONE_BRICK, B.CRACKED_BRICK, B.MOSSY_BRICK, B.CHISELED, B.OBSIDIAN, B.PATH, B.HAY, B.SNOW_BLOCK, B.PACKED_ICE, B.BEDROCK, B.DOOM_STEEL, B.DOOM_TRIM, B.FARMLAND].includes(id),
+  Building: id => !isItem(id) && [B.STONE, B.COBBLE, B.MOSSY_COBBLE, B.PLANKS, B.BRICK, B.GLASS, B.SANDSTONE, B.STONE_BRICK, B.CRACKED_BRICK, B.MOSSY_BRICK, B.CHISELED, B.OBSIDIAN, B.PATH, B.HAY, B.SNOW_BLOCK, B.PACKED_ICE, B.BEDROCK, B.DOOM_STEEL, B.DOOM_TRIM, B.FARMLAND, B.DOOR, B.TRAPDOOR, B.LADDER, B.GATE, B.BED, B.BED_BLUE].includes(id),
   Nature: id => !isItem(id) && ([B.GRASS, B.DIRT, B.SAND, B.GRAVEL, B.SNOW, B.ICE, B.CACTUS, B.PUMPKIN, B.MELON, B.RED_SAND, B.DRY_GRASS, B.LUSH_GRASS, B.SWAMP_GRASS, B.WATER, B.TERRA_ORANGE, B.TERRA_RED, B.TERRA_YELLOW, B.TERRA_WHITE, B.TERRA_BROWN].includes(id) || IS_LEAVES(id) || [B.LOG, B.BIRCH_LOG, B.SPRUCE_LOG, B.JUNGLE_LOG, B.ACACIA_LOG].includes(id) || (TYPE[id] === PLANT && id !== B.TORCH && id !== B.WEB)),
   'Ores & Gems': id => [B.COAL, B.IRON, B.GOLD_ORE, B.DIAMOND_ORE, B.GOLD_BLOCK, B.DIAMOND_BLOCK, IT.COAL, IT.IRON_INGOT, IT.GOLD_INGOT, IT.DIAMOND].includes(id),
   'Light & Deco': id => [B.GLOW, B.LANTERN, B.TORCH, B.BOOKSHELF, B.CHEST, B.CRAFTING_TABLE, B.FURNACE, B.WEB, B.WOOL_WHITE, B.WOOL_RED, B.WOOL_BLUE, B.WOOL_YELLOW, B.WOOL_GREEN, B.WOOL_BLACK].includes(id),
@@ -1282,7 +1382,7 @@ function tickFurnaces(dt) {
     else f.prog = Math.max(0, f.prog - dt * 2);
     if (!f.in && !f.fuel && !f.out && f.burn <= 0) { const [x, y, z] = k.split(',').map(Number); if (G.world.getBlock(x, y, z) !== B.FURNACE) G.furnaces.delete(k); }
   }
-  if (station && !$('scrInv').classList.contains('hidden')) {
+  if (station && station.f && !$('scrInv').classList.contains('hidden')) {
     const f = station.f; $('fFlame').style.setProperty('--k', f.burn > 0 ? (f.burn / f.burnMax).toFixed(3) : 0); $('fArrow').style.setProperty('--k', (f.prog / SMELT_TIME).toFixed(3));
   }
 }
@@ -1295,14 +1395,17 @@ function sHTML(st, key, extra = '') {
   return `<div class="slot${extra}" data-k="${key}" title="${nameOf(st.id)}"><img src="${ICONS[st.id]}">${n}${dur}</div>`;
 }
 function renderInventory() {
-  const inv = G.inv, creative = G.mode === 'creative';
+  const inv = G.inv, creative = G.mode === 'creative' && !(station && station.chest);
   $('creativeBox').classList.toggle('hidden', !creative);
   $('survBox').classList.toggle('hidden', creative);
-  $('invTitle').textContent = creative ? 'Block Index' : station ? 'Furnace' : gridW === 3 ? 'Crafting Table' : 'Inventory';
+  $('invTitle').textContent = creative ? 'Block Index' : station ? (station.chest ? 'Chest' : 'Furnace') : gridW === 3 ? 'Crafting Table' : 'Inventory';
   if (creative) renderCreative();
   else {
     $('invMain').innerHTML = inv.slots.slice(9).map((st, i) => sHTML(st, 'inv:' + (i + 9))).join('');
-    if (station) {
+    if (station && station.chest) {
+      $('craftArea').innerHTML = `<div class="chestgrid" style="display:grid;grid-template-columns:repeat(9,auto);gap:2px;justify-content:center">${station.chest.map((st, i) => sHTML(st, 'ch:' + i)).join('')}</div>
+        <p class="muted small">Shift-click moves a stack between the chest and your bag.</p>`;
+    } else if (station) {
       const f = station.f;
       $('craftArea').innerHTML = `<div class="furnace"><div class="fcol">${sHTML(f.in, 'fin')}<div id="fFlame" class="flame"></div>${sHTML(f.fuel, 'ffuel')}</div><div id="fArrow" class="arrow prog">➜</div>${sHTML(f.out, 'fout', ' big')}</div>
         <p class="muted small">Top: what to smelt (ores, sand, raw meat, logs…) · Bottom: fuel (coal, wood)</p>`;
@@ -1337,19 +1440,25 @@ function renderCursor() {
 // ----- slot access -----
 function getSlot(k) {
   const [a, i] = k.split(':'); const f = station && station.f;
-  if (a === 'inv') return G.inv.slots[+i]; if (a === 'grid') return craftGrid[+i];
+  if (a === 'inv') return G.inv.slots[+i]; if (a === 'grid') return craftGrid[+i]; if (a === 'ch') return station.chest[+i];
   if (a === 'fin') return f.in; if (a === 'ffuel') return f.fuel; if (a === 'fout') return f.out; return null;
 }
 function setSlot(k, st) {
   const [a, i] = k.split(':'); const f = station && station.f;
   if (st && st.count <= 0) st = null;
-  if (a === 'inv') G.inv.slots[+i] = st; else if (a === 'grid') craftGrid[+i] = st;
+  if (a === 'inv') G.inv.slots[+i] = st; else if (a === 'grid') craftGrid[+i] = st; else if (a === 'ch') station.chest[+i] = st;
   else if (a === 'fin') f.in = st; else if (a === 'ffuel') f.fuel = st; else if (a === 'fout') f.out = st;
 }
 function quickMove(k) {
   const st = getSlot(k); if (!st) return;
   const [a, i] = k.split(':');
-  if (a === 'inv' && station) {
+  if (a === 'inv' && station && station.chest) {
+    const c = station.chest; let n = st.count;
+    if (!isTool(st.id)) for (let j = 0; j < 27 && n; j++) { const t = c[j]; if (t && t.id === st.id && t.count < maxStack(st.id)) { const m = Math.min(n, maxStack(st.id) - t.count); t.count += m; n -= m; } }
+    for (let j = 0; j < 27 && n; j++) if (!c[j]) { c[j] = newStack(st.id, n, st.dur); n = 0; }
+    setSlot(k, n ? newStack(st.id, n, st.dur) : null); return;
+  }
+  if (a === 'inv' && station && station.f) {
     const target = SMELT.has(st.id) ? 'fin' : FUEL.has(st.id) ? 'ffuel' : null;
     if (target) { const t = getSlot(target); if (!t) { setSlot(target, st); setSlot(k, null); return; } if (t.id === st.id) { const m = Math.min(st.count, maxStack(st.id) - t.count); t.count += m; st.count -= m; setSlot(k, st.count ? st : null); return; } }
   }
@@ -1412,7 +1521,7 @@ $('scrInv').addEventListener('mousedown', e => {
   }
   const sl = e.target.closest('[data-k]');
   if (!sl) return;
-  if (G.mode === 'creative') { const [a, i] = sl.dataset.k.split(':'); if (a === 'inv' && +i < 9) { if (e.button === 2 || e.shiftKey) inv.slots[+i] = null; else inv.sel = +i; inv.touch(); renderInventory(); } return; }
+  if (G.mode === 'creative' && !(station && station.chest)) { const [a, i] = sl.dataset.k.split(':'); if (a === 'inv' && +i < 9) { if (e.button === 2 || e.shiftKey) inv.slots[+i] = null; else inv.sel = +i; inv.touch(); renderInventory(); } return; }
   clickSlot(sl.dataset.k, e.button, e.shiftKey);
   inv.touch(); renderInventory(); moveCursor(e);
 });

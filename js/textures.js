@@ -518,7 +518,75 @@ Object.assign(PAINT, {
       k.set(x, y, k.vary(c, 0.07));
     }
   },
+  // ----- Working blocks -----
+  // Door: framed planks with a panel below and a four-pane window above.
+  door_lo: k => doorTile(k, false),
+  door_hi: k => doorTile(k, true),
+  trapdoor: k => {
+    const wood = [150, 112, 66];
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const frame = x < 2 || x > 13 || y < 2 || y > 13, bar = y === 7 || y === 8;
+      const hole = !frame && !bar && (x === 4 || x === 5 || x === 10 || x === 11);
+      if (hole) { k.set(x, y, [0, 0, 0], 0); continue; }
+      k.set(x, y, k.vary(k.mul(wood, frame ? (x === 0 || y === 0 ? 1.15 : x === 15 || y === 15 ? 0.7 : 0.92) : bar ? 0.85 : 1.04), 0.08));
+    }
+    for (const [x, y] of [[1, 1], [14, 1], [1, 14], [14, 14]]) k.set(x, y, [70, 70, 76]);
+  },
+  ladder: k => {
+    k.clear();
+    const c = [138, 100, 58];
+    for (let y = 0; y < S; y++) for (const x of [1, 2, 13, 14]) k.set(x, y, k.vary(k.mul(c, x === 1 || x === 13 ? 1.12 : 0.8), 0.08));
+    for (const y0 of [2, 6, 10, 14]) for (let x = 3; x < 13; x++) { k.set(x, y0, k.vary(k.mul(c, 1.08), 0.08)); k.set(x, y0 + 1, k.vary(k.mul(c, 0.72), 0.08)); }
+  },
+  bed_head: k => {
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const pillow = x > 1 && x < 14 && y > 2 && y < 13, edge = pillow && (x === 2 || x === 13 || y === 3 || y === 12);
+      k.set(x, y, k.vary(pillow ? (edge ? [212, 212, 216] : [244, 244, 246]) : [228, 226, 220], 0.04));
+    }
+  },
+  bed_foot: k => blanket(k, [176, 46, 38]),
+  bed_foot_blue: k => blanket(k, [52, 70, 168]),
+  bed_side: k => bedSide(k, [176, 46, 38]),
+  bed_side_blue: k => bedSide(k, [52, 70, 168]),
+  gate: k => {
+    k.clear();
+    const c = [150, 112, 66];
+    for (let y = 2; y < 14; y++) for (const x of [0, 1, 14, 15, 7, 8]) if (x < 2 || x > 13 || (y > 3 && y < 12)) k.set(x, y, k.vary(k.mul(c, x === 0 || x === 14 || x === 7 ? 1.12 : 0.8), 0.08));
+    for (const y0 of [4, 9]) for (let x = 2; x < 14; x++) for (let y = y0; y < y0 + 3; y++) k.set(x, y, k.vary(k.mul(c, y === y0 ? 1.1 : y === y0 + 2 ? 0.75 : 0.95), 0.08));
+  },
 });
+function doorTile(k, upper) {
+  const wood = [150, 108, 62];
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const frame = x < 2 || x > 13 || (upper ? y < 2 : y > 13);
+    let c = k.mul(wood, frame ? (x === 0 ? 1.15 : x === 15 ? 0.7 : 0.95) : ((x >> 2) % 2 ? 1.04 : 0.96));
+    if (!frame && ((x & 3) === 3)) c = k.mul(wood, 0.78); // plank seams
+    if (upper && !frame && y > 2 && y < 12 && x > 2 && x < 13) {
+      const mull = x === 7 || x === 8 || y === 7;
+      if (mull) c = k.mul(wood, 0.85);
+      else { k.set(x, y, (x + y) % 6 === 0 ? [214, 236, 246] : [0, 0, 0], (x + y) % 6 === 0 ? 220 : 0); continue; }
+    }
+    if (!upper && !frame && (y === 3 || y === 11) && x > 2 && x < 13) c = k.mul(wood, 0.75); // panel rails
+    k.set(x, y, k.vary(c, 0.07));
+  }
+  if (!upper) { k.set(12, 1, [210, 180, 70]); k.set(12, 2, [150, 120, 40]); k.set(11, 1, [180, 150, 50]); } // handle (top of the lower half)
+}
+function blanket(k, c) {
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const hem = y === 0 || y === 15 || x === 0 || x === 15, fold = y === 1 || y === 2;
+    k.set(x, y, k.vary(hem ? k.mul(c, 0.72) : fold ? [236, 234, 228] : (x + y) % 4 === 0 ? k.mul(c, 0.88) : c, 0.05));
+  }
+}
+function bedSide(k, c) {
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    // The bed box covers 3..9 px from the bottom: blanket over a wooden frame, legs below.
+    const v = 15 - y; let col;
+    if (v >= 6) col = k.mul(c, v === 6 ? 0.75 : 1);
+    else if (v >= 3) col = k.mul([150, 108, 62], v === 5 ? 1.12 : v === 3 ? 0.7 : 1);
+    else col = [120, 86, 50];
+    k.set(x, y, k.vary(col, 0.06));
+  }
+}
 const WOOL = { white: [232, 232, 232], red: [176, 46, 38], blue: [52, 70, 168], yellow: [240, 190, 40], green: [86, 140, 40], black: [30, 30, 34] };
 for (const [n, c] of Object.entries(WOOL)) {
   PAINT['wool_' + n] = k => {
@@ -559,6 +627,8 @@ export function makeIcons() {
     const c = document.createElement('canvas'); c.width = c.height = 64;
     const g = c.getContext('2d'); g.imageSmoothingEnabled = false;
     if (TYPE[b.id] === PLANT) { g.drawImage(tc[b.side], 4, 4, 56, 56); icons[b.id] = c.toDataURL(); continue; }
+    // Flat sprite icons (doors are two tiles stacked, half width).
+    if (b.icon) { const n = b.icon.length; b.icon.forEach((t, i) => g.drawImage(tc[t], n > 1 ? 18 : 4, n > 1 ? 4 + i * 28 : 4, n > 1 ? 28 : 56, n > 1 ? 28 : 56)); icons[b.id] = c.toDataURL(); continue; }
     const k = 64 / 32;
     const face = (img, a, bb, cc, dd, e, f, shade) => {
       g.setTransform(a * k, bb * k, cc * k, dd * k, e * k, f * k);

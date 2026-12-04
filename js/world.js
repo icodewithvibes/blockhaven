@@ -1,6 +1,6 @@
 // Chunked voxel world: biome terrain, caves, trees, plants, structures, greedy meshing and raycasting.
 import * as THREE from '../vendor/three.module.min.js';
-import { BLOCKS, B, TYPE, OPQ, SOLID, LIQUID, OPAQUE, TRANSLUCENT, PLANT, IS_LEAVES } from './blocks.js';
+import { BLOCKS, B, TYPE, OPQ, SOLID, LIQUID, OPAQUE, TRANSLUCENT, PLANT, SHAPE, IS_LEAVES } from './blocks.js';
 import { Simplex, hash3 } from './noise.js';
 import { stampStructures, inVillage } from './structures.js';
 import { generatePlanet, stampCrash, nearCrash, planetHeight, planetSpawn } from './space.js';
@@ -400,10 +400,49 @@ function emitBlades(b, x, y, z, tile, wx, wz) {
   }
 }
 
+// Shaped blocks (doors, ladders, beds, trapdoors, gates): a few boxes each, BLOCKS[id].boxes in 16ths of a block.
+function emitBoxes(b, x, y, z, blk, light) {
+  const cl = t => Math.min(0.999, Math.max(0.001, t));
+  for (const bx of blk.boxes) {
+    const lo = [bx[0] / 16, bx[1] / 16, bx[2] / 16], hi = [bx[3] / 16, bx[4] / 16, bx[5] / 16];
+    for (let d = 0; d < 3; d++) for (const dir of [1, -1]) {
+      const u = (d + 1) % 3, v = (d + 2) % 3, tile = d === 1 ? (dir > 0 ? blk.top : blk.bottom) : blk.side;
+      const c = [lo.slice(), lo.slice(), lo.slice(), lo.slice()];
+      for (const k of c) k[d] = dir > 0 ? hi[d] : lo[d];
+      c[1][u] = hi[u]; c[2][u] = hi[u]; c[2][v] = hi[v]; c[3][v] = hi[v];
+      const i = b.n;
+      for (const k of c) {
+        b.pos.push(x + k[0], y + k[1], z + k[2]);
+        b.uv.push(cl(d === 0 ? k[2] : k[0]), cl(d === 1 ? k[2] : k[1])); // same projection as emitQuad
+        b.data.push(tile, 1 + 2 * light, 0);
+      }
+      if (dir > 0) b.idx.push(i, i + 1, i + 2, i, i + 2, i + 3); else b.idx.push(i, i + 2, i + 1, i, i + 3, i + 2);
+      b.n += 4;
+    }
+  }
+}
+
+// Does the ray o + t*d (t >= 0) pass through any of a shaped block's boxes (in 16ths) at cell (x, y, z)?
+function rayHitsBoxes(o, d, x, y, z, boxes) {
+  const O = [o.x - x, o.y - y, o.z - z], D = [d.x, d.y, d.z];
+  for (const bx of boxes) {
+    let t0 = 0, t1 = Infinity;
+    for (let k = 0; k < 3 && t0 <= t1; k++) {
+      const lo = bx[k] / 16, hi = bx[k + 3] / 16;
+      if (Math.abs(D[k]) < 1e-9) { if (O[k] < lo || O[k] > hi) t1 = -1; continue; }
+      let a = (lo - O[k]) / D[k], b = (hi - O[k]) / D[k]; if (a > b) [a, b] = [b, a];
+      t0 = Math.max(t0, a); t1 = Math.min(t1, b);
+    }
+    if (t0 <= t1) return true;
+  }
+  return false;
+}
+
 // Single cube geometry, used for the held block and dropped items.
 export function buildBlockGeometry(id) {
   const blk = BLOCKS[id], b = new Builder();
   if (TYPE[id] === PLANT) { emitCross(b, -0.5, -0.5, -0.5, blk.side); return b.geometry(); }
+  if (TYPE[id] === SHAPE) { emitBoxes(b, -0.5, -0.5, -0.5, blk, 0); return b.geometry(); }
   const full = [3, 3, 3, 3];
   for (let d = 0; d < 3; d++) for (const dir of [1, -1]) {
     const p = [0, 0, 0]; p[d] = dir > 0 ? 1 : 0;
@@ -843,7 +882,7 @@ export class World {
           for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++, n++) {
             pos[d] = s; pos[u] = i; pos[v] = j;
             const a = get(pos[0], pos[1], pos[2]);
-            if (a === 0 || TYPE[a] === PLANT) { mask[n] = 0; continue; }
+            if (a === 0 || TYPE[a] === PLANT || TYPE[a] === SHAPE) { mask[n] = 0; continue; }
             q[0] = pos[0]; q[1] = pos[1]; q[2] = pos[2]; q[d] += dir;
             const nb = get(q[0], q[1], q[2]);
             if (!visible(a, nb)) { mask[n] = 0; continue; }
@@ -900,6 +939,7 @@ export class World {
     const D = ch.data;
     for (let y = 0; y < H; y++) for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
       const id = D[(y * CS + z) * CS + x];
+      if (id && TYPE[id] === SHAPE) { emitBoxes(op, x, y, z, BLOCKS[id], lit ? lget(x, y, z) : 0); continue; }
       if (!id || (TYPE[id] !== PLANT && !GRASSY.has(id))) continue;
       _pl = lit ? lget(x, GRASSY.has(id) ? y + 1 : y, z) : 0;
       if (id && GRASSY.has(id) && y + 1 < H && D[((y + 1) * CS + z) * CS + x] === 0) emitBlades(op, x, y + 1, z, BLOCKS[id === B.DRY_GRASS ? B.DRY_TALL_GRASS : B.TALL_GRASS].side, ch.cx * CS + x, ch.cz * CS + z);
@@ -1035,7 +1075,8 @@ export class World {
     let nx = 0, ny = 0, nz = 0, t = 0;
     while (t <= maxD) {
       const id = this.getBlock(x, y, z);
-      if (id && (liquids || TYPE[id] !== LIQUID)) return { x, y, z, nx, ny, nz, id, t };
+      // Thin blocks (doors, ladders...) only count where the ray really meets one of their boxes.
+      if (id && (liquids || TYPE[id] !== LIQUID) && (TYPE[id] !== SHAPE || rayHitsBoxes(o, d, x, y, z, BLOCKS[id].boxes))) return { x, y, z, nx, ny, nz, id, t };
       if (tmx < tmy && tmx < tmz) { x += sx; t = tmx; tmx += tdx; nx = -sx; ny = 0; nz = 0; }
       else if (tmy < tmz) { y += sy; t = tmy; tmy += tdy; nx = 0; ny = -sy; nz = 0; }
       else { z += sz; t = tmz; tmz += tdz; nx = 0; ny = 0; nz = -sz; }

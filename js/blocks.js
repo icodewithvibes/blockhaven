@@ -22,10 +22,12 @@ export const TILES = [
   'moon_rock', 'moon_dust', 'crystal', 'alien_metal', 'mars_sand', 'mars_rock', 'torch', 'sprout',
   // architecture
   'roof_red', 'roof_slate', 'plaster', 'window', 'fence', 'fence_top', 'doom_brick', 'doom_glass', 'banner_doom',
+  // working blocks: doors, trapdoors, ladders, beds, gates
+  'door_lo', 'door_hi', 'trapdoor', 'ladder', 'bed_head', 'bed_foot', 'bed_side', 'bed_foot_blue', 'bed_side_blue', 'gate',
 ];
 const T = Object.fromEntries(TILES.map((n, i) => [n, i]));
 
-export const OPAQUE = 0, CUTOUT = 1, LIQUID = 2, TRANSLUCENT = 3, PLANT = 4;
+export const OPAQUE = 0, CUTOUT = 1, LIQUID = 2, TRANSLUCENT = 3, PLANT = 4, SHAPE = 5; // SHAPE: drawn as a few thin boxes (BLOCKS[id].boxes)
 
 export const B = {
   AIR: 0, GRASS: 1, DIRT: 2, STONE: 3, COBBLE: 4, SAND: 5, LOG: 6, LEAVES: 7, PLANKS: 8, GLASS: 9,
@@ -43,6 +45,8 @@ export const B = {
   CRAFTING_TABLE: 78, FURNACE: 79, FARMLAND: 80, WHEAT: 81, HAY: 82, PATH: 83,
   MOON_ROCK: 84, MOON_DUST: 85, CRYSTAL: 86, ALIEN_METAL: 87, MARS_SAND: 88, MARS_ROCK: 89, TORCH: 90, SPROUT: 91,
   ROOF_RED: 92, ROOF_SLATE: 93, PLASTER: 94, WINDOW: 95, FENCE: 96, DOOM_BRICK: 97, DOOM_GLASS: 98, BANNER_DOOM: 99,
+  // Working blocks live at 200+ (items skip those ids). A door is 8 ids: DOOR + axis + 2*open + 4*upper half.
+  DOOR: 200, TRAPDOOR: 208, TRAPDOOR_OPEN: 209, LADDER: 210, BED: 214, BED_HEAD: 215, BED_BLUE: 216, BED_HEAD_BLUE: 217, GATE: 218,
 };
 
 export const BLOCKS = [];
@@ -54,7 +58,7 @@ function def(id, name, tiles, o = {}) {
     id, name, top: T[t[0]], bottom: T[t[1]], side: T[t[2]],
     type: o.type ?? OPAQUE, solid: o.solid ?? true, hardness: o.hardness ?? 1,
     drop: o.drop === undefined ? id : o.drop, emissive: !!o.emissive, sound: o.sound || 'stone',
-    hidden: !!o.hidden,
+    hidden: !!o.hidden, variant: !!o.variant, icon: o.icon ? o.icon.map(n => T[n]) : null,
   };
 }
 const plant = (id, name, tile, o = {}) => def(id, name, tile, { type: PLANT, solid: false, hardness: 0.05, sound: 'grass', ...o });
@@ -130,7 +134,7 @@ def(B.DIAMOND_ORE, 'Diamond Ore', 'diamond_ore', { hardness: 5 });
 def(B.OBSIDIAN, 'Obsidian', 'obsidian', { hardness: 12 });
 def(B.DOOM_STEEL, 'Doom Steel', 'doom_steel', { hardness: 10 });
 def(B.DOOM_TRIM, 'Doom Trim', 'doom_trim', { hardness: 10 });
-def(B.CHEST, 'Treasure Chest', ['chest_top', 'chest_top', 'chest_side'], { hardness: 2, sound: 'wood', drop: 0 });
+def(B.CHEST, 'Chest', ['chest_top', 'chest_top', 'chest_side'], { hardness: 2, sound: 'wood' }); // keeps what you put in it
 def(B.ALTAR_GOLEM, 'Golem Altar', ['altar_top', 'obsidian', 'altar_golem'], { hardness: Infinity, drop: 0, emissive: true });
 def(B.ALTAR_QUEEN, 'Hive Altar', ['altar_top', 'obsidian', 'altar_queen'], { hardness: Infinity, drop: 0, emissive: true });
 def(B.ALTAR_DOOM, 'Doom Throne Altar', ['altar_top', 'obsidian', 'altar_doom'], { hardness: Infinity, drop: 0, emissive: true });
@@ -166,6 +170,42 @@ def(B.DOOM_BRICK, 'Doom Bricks', 'doom_brick', { hardness: 8 });
 def(B.DOOM_GLASS, 'Doom Glass', 'doom_glass', { hardness: 3, emissive: true, sound: 'glass' });
 def(B.BANNER_DOOM, 'Doom Banner', 'banner_doom', { hardness: 0.8, sound: 'cloth' });
 
+// ----- Working blocks: doors, trapdoors, ladders, beds and gates -----
+// Each is drawn as a few boxes, given in 16ths of a block: [x0, y0, z0, x1, y1, z1]. Ids that only differ by state
+// (open, facing, which half) are 'variants': they drop and show in the block index as their base block.
+const shaped = (id, name, tiles, boxes, o = {}) => { def(id, name, tiles, { type: SHAPE, hardness: 1.5, sound: 'wood', ...o }); BLOCKS[id].boxes = boxes; };
+const swapXZ = bs => bs.map(([a, b, c, d, e, f]) => [c, b, a, f, e, d]);
+// Door panel: closed it stands across the middle of its cell; open it lies flat against the cell's side.
+for (let id = B.DOOR; id < B.DOOR + 8; id++) {
+  const axis = id & 1, open = (id - B.DOOR) >> 1 & 1, upper = (id - B.DOOR) >> 2;
+  const box = open ? [[0, 0, 0, 3, 16, 16]] : [[0, 0, 6.5, 16, 16, 9.5]];
+  shaped(id, 'Door', ['planks', 'planks', upper ? 'door_hi' : 'door_lo'], axis ? swapXZ(box) : box,
+    { solid: !open, drop: B.DOOR, variant: id !== B.DOOR, icon: ['door_hi', 'door_lo'] });
+}
+shaped(B.TRAPDOOR, 'Trapdoor', 'trapdoor', [[0, 13, 0, 16, 16, 16]], { icon: ['trapdoor'] });
+shaped(B.TRAPDOOR_OPEN, 'Trapdoor', 'trapdoor', [[0, 0, 0, 16, 16, 3]], { solid: false, drop: B.TRAPDOOR, variant: true });
+// Ladders hug the wall they were put against: -x, +x, -z, +z side of the cell.
+[[0, 0, 0, 1, 16, 16], [15, 0, 0, 16, 16, 16], [0, 0, 0, 16, 16, 1], [0, 0, 15, 16, 16, 16]].forEach((box, i) =>
+  shaped(B.LADDER + i, 'Ladder', 'ladder', [box], { solid: false, hardness: 0.6, drop: B.LADDER, variant: i > 0, icon: ['ladder'] }));
+// Beds: two blocks, the foot (blanket) and the head (pillow). Sleep in one at night.
+const BED_BOX = [[0, 3, 0, 16, 9, 16], [0, 0, 0, 2, 3, 2], [14, 0, 0, 16, 3, 2], [0, 0, 14, 2, 3, 16], [14, 0, 14, 16, 3, 16]];
+shaped(B.BED, 'Red Bed', ['bed_foot', 'planks', 'bed_side'], BED_BOX, { hardness: 0.4, sound: 'cloth' });
+shaped(B.BED_HEAD, 'Red Bed', ['bed_head', 'planks', 'bed_side'], BED_BOX, { hardness: 0.4, sound: 'cloth', drop: B.BED, variant: true });
+shaped(B.BED_BLUE, 'Blue Bed', ['bed_foot_blue', 'planks', 'bed_side_blue'], BED_BOX, { hardness: 0.4, sound: 'cloth' });
+shaped(B.BED_HEAD_BLUE, 'Blue Bed', ['bed_head', 'planks', 'bed_side_blue'], BED_BOX, { hardness: 0.4, sound: 'cloth', drop: B.BED_BLUE, variant: true });
+// Gates: two stiles and two rails across the cell; open, the two leaves swing back against the posts.
+const GATE_SHUT = [[0, 5, 7, 2, 15, 9], [14, 5, 7, 16, 15, 9], [2, 6, 7, 14, 8, 9], [2, 11, 7, 14, 13, 9], [7, 7, 7, 9, 12, 9]];
+const GATE_OPEN = [[0, 5, 7, 2, 15, 9], [14, 5, 7, 16, 15, 9], [0, 6, 9, 2, 8, 15], [0, 11, 9, 2, 13, 15], [14, 6, 9, 16, 8, 15], [14, 11, 9, 16, 13, 15]];
+for (let i = 0; i < 4; i++) {
+  const open = i >> 1, box = open ? GATE_OPEN : GATE_SHUT;
+  shaped(B.GATE + i, 'Gate', 'planks', i & 1 ? swapXZ(box) : box, { solid: !open, drop: B.GATE, variant: i > 0, icon: ['gate'] });
+}
+export const IS_DOOR = id => id >= B.DOOR && id < B.DOOR + 8;
+export const IS_LADDER = id => id >= B.LADDER && id < B.LADDER + 4;
+export const IS_BED = id => id >= B.BED && id <= B.BED_HEAD_BLUE;
+export const IS_GATE = id => id >= B.GATE && id < B.GATE + 4;
+export const IS_TRAPDOOR = id => id === B.TRAPDOOR || id === B.TRAPDOOR_OPEN;
+
 // Fast lookup tables used by the mesher and physics.
 export const TYPE = new Int8Array(256).fill(-1);
 export const SOLID = new Uint8Array(256);
@@ -179,4 +219,4 @@ OPQ[0] = 0;
 export const IS_PLANT = id => TYPE[id] === PLANT;
 export const IS_LEAVES = id => id === B.LEAVES || id === B.BIRCH_LEAVES || id === B.SPRUCE_LEAVES || id === B.JUNGLE_LEAVES || id === B.ACACIA_LEAVES;
 const NOT_IN_CREATIVE = new Set([B.ALTAR_GOLEM, B.ALTAR_QUEEN, B.ALTAR_DOOM, B.GHOST_BRICK, B.SPROUT]);
-export const CREATIVE_LIST = BLOCKS.filter(b => b && b.id !== 0 && !NOT_IN_CREATIVE.has(b.id)).map(b => b.id);
+export const CREATIVE_LIST = BLOCKS.filter(b => b && b.id !== 0 && !NOT_IN_CREATIVE.has(b.id) && !b.variant).map(b => b.id);

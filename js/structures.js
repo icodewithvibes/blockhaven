@@ -507,7 +507,7 @@ function furnishRoom(L, civ, prof, a, b, y) {
   const tech = civ === 2;
   const put = (u, yy, p, id) => { if (u === 0 && p >= 0) return; if (Math.abs(u) > a || Math.abs(p) > b) return; L(u, yy, p, id); };
   // Bed, head against the back wall.
-  put(-a, y, -b, tech ? B.WOOL_BLUE : B.WOOL_WHITE); put(-a, y, -b + 1, tech ? B.WOOL_BLUE : B.WOOL_RED); // pillow end, then the blanket
+  put(-a, y, -b, tech ? B.BED_HEAD_BLUE : B.BED_HEAD); put(-a, y, -b + 1, tech ? B.BED_BLUE : B.BED); // a real bed: pillow end, then the foot
   // Table with a lamp (or the baker's bread), and storage.
   const tz = Math.max(b, -b + 2);
   put(-a, y, tz, tech ? B.GLASS : B.PLANKS);
@@ -828,6 +828,7 @@ function farm(K, f, pal) {
       const gate = (f.gx && dx === f.gx * W && dz === 0) || (f.gz && dz === f.gz * D && dx === 0);
       K.put(x, y, z, gate ? pal.path : pal.desert ? B.SAND : B.GRASS);
       if (!gate) K.put(x, y + 1, z, pal.civ === 2 ? B.GLASS : pal.civ === 1 ? ((dx + dz) & 1 ? 0 : B.LOG) : B.FENCE);
+      else if (!pal.civ) K.put(x, y + 1, z, B.GATE + (f.gx ? 1 : 0)); // a working gate in the fence
       continue;
     }
     if (mid) { K.put(x, y, z, B.WATER); continue; }
@@ -875,7 +876,9 @@ function house(K, h, pal) {
     for (const s of [-1, 1]) { L(s * winU, yy, Ph, B.WINDOW); L(s * winU, yy, -Ph, B.WINDOW); }
     L(Ah, yy, 0, B.WINDOW); L(-Ah, yy, 0, B.WINDOW);
   }
-  L(0, y, Ph, 0); L(0, y + 1, Ph, 0); L(0, y + 2, Ph, pal.desert ? B.SANDSTONE : pal.frame);
+  // A working door (its panel runs along the front wall): closed, it keeps the night out.
+  { const ax = h.fx ? 1 : 0; L(0, y, Ph, B.DOOR + ax); L(0, y + 1, Ph, B.DOOR + 4 + ax); }
+  L(0, y + 2, Ph, pal.desert ? B.SANDSTONE : pal.frame);
   if (pal.desert) {
     // Flat roof with a parapet and timber beam-ends poking out of the walls.
     fill(-Ah, yR, -Ph, Ah, yR, Ph, B.SANDSTONE);
@@ -907,7 +910,12 @@ function house(K, h, pal) {
     if (g === y - 1 && GRASSY.has(K.get(q[0], g, q[1])) && K.rnd(q[0], 4, q[1]) < 0.75) K.put(q[0], g + 1, q[1], [B.FLOWER_RED, B.FLOWER_YELLOW, B.FLOWER_BLUE, B.FLOWER_WHITE][Math.floor(K.rnd(q[0], 2, q[1]) * 4)]);
   }
   // Inside: a hanging lamp, a bed, a hearth, a crafting table (or bookshelf) and a chest.
-  if (tall) for (let u = -Ah + 1; u < Ah; u++) for (let p = -Ph + 1; p <= -1; p++) L(u, y + 3, p, B.PLANKS);
+  if (tall) {
+    for (let u = -Ah + 1; u < Ah; u++) for (let p = -Ph + 1; p <= -1; p++) L(u, y + 3, p, B.PLANKS);
+    // A ladder up to the loft, against the right-hand wall beside the loft's edge.
+    const lad = B.LADDER + (-h.fz > 0 ? 1 : -h.fz < 0 ? 0 : h.fx > 0 ? 3 : 2); // the wall is at +u = (-fz, fx)
+    for (let yy = y; yy <= y + 3; yy++) { L(Ah - 1, yy, 0, lad); L(Ah, yy, 0, wall(Ah, yy, 0)); } // solid wall behind it, not a window
+  }
   { const q = at(0, 0); hangLamp(K, q[0], wallTop, q[1]); }
   if (tall) { const q = at(0, -1); hangLamp(K, q[0], y + 2, q[1]); } // the ground floor gets its own lamp under the loft
   furnishRoom(L, 0, profOf(K, h), Ah - 1, Ph - 1, y);

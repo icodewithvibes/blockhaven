@@ -92,7 +92,7 @@ export const ITEM_LIST = Object.keys(ITEMS).map(Number).filter(id => ITEMS[id].k
 export const maxStack = id => (id >= ITEM_BASE ? ITEMS[id]?.stack || 64 : 64);
 export const SPAWN_EGG_FOR = Object.fromEntries(defs.filter(d => d[2] === 'spawn').map(d => [d[3], d[0]]));
 
-export const isItem = id => id >= ITEM_BASE;
+export const isItem = id => id >= ITEM_BASE && !BLOCKS[id]; // block ids 200+ (doors, beds...) are blocks
 export const nameOf = id => (isItem(id) ? ITEMS[id]?.name : BLOCKS[id]?.name) || '?';
 
 export function addItemIcons(icons) {
