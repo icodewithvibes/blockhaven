@@ -51,7 +51,7 @@ export function regionStructure(world, rx, rz) {
     } else if (r < 0.78) type = 'dungeon';
     else if (r < 0.85) type = 'library';
     if (!type) return null;
-    const size = { tower: 6, temple: 9, hive: 8, henge: 9, dungeon: 5, library: 6 }[type];
+    const size = { tower: 6, temple: 9, hive: 10, henge: 11, dungeon: 5, library: 6 }[type];
     return { type, x, z, y: h, b, size };
   });
 }
@@ -74,19 +74,24 @@ export function villagePlan(world, st) {
   if (st.plan) return st.plan;
   const s = world.seed, rnd = i => hash3(st.x, 600 + i, st.z, s);
   const houses = [], farms = [], lamps = [];
-  // Houses sit on one side of each road, rotating, so they never overlap.
+  // Houses sit on one side of each road, rotating, so they never overlap. Each faces the road with its
+  // front door; L is the length along the road, P the depth away from it.
   const AX = [[1, 0, 0, -1], [0, 1, 1, 0], [-1, 0, 0, 1], [0, -1, -1, 0]];
+  const hallSide = Math.floor(rnd(300) * 4);
+  let hall = null;
   AX.forEach(([ax, az, px, pz], i) => {
     for (const [j, dist] of [[0, 11], [1, 19]]) {
       if (rnd(i * 4 + j) < 0.18) continue;
-      const w = 5 + Math.floor(rnd(i * 4 + j + 40) * 2) * 2, dpt = 5 + Math.floor(rnd(i * 4 + j + 80) * 2);
-      houses.push({ x: st.x + ax * dist + px * 6, z: st.z + az * dist + pz * 6, w, d: dpt, fx: -px, fz: -pz, kind: Math.floor(rnd(i * 4 + j + 120) * 4) });
+      const L = 5 + Math.floor(rnd(i * 4 + j + 40) * 2) * 2, P = 5 + Math.floor(rnd(i * 4 + j + 80) * 2) * 2, off = 3 + (P >> 1);
+      houses.push({ x: st.x + ax * dist + px * off, z: st.z + az * dist + pz * off, w: ax ? L : P, d: ax ? P : L, fx: -px, fz: -pz, kind: Math.floor(rnd(i * 4 + j + 120) * 4) });
     }
-    // Farms on the other side.
-    if (rnd(i + 200) < 0.6) farms.push({ x: st.x + ax * 15 - px * 7, z: st.z + az * 15 - pz * 7, ax: Math.abs(ax) });
-    lamps.push({ x: st.x + ax * 23 + pz * 2, z: st.z + az * 23 + px * 2 }, { x: st.x + ax * 5 - px * 2, z: st.z + az * 5 - pz * 2 });
+    // Farms on the other side, gate towards the road.
+    if (rnd(i + 200) < 0.6) farms.push({ x: st.x + ax * 15 - px * 7, z: st.z + az * 15 - pz * 7, ax: Math.abs(ax), gx: px, gz: pz });
+    // The church stands behind the houses of one road, facing it down a path between them.
+    if (i === hallSide) hall = { x: st.x + ax * 15 + px * 17, z: st.z + az * 15 + pz * 17, fx: -px, fz: -pz };
+    lamps.push({ x: st.x + ax * 7 + px * 2, z: st.z + az * 7 + pz * 2 }, { x: st.x + ax * 15 - px * 2, z: st.z + az * 15 - pz * 2 }, { x: st.x + ax * 23 - px * 2, z: st.z + az * 23 - pz * 2 });
   });
-  st.plan = { houses, farms, lamps };
+  st.plan = { houses, farms, lamps, hall };
   return st.plan;
 }
 
@@ -99,7 +104,7 @@ export function structuresIn(world, x0, z0, x1, z1) {
       if (st && st.x + st.size >= x0 && st.x - st.size <= x1 && st.z + st.size >= z0 && st.z - st.size <= z1) out.push(st);
     }
   const d = doomPos(world.seed);
-  if (d.x + 20 >= x0 && d.x - 20 <= x1 && d.z + 20 >= z0 && d.z - 20 <= z1) out.push({ type: 'citadel', x: d.x, z: d.z, size: 20 });
+  if (d.x + 36 >= x0 && d.x - 36 <= x1 && d.z + 36 >= z0 && d.z - 36 <= z1) out.push({ type: 'citadel', x: d.x, z: d.z, size: 36 });
   return out;
 }
 
@@ -118,7 +123,7 @@ export function stampStructures(world, cx, cz, data) {
     return data[(y * CSZ + lz) * CSZ + lx];
   };
   const rnd = (x, y, z) => hash3(x, y + 333, z, s);
-  const K = { world, put, get, rnd, s };
+  const K = { world, put, get, rnd, s, x0: ox, z0: oz };
   for (const st of list) {
     switch (st.type) {
       case 'tower': tower(K, st); break;
@@ -135,266 +140,704 @@ export function stampStructures(world, cx, cz, data) {
 
 // ---------- helpers ----------
 const brick = (K, x, y, z) => { const r = K.rnd(x, y, z); return r < 0.18 ? B.MOSSY_BRICK : r < 0.32 ? B.CRACKED_BRICK : B.STONE_BRICK; };
-function box(K, x0, y0, z0, x1, y1, z1, fn) { for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) { const id = typeof fn === 'function' ? fn(x, y, z) : fn; if (id >= 0) K.put(x, y, z, id); } }
+const rubble = (K, x, y, z) => { const r = K.rnd(x, y + 7, z); return r < 0.3 ? B.MOSSY_COBBLE : r < 0.75 ? B.COBBLE : B.STONE_BRICK; };
+// Fill a box (clipped to the chunk being generated). fn may be an id or (x, y, z) => id; negative ids are skipped.
+function box(K, x0, y0, z0, x1, y1, z1, fn) {
+  if (x0 > x1) [x0, x1] = [x1, x0];
+  if (z0 > z1) [z0, z1] = [z1, z0];
+  x0 = Math.max(x0, K.x0); x1 = Math.min(x1, K.x0 + CSZ - 1); z0 = Math.max(z0, K.z0); z1 = Math.min(z1, K.z0 + CSZ - 1);
+  y0 = Math.max(y0, 1); y1 = Math.min(y1, HMAX - 1);
+  const f = typeof fn === 'function';
+  for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) { const id = f ? fn(x, y, z) : fn; if (id >= 0) K.put(x, y, z, id); }
+}
 // Solid foundation from floor level down to the terrain under each column.
 function foundation(K, x0, z0, x1, z1, floorY, id) {
+  if (x0 > x1) [x0, x1] = [x1, x0];
+  if (z0 > z1) [z0, z1] = [z1, z0];
+  x0 = Math.max(x0, K.x0); x1 = Math.min(x1, K.x0 + CSZ - 1); z0 = Math.max(z0, K.z0); z1 = Math.min(z1, K.z0 + CSZ - 1);
   for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
     const h = K.world.heightAt(x, z);
-    for (let y = Math.min(h, floorY - 1); y < floorY; y++) K.put(x, y, z, typeof id === 'function' ? id(x, y, z) : id);
+    for (let y = Math.min(h, floorY - 1); y < floorY; y++) { const v = typeof id === 'function' ? id(x, y, z) : id; if (v >= 0) K.put(x, y, z, v); }
   }
 }
-
-// Ruined tower: crumbling stone-brick ring. The floor's centre is a ghost brick over a hidden vault.
-function tower(K, st) {
-  const { x, z } = st, y = st.y + 1, r = 3, top = y + 9 + Math.floor(K.rnd(x, 0, z) * 5);
-  foundation(K, x - r, z - r, x + r, z + r, y, (a, b, c) => brick(K, a, b, c));
-  box(K, x - r, y, z - r, x + r, top + 2, z + r, 0);
-  for (let yy = y; yy <= top; yy++) for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
-    const edge = Math.abs(dx) === r || Math.abs(dz) === r;
-    if (Math.abs(dx) === r && Math.abs(dz) === r) continue;
-    // Ruined top: walls crumble away above a noisy line.
-    const erode = top - yy < 3 && K.rnd(x + dx, yy, z + dz) < 0.45;
-    if (yy === y || (yy - y) % 5 === 0) { if (!edge && !(dx === 1 && dz === 1)) K.put(x + dx, yy, z + dz, brick(K, x + dx, yy, z + dz)); }
-    if (edge && !erode) K.put(x + dx, yy, z + dz, brick(K, x + dx, yy, z + dz));
+// A local frame for buildings: u runs along the front wall, p points out of the front door.
+function frameOf(K, cx, cz, fx, fz) {
+  const ux = -fz, uz = fx;
+  const at = (u, p) => [cx + ux * u + fx * p, cz + uz * u + fz * p];
+  const L = (u, y, p, id) => { if (id >= 0) { const q = at(u, p); K.put(q[0], y, q[1], id); } };
+  const fill = (u0, y0, p0, u1, y1, p1, id) => { const a = at(u0, p0), b = at(u1, p1); box(K, a[0], y0, a[1], b[0], y1, b[1], id); };
+  return { at, L, fill };
+}
+// Pitched roof with 1-block overhangs; the ridge runs along `along` (half length Ah), the slopes across (half width Ph).
+// L(along, y, across, id). Gable ends are filled with `fill` so the roof sits on a real triangular wall.
+function gableRoof(L, Ah, Ph, yR, roof, ridge, fill) {
+  for (let i = 0; ; i++) {
+    const pe = Ph + 1 - i; if (pe < 0) break;
+    const y = yR - 1 + i;
+    for (let a = -Ah - 1; a <= Ah + 1; a++) { L(a, y, pe, pe === 0 ? ridge : roof); if (pe) L(a, y, -pe, roof); }
+    if (i >= 1) for (const a of [-Ah, Ah]) for (let p = -pe + 1; p <= pe - 1; p++) L(a, y, p, fill);
   }
-  // Doorway and windows.
-  K.put(x, y + 1, z - r, 0); K.put(x, y + 2, z - r, 0);
-  K.put(x + r, y + 7, z, 0); K.put(x - r, y + 7, z, 0);
+}
+// Hipped roof: slopes on all four sides.
+function hipRoof(L, Ah, Ph, yR, roof, ridge) {
+  for (let i = 0; ; i++) {
+    const ae = Ah + 1 - i, pe = Ph + 1 - i; if (ae < 0 || pe < 0) break;
+    const y = yR - 1 + i, top = ae === 0 || pe === 0;
+    for (let a = -ae; a <= ae; a++) for (let p = -pe; p <= pe; p++) if (top || Math.abs(a) === ae || Math.abs(p) === pe) L(a, y, p, top ? ridge : roof);
+  }
+}
+// Square spire: radius r, shrinking one block every `step` levels, topped by a finial.
+function spire(K, cx, cz, y, r, step, mat, tips) {
+  let yy = y;
+  for (let rr = r; rr >= 0; rr--) for (let k = 0; k < step; k++, yy++)
+    for (let dz = -rr; dz <= rr; dz++) for (let dx = -rr; dx <= rr; dx++) if (Math.abs(dx) === rr || Math.abs(dz) === rr) K.put(cx + dx, yy, cz + dz, mat);
+  for (const t of tips) K.put(cx, yy++, cz, t);
+}
+// Pointed (lancet) arch opening of half-width hw and straight height h: rows above narrow by one each.
+const inArch = (off, k, hw, h) => k < h ? Math.abs(off) <= hw : Math.abs(off) <= hw - (k - h + 1);
+
+// Ruined watchtower: a round, battered tower with string courses, arched door and broken crenellations.
+// The floor's centre is a ghost brick over a hidden vault.
+function tower(K, st) {
+  const { x, z } = st, y = st.y + 1, top = y + 12 + Math.floor(K.rnd(x, 0, z) * 5);
+  const breach = K.rnd(x, 3, z) * Math.PI * 2; // the side that collapsed
+  const fy = y + Math.floor((top - y) / 5) * 5;
+  foundation(K, x - 5, z - 5, x + 5, z + 5, y, (a, b, c) => ((a - x) ** 2 + (c - z) ** 2 <= 21 ? brick(K, a, b, c) : -1));
+  box(K, x - 5, y, z - 5, x + 5, top + 3, z + 5, (a, b, c) => ((a - x) ** 2 + (c - z) ** 2 <= 26 ? 0 : -1));
+  box(K, x - 5, y, z - 5, x + 5, top + 1, z + 5, (a, b, c) => {
+    const dx = a - x, dz = c - z, d2 = dx * dx + dz * dz, k = b - y;
+    if (d2 > 21) return -1;
+    if (d2 > 13) return k <= 1 ? brick(K, a, b, c) : -1; // battered plinth
+    const ang = Math.atan2(dz, dx), off = Math.abs(((ang - breach + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
+    const ruin = b > top - 7 + off * 2.2 || (top - b < 3 && K.rnd(a, b, c) < 0.35);
+    if (d2 > 6.8) { // the wall
+      if (b > top) return !ruin && ((dx + dz) & 1) === 0 ? brick(K, a, b, c) : -1;
+      if (ruin) return -1;
+      if (k > 0 && k % 5 === 0) return B.CHISELED; // string course at each floor
+      if (k % 5 === 2 || k % 5 === 3) if ((dx === 0 || dz === 0) && k > 5) return 0; // slit windows
+      return brick(K, a, b, c);
+    }
+    if (b > top) return -1;
+    if (k === 0) return brick(K, a, b, c);
+    if (k % 5 === 0 && !(dx === 1 && dz === 1)) return (dx === -1 && dz === -1 && b === fy) || K.rnd(a, b + 1, c) > 0.15 ? B.PLANKS : -1; // timber floors, partly fallen
+    return -1;
+  });
+  // Arched doorway with a chiselled surround.
+  box(K, x - 1, y + 1, z - 4, x + 1, y + 3, z - 3, (a, b, c) => (inArch(a - x, b - y - 1, 1, 2) ? 0 : -1));
+  for (const [dx, k] of [[-2, 1], [-2, 2], [2, 1], [2, 2], [-1, 3], [1, 3], [0, 4]]) K.put(x + dx, y + k, z - 3, B.CHISELED);
   K.put(x, y, z, B.GHOST_BRICK);
   // Hidden vault below.
   box(K, x - 2, y - 5, z - 2, x + 2, y - 1, z + 2, (a, b, c) => (Math.abs(a - x) === 2 || Math.abs(c - z) === 2 || b === y - 5 ? brick(K, a, b, c) : 0));
   K.put(x, y - 1, z, 0);
   K.put(x - 1, y - 4, z + 1, B.CHEST); K.put(x + 1, y - 4, z + 1, B.CHEST);
   K.put(x + 1, y - 4, z - 1, B.LANTERN); K.put(x - 1, y - 2, z - 1, B.WEB); K.put(x + 1, y - 2, z + 1, B.WEB);
+  K.put(x + 1, y + 1, z + 1, B.LANTERN);
   // A chest on the highest floor for climbers and fliers.
-  const fy = y + Math.floor((top - y) / 5) * 5;
   if (fy > y) K.put(x - 1, fy + 1, z - 1, B.CHEST);
+  // Fallen masonry scattered around the foot of the tower.
+  box(K, x - 6, 1, z - 6, x + 6, 1, z + 6, (a, b, c) => {
+    const d2 = (a - x) ** 2 + (c - z) ** 2;
+    if (d2 < 22 || d2 > 36 || K.rnd(a, 5, c) > 0.16) return -1;
+    K.put(a, K.world.heightAt(a, c) + 1, c, rubble(K, a, 0, c)); return -1;
+  });
 }
 
-// Desert temple: stepped sandstone pyramid; a chiselled floor marks a ghost-brick shaft to the treasure room.
+// Desert temple: a banded, stepped pyramid with a columned portico, obelisks and a gilded shrine on top.
+// A chiselled ring in the hall floor marks a ghost-brick shaft to the treasure room.
 function temple(K, st) {
   const { x, z } = st, y = st.y + 1, R = 8;
-  foundation(K, x - R, z - R, x + R, z + R, y, B.SANDSTONE);
-  box(K, x - R, y, z - R, x + R, y + 12, z + R, 0);
+  foundation(K, x - R, z - R - 1, x + R, z + R, y, B.SANDSTONE);
+  box(K, x - R - 1, y, z - R - 1, x + R + 1, y + 17, z + R + 1, 0);
   for (let l = 0; l < 6; l++) {
     const rr = R - l, yy = y + l * 2;
-    box(K, x - rr, yy, z - rr, x + rr, yy + 1, z + rr, (a, b, c) => (Math.abs(a - x) === rr || Math.abs(c - z) === rr ? (b % 3 === 0 && K.rnd(a, b, c) < 0.3 ? B.CHISELED : B.SANDSTONE) : -1));
+    box(K, x - rr, yy, z - rr, x + rr, yy + 1, z + rr, (a, b, c) => {
+      const edge = Math.abs(a - x) === rr || Math.abs(c - z) === rr;
+      if (!edge) return B.SANDSTONE;
+      if (b === yy + 1) return B.TERRA_ORANGE; // painted lip on every step
+      return (a + c) % 3 === 0 && K.rnd(a, b, c) < 0.5 ? B.TERRA_YELLOW : B.SANDSTONE;
+    });
   }
-  box(K, x - R + 1, y, z - R + 1, x + R - 1, y, z + R - 1, B.SANDSTONE);
-  box(K, x - 5, y + 1, z - 5, x + 5, y + 6, z + 5, 0); // inner hall
-  box(K, x - 1, y + 1, z - R, x + 1, y + 3, z - R + 3, 0); // entrance
-  for (const [dx, dz] of [[-4, -4], [4, -4], [-4, 4], [4, 4]]) { box(K, x + dx, y + 1, z + dz, x + dx, y + 5, z + dz, B.CHISELED); K.put(x + dx, y + 6, z + dz, B.LANTERN); }
+  // Rooftop shrine.
+  const ty = y + 12;
+  for (const [dx, dz] of [[-2, -2], [2, -2], [-2, 2], [2, 2]]) box(K, x + dx, ty, z + dz, x + dx, ty + 2, z + dz, B.SANDSTONE);
+  box(K, x - 2, ty + 3, z - 2, x + 2, ty + 3, z + 2, (a, b, c) => (Math.abs(a - x) === 2 || Math.abs(c - z) === 2 ? B.TERRA_ORANGE : B.SANDSTONE));
+  K.put(x, ty + 4, z, B.SANDSTONE); K.put(x, ty, z, B.GOLD_BLOCK); K.put(x, ty + 1, z, B.LANTERN);
+  // Pillared hall.
+  box(K, x - 5, y + 1, z - 5, x + 5, y + 6, z + 5, 0);
+  box(K, x - 5, y, z - 5, x + 5, y, z + 5, (a, b, c) => ((a + c) & 1 ? B.SANDSTONE : B.TERRA_WHITE));
+  box(K, x - 6, y + 3, z - 6, x + 6, y + 5, z + 6, (a, b, c) => (Math.abs(a - x) === 6 || Math.abs(c - z) === 6 ? (b === y + 3 ? B.TERRA_ORANGE : b === y + 5 && (a + c) % 2 === 0 ? B.TERRA_RED : -1) : -1));
+  for (const [dx, dz] of [[-4, -4], [4, -4], [-4, 4], [4, 4], [-4, 0], [4, 0]]) {
+    K.put(x + dx, y + 1, z + dz, B.TERRA_YELLOW);
+    box(K, x + dx, y + 2, z + dz, x + dx, y + 5, z + dz, B.SANDSTONE);
+    K.put(x + dx, y + 6, z + dz, Math.abs(dz) === 4 ? B.LANTERN : B.TERRA_ORANGE);
+  }
+  // Entrance passage and portico with two columns and a stepped pediment.
+  box(K, x - 1, y + 1, z - R - 1, x + 1, y + 3, z - 5, 0);
+  box(K, x - 1, y, z - R - 1, x + 1, y, z - 6, B.SANDSTONE);
+  for (const dx of [-2, 2]) { K.put(x + dx, y, z - R - 1, B.TERRA_YELLOW); box(K, x + dx, y + 1, z - R - 1, x + dx, y + 3, z - R - 1, B.SANDSTONE); K.put(x + dx, y + 4, z - R - 1, B.TERRA_ORANGE); }
+  box(K, x - 2, y + 5, z - R - 1, x + 2, y + 5, z - R - 1, B.TERRA_ORANGE);
+  box(K, x - 1, y + 6, z - R - 1, x + 1, y + 6, z - R - 1, B.SANDSTONE); K.put(x, y + 7, z - R - 1, B.GOLD_BLOCK);
+  // Obelisks at the front corners.
+  for (const dx of [-6, 6]) { const g = K.world.heightAt(x + dx, z - R - 1); box(K, x + dx, g + 1, z - R - 1, x + dx, y + 4, z - R - 1, B.SANDSTONE); K.put(x + dx, y + 5, z - R - 1, B.GOLD_BLOCK); }
   box(K, x - 1, y, z - 1, x + 1, y, z + 1, B.CHISELED);
   K.put(x, y, z, B.GHOST_BRICK);
   for (let yy = y - 6; yy < y; yy++) K.put(x, yy, z, 0);
-  box(K, x - 3, y - 11, z - 3, x + 3, y - 6, z + 3, (a, b, c) => (Math.abs(a - x) === 3 || Math.abs(c - z) === 3 || b === y - 11 ? B.SANDSTONE : 0));
+  box(K, x - 3, y - 11, z - 3, x + 3, y - 6, z + 3, (a, b, c) => (Math.abs(a - x) === 3 || Math.abs(c - z) === 3 || b === y - 11 ? (b === y - 8 ? B.TERRA_ORANGE : B.SANDSTONE) : 0));
   K.put(x, y - 6, z, 0);
   K.put(x - 2, y - 10, z - 2, B.CHEST); K.put(x + 2, y - 10, z - 2, B.CHEST); K.put(x, y - 10, z + 2, B.CHEST);
   K.put(x - 2, y - 10, z + 2, B.GOLD_BLOCK); K.put(x + 2, y - 10, z + 2, B.GOLD_BLOCK);
   K.put(x, y - 8, z - 2, B.LANTERN); K.put(x - 2, y - 8, z, B.WEB); K.put(x + 2, y - 8, z, B.WEB);
 }
 
-// Jungle hive temple: mossy, web-choked; the Hive Queen's altar is at its heart.
+// Jungle hive temple: a three-tier mossy ziggurat with a carved frieze, pilasters, a corbel-arched door
+// and a roof comb. The Hive Queen's altar is in the pillared hall at its heart.
 function hive(K, st) {
   const { x, z } = st, y = st.y + 1, R = 7;
   const mossy = (a, b, c) => { const r = K.rnd(a, b, c); return r < 0.45 ? B.MOSSY_BRICK : r < 0.6 ? B.MOSSY_COBBLE : r < 0.7 ? B.CRACKED_BRICK : B.STONE_BRICK; };
-  foundation(K, x - R, z - R, x + R, z + R, y, mossy);
-  box(K, x - R, y, z - R, x + R, y + 9, z + R, 0);
-  box(K, x - R, y, z - R, x + R, y, z + R, mossy);
-  for (let yy = y + 1; yy <= y + 6; yy++) for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
-    if (Math.abs(dx) === R || Math.abs(dz) === R) { if (K.rnd(x + dx, yy, z + dz) > 0.08 || yy < y + 4) K.put(x + dx, yy, z + dz, mossy(x + dx, yy, z + dz)); }
-    else if (K.rnd(x + dx, yy, z + dz) < 0.06 && (Math.abs(dx) > 2 || Math.abs(dz) > 2)) K.put(x + dx, yy, z + dz, B.WEB);
-  }
-  box(K, x - R, y + 7, z - R, x + R, y + 7, z + R, (a, b, c) => (K.rnd(a, b, c) < 0.85 ? mossy(a, b, c) : -1));
-  box(K, x - R + 2, y + 8, z - R + 2, x + R - 2, y + 8, z + R - 2, (a, b, c) => (K.rnd(a, b, c) < 0.7 ? mossy(a, b, c) : -1));
+  foundation(K, x - R - 1, z - R - 1, x + R + 1, z + R + 1, y, mossy);
+  box(K, x - R - 1, y, z - R - 1, x + R + 1, y + 18, z + R + 1, 0);
+  box(K, x - R - 1, y, z - R - 1, x + R + 1, y + 7, z + R + 1, (a, b, c) => {
+    const dx = a - x, dz = c - z, m = Math.max(Math.abs(dx), Math.abs(dz)), k = b - y, along = Math.abs(dx) === m ? dz : dx;
+    if (m === R + 1) {
+      if (k <= 1) return mossy(a, b, c); // sloped base
+      if (k === 7) return B.MOSSY_COBBLE; // cornice
+      return [-7, -4, 4, 7].includes(along) && k <= 6 ? B.STONE_BRICK : -1; // pilasters
+    }
+    if (m === R) return k === 6 ? B.CHISELED : K.rnd(a, b, c) < 0.05 && k > 3 ? -1 : mossy(a, b, c);
+    if (k === 0 || k === 7) return mossy(a, b, c);
+    return -1;
+  });
+  // Upper tiers and shrine with a roof comb.
+  box(K, x - 5, y + 8, z - 5, x + 5, y + 10, z + 5, (a, b, c) => (b === y + 10 && (Math.abs(a - x) === 5 || Math.abs(c - z) === 5) ? B.CHISELED : mossy(a, b, c)));
+  box(K, x - 3, y + 11, z - 3, x + 3, y + 14, z + 3, (a, b, c) => (Math.abs(a - x) === 3 || Math.abs(c - z) === 3 || b === y + 14 ? mossy(a, b, c) : 0));
+  box(K, x, y + 11, z - 3, x, y + 12, z - 3, 0); K.put(x, y + 11, z, B.LANTERN);
+  box(K, x - 2, y + 15, z, x + 2, y + 17, z, (a, b, c) => ((a + b) & 1 && b < y + 17 ? -1 : mossy(a, b, c)));
+  // Hall: webs, mossy pillars, lanterns.
+  for (let yy = y + 1; yy <= y + 6; yy++) for (let dz = -R + 1; dz < R; dz++) for (let dx = -R + 1; dx < R; dx++)
+    if (K.rnd(x + dx, yy, z + dz) < 0.05 && (Math.abs(dx) > 2 || Math.abs(dz) > 2) && Math.abs(dx) !== 3 && Math.abs(dz) !== 3) K.put(x + dx, yy, z + dz, B.WEB);
+  for (const [dx, dz] of [[-3, -3], [3, -3], [-3, 3], [3, 3]]) { box(K, x + dx, y + 1, z + dz, x + dx, y + 6, z + dz, B.MOSSY_COBBLE); K.put(x + dx, y + 5, z + dz, B.CHISELED); }
   // Vines of jungle leaves hanging off the walls.
-  for (let i = 0; i < 14; i++) { const a = Math.floor(K.rnd(x, i, z) * (2 * R + 1)) - R, side = i % 4; const vx = side < 2 ? x + (side ? R + 1 : -R - 1) : x + a, vz = side < 2 ? z + a : z + (side === 2 ? R + 1 : -R - 1); const len = 2 + Math.floor(K.rnd(vx, i, vz) * 4); for (let k = 0; k < len; k++) K.put(vx, y + 7 - k, vz, B.JUNGLE_LEAVES); }
-  box(K, x - 1, y + 1, z - R, x + 1, y + 3, z - R, 0);
+  for (let i = 0; i < 18; i++) { const a = Math.floor(K.rnd(x, i, z) * (2 * R + 1)) - R, side = i % 4; const vx = side < 2 ? x + (side ? R + 2 : -R - 2) : x + a, vz = side < 2 ? z + a : z + (side === 2 ? R + 2 : -R - 2); const len = 2 + Math.floor(K.rnd(vx, i, vz) * 5); for (let k = 0; k < len; k++) K.put(vx, y + 7 - k, vz, B.JUNGLE_LEAVES); }
+  for (let i = 0; i < 10; i++) { const vx = x + Math.floor(K.rnd(x, i + 40, z) * 11) - 5, vz = z + Math.floor(K.rnd(x, i + 60, z) * 11) - 5; if (Math.abs(vx - x) > 3 || Math.abs(vz - z) > 3) K.put(vx, y + 11, vz, B.JUNGLE_LEAVES); }
+  // Corbel-arched entrance.
+  box(K, x - 1, y + 1, z - R - 1, x + 1, y + 4, z - R, (a, b, c) => (b <= y + 3 || a === x ? 0 : -1));
   K.put(x, y + 1, z, B.ALTAR_QUEEN);
   box(K, x - 1, y, z - 1, x + 1, y, z + 1, B.CHISELED);
   K.put(x - 5, y + 1, z + 5, B.CHEST); K.put(x + 5, y + 1, z + 5, B.CHEST);
   K.put(x - 5, y + 1, z - 5, B.LANTERN); K.put(x + 5, y + 1, z - 5, B.LANTERN);
+  K.put(x - 2, y, z - R - 2, B.LANTERN); K.put(x + 2, y, z - R - 2, B.LANTERN);
 }
 
-// Golem henge: a ring of standing stones on a high place around the Golem King's altar.
+// Golem henge: a weathered circle of sarsen uprights capped by lintels, a horseshoe of tall trilithons
+// and a heel stone, around the Golem King's altar on a flagstone dais.
 function henge(K, st) {
-  const { x, z } = st, y = st.y + 1, R = 7;
-  box(K, x - 2, y - 1, z - 2, x + 2, y - 1, z + 2, B.CHISELED);
+  const { x, z } = st, y = st.y + 1, R = 7.5;
+  const rock = (a, b, c) => { const r = K.rnd(a, b + 50, c); return r < 0.22 ? B.MOSSY_COBBLE : r < 0.3 ? B.COBBLE : B.STONE; };
+  box(K, x - 5, 1, z - 5, x + 5, 1, z + 5, (a, b, c) => { // flagstones around the dais
+    const d2 = (a - x) ** 2 + (c - z) ** 2; if (d2 > 20 || K.rnd(a, 9, c) < 0.25) return -1;
+    K.put(a, K.world.heightAt(a, c), c, rubble(K, a, 1, c)); return -1;
+  });
+  box(K, x - 2, y - 1, z - 2, x + 2, y - 1, z + 2, (a, b, c) => (Math.abs(a - x) === 2 || Math.abs(c - z) === 2 ? B.STONE_BRICK : B.CHISELED));
   box(K, x - 2, y, z - 2, x + 2, y + 6, z + 2, 0);
   K.put(x, y, z, B.ALTAR_GOLEM);
-  for (let i = 0; i < 10; i++) {
-    const a = i / 10 * Math.PI * 2, px = Math.round(x + Math.cos(a) * R), pz = Math.round(z + Math.sin(a) * R);
-    const gh = K.world.heightAt(px, pz) + 1, hh = 3 + Math.floor(K.rnd(px, 1, pz) * 3);
-    for (let k = -2; k < hh; k++) K.put(px, gh + k, pz, k === hh - 1 && K.rnd(px, 2, pz) < 0.4 ? B.MOSSY_COBBLE : B.STONE_BRICK);
-    if (i % 2 === 0) { const b2 = (i + 1) / 10 * Math.PI * 2, qx = Math.round(x + Math.cos(b2) * R), qz = Math.round(z + Math.sin(b2) * R); K.put(Math.round((px + qx) / 2), gh + hh, Math.round((pz + qz) / 2), B.STONE_BRICK); K.put(px, gh + hh, pz, B.STONE_BRICK); }
+  const lintelY = y + 4, N = 16, up = [];
+  for (let i = 0; i < N; i++) {
+    const a = i / N * Math.PI * 2, px = Math.round(x + Math.cos(a) * R), pz = Math.round(z + Math.sin(a) * R);
+    const fallen = K.rnd(px, 4, pz) < 0.15;
+    up.push(!fallen);
+    const gh = K.world.heightAt(px, pz);
+    if (fallen) { // a toppled stone lying in the grass
+      for (let t = -1; t <= 1; t++) { const qx = Math.round(x + Math.cos(a) * R - Math.sin(a) * t), qz = Math.round(z + Math.sin(a) * R + Math.cos(a) * t); K.put(qx, K.world.heightAt(qx, qz) + 1, qz, rock(qx, t, qz)); }
+      continue;
+    }
+    for (let yy = gh - 1; yy < lintelY; yy++) K.put(px, yy, pz, rock(px, yy, pz));
   }
+  // Lintels between standing neighbours (a few have fallen).
+  for (let i = 0; i < N; i++) {
+    if (!up[i] || !up[(i + 1) % N] || K.rnd(x, 70 + i, z) < 0.25) continue;
+    for (let t = 0; t <= 6; t++) {
+      const a = (i + t / 6) / N * Math.PI * 2, px = Math.round(x + Math.cos(a) * R), pz = Math.round(z + Math.sin(a) * R);
+      K.put(px, lintelY, pz, rock(px, lintelY, pz));
+    }
+  }
+  // Inner horseshoe of trilithons, open towards the heel stone.
+  for (const [ang, hh] of [[Math.PI / 2, 7], [Math.PI / 2 - 1.1, 6], [Math.PI / 2 + 1.1, 6], [Math.PI / 2 - 2.2, 5], [Math.PI / 2 + 2.2, 5]]) {
+    const cx = x + Math.cos(ang) * 4.6, cz = z + Math.sin(ang) * 4.6, tx = -Math.sin(ang), tz = Math.cos(ang);
+    const ends = [-1.2, 1.2].map(s => [Math.round(cx + tx * s), Math.round(cz + tz * s)]);
+    for (const [px, pz] of ends) for (let yy = K.world.heightAt(px, pz) - 1; yy < y + hh; yy++) K.put(px, yy, pz, rock(px, yy, pz));
+    for (let s = -1.5; s <= 1.5; s += 0.5) { const px = Math.round(cx + tx * s), pz = Math.round(cz + tz * s); K.put(px, y + hh, pz, rock(px, y + hh, pz)); }
+  }
+  // Heel stone.
+  { const hx = x + 1, hz = z - 10, g = K.world.heightAt(hx, hz); for (let yy = g - 1; yy < g + 4; yy++) K.put(hx, yy, hz, rock(hx, yy, hz)); }
   K.put(x + 3, y, z + 3, B.LANTERN); K.put(x - 3, y, z - 3, B.LANTERN);
   K.put(x - 3, y, z + 3, B.CHEST);
 }
 
-// Buried dungeon under a mossy cairn.
+// Buried dungeon: a vaulted crypt with ribbed ceiling, a barred cell and a dolmen on the surface.
 function dungeon(K, st) {
   const { x, z } = st, h = st.y, y = Math.max(5, h - 13);
-  box(K, x - 3, y - 1, z - 3, x + 3, y + 4, z + 3, (a, b, c) => (Math.abs(a - x) === 3 || Math.abs(c - z) === 3 || b === y - 1 || b === y + 4 ? (K.rnd(a, b, c) < 0.5 ? B.MOSSY_COBBLE : B.COBBLE) : 0));
+  box(K, x - 3, y - 1, z - 3, x + 3, y + 5, z + 3, (a, b, c) => {
+    const dx = Math.abs(a - x), dz = Math.abs(c - z), k = b - y;
+    if (dx === 3 || dz === 3 || k === -1 || k === 5) return k === -1 ? ((a + c) & 1 ? B.STONE_BRICK : B.COBBLE) : rubble(K, a, b, c);
+    if (k === 4 && (dx === 2 || dz === 2)) return brick(K, a, b, c); // vault springing
+    if (k === 3 && (dx === 2 && dz === 2)) return brick(K, a, b, c);
+    if (k === 4 && (dx === 0 || dz === 0)) return B.STONE_BRICK; // ribs
+    return 0;
+  });
+  for (const [dx, dz] of [[-3, 0], [3, 0], [0, -3], [0, 3]]) box(K, x + dx, y, z + dz, x + dx, y + 3, z + dz, B.CHISELED); // pilasters
+  // A barred cell in the east wall.
+  box(K, x + 3, y, z - 1, x + 5, y + 3, z + 1, (a, b, c) => (a === x + 5 || Math.abs(c - z) === 1 || b === y + 3 ? rubble(K, a, b, c) : a === x + 3 ? B.FENCE : 0));
+  K.put(x + 3, y, z, B.FENCE); K.put(x + 4, y + 2, z, B.WEB);
   K.put(x - 2, y, z - 2, B.CHEST); K.put(x + 2, y, z + 2, B.CHEST);
-  K.put(x + 2, y + 2, z - 2, B.LANTERN);
-  for (const [a, c] of [[-2, 2], [2, -1], [0, 2], [-1, -2]]) K.put(x + a, y + 3, z + c, B.WEB);
+  K.put(x + 2, y + 2, z - 2, B.LANTERN); K.put(x - 2, y + 2, z + 2, B.LANTERN);
+  for (const [a, c] of [[-2, 1], [1, -2], [0, 2], [-1, -2]]) K.put(x + a, y + 2, z + c, B.WEB);
   K.put(x, y, z, B.BOOKSHELF);
-  if (h > SEA_L) { // the cairn that gives it away
-    K.put(x, h + 1, z, B.MOSSY_COBBLE); K.put(x + 1, h + 1, z, B.COBBLE); K.put(x, h + 1, z + 1, B.MOSSY_COBBLE); K.put(x, h + 2, z, B.MOSSY_COBBLE);
+  if (h > SEA_L) { // the dolmen that gives it away
+    for (const [dx, dz] of [[-1, 0], [1, 0], [0, 1]]) { const g = K.world.heightAt(x + dx, z + dz); for (let yy = g; yy <= h + 2; yy++) K.put(x + dx, yy, z + dz, rubble(K, x + dx, yy, z + dz)); }
+    box(K, x - 1, h + 3, z - 1, x + 1, h + 3, z + 1, (a, b, c) => (Math.abs(a - x) + Math.abs(c - z) > 1 && K.rnd(a, b, c) < 0.5 ? -1 : B.MOSSY_COBBLE));
   }
 }
 
-// Hidden library: a lantern on a chiselled block marks a buried reading room.
+// Hidden library: a panelled reading room with chiselled pilasters, timber beams, a carpet and
+// free-standing bookcases. A lantern on a chiselled plinth marks the spot above.
 function library(K, st) {
   const { x, z } = st, h = st.y, y = Math.max(6, h - 10);
   box(K, x - 4, y - 1, z - 4, x + 4, y + 4, z + 4, (a, b, c) => {
-    const edge = Math.abs(a - x) === 4 || Math.abs(c - z) === 4;
-    if (b === y - 1) return B.STONE_BRICK; if (b === y + 4) return B.STONE_BRICK;
-    if (edge) return b === y + 3 ? B.STONE_BRICK : B.BOOKSHELF;
+    const dx = a - x, dz = c - z, edge = Math.abs(dx) === 4 || Math.abs(dz) === 4;
+    if (b === y - 1) return Math.abs(dx) <= 2 && Math.abs(dz) <= 2 ? B.WOOL_RED : B.PLANKS;
+    if (b === y + 4) return B.STONE_BRICK;
+    if (edge) {
+      if ((Math.abs(dx) === 4 && dz % 4 === 0) || (Math.abs(dz) === 4 && dx % 4 === 0)) return B.CHISELED;
+      return b === y + 3 ? B.STONE_BRICK : B.BOOKSHELF;
+    }
+    if (b === y + 3 && Math.abs(dz) === 2) return B.LOG; // ceiling beams
     return 0;
   });
-  for (const [a, c] of [[-2, -2], [2, -2], [-2, 2], [2, 2]]) K.put(x + a, y, z + c, B.BOOKSHELF);
+  for (const [a, c] of [[-2, -2], [2, -2], [-2, 2], [2, 2]]) { K.put(x + a, y, z + c, B.BOOKSHELF); K.put(x + a, y + 1, z + c, B.BOOKSHELF); }
   K.put(x, y, z, B.CHEST); K.put(x, y + 3, z, B.LANTERN); K.put(x + 3, y, z - 3, B.DIAMOND_BLOCK);
-  if (h > SEA_L) { K.put(x, h + 1, z, B.CHISELED); K.put(x, h + 2, z, B.LANTERN); }
+  K.put(x - 3, y, z - 3, B.CRAFTING_TABLE); K.put(x - 3, y + 1, z - 3, B.LANTERN);
+  if (h > SEA_L) {
+    K.put(x, h + 1, z, B.CHISELED); K.put(x, h + 2, z, B.LANTERN);
+    for (const [a, c] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) if (K.rnd(x + a, 3, z + c) < 0.7) K.put(x + a, K.world.heightAt(x + a, z + c), z + c, B.MOSSY_COBBLE);
+  }
 }
 
 // ---------- Villages ----------
 const ground = (K, x, z) => Math.max(K.world.heightAt(x, z), SEA_L);
+const GRASSY = new Set([B.GRASS, B.DRY_GRASS, B.LUSH_GRASS, B.SWAMP_GRASS, B.SNOW]);
+function villagePalette(b) {
+  if (b === 'desert') return { desert: true, frame: B.ACACIA_LOG, infill: B.PLASTER, base: B.SANDSTONE, roof: B.ROOF_RED, ridge: B.BRICK, path: B.SANDSTONE };
+  if (b === 'snowy' || b === 'taiga') return { frame: B.SPRUCE_LOG, infill: B.PLANKS, base: B.STONE_BRICK, roof: B.ROOF_SLATE, ridge: B.STONE_BRICK, path: B.PATH, cold: true };
+  if (b === 'birch') return { frame: B.BIRCH_LOG, infill: B.PLASTER, base: B.COBBLE, roof: B.ROOF_SLATE, ridge: B.STONE_BRICK, path: B.PATH };
+  if (b === 'savanna') return { frame: B.ACACIA_LOG, infill: B.PLASTER, base: B.COBBLE, roof: B.ROOF_RED, ridge: B.BRICK, path: B.PATH };
+  return { frame: B.LOG, infill: B.PLASTER, base: B.COBBLE, roof: B.ROOF_RED, ridge: B.BRICK, path: B.PATH };
+}
 function villageStamp(K, st) {
-  const plan = villagePlan(K.world, st), desert = st.b === 'desert', snowy = st.b === 'snowy' || st.b === 'taiga';
-  const pathId = desert ? B.SANDSTONE : B.PATH;
-  // Roads: a plus sign of packed dirt, planks where they cross water.
-  const road = (x, z) => {
+  const plan = villagePlan(K.world, st), pal = villagePalette(st.b);
+  // Roads: a plus sign of packed dirt with gravelly verges, boardwalk planks where they cross water.
+  const road = (x, z, w) => {
     const h = ground(K, x, z);
-    if (K.world.heightAt(x, z) < SEA_L) K.put(x, SEA_L, z, B.PLANKS); else K.put(x, h, z, pathId);
+    if (K.world.heightAt(x, z) < SEA_L) K.put(x, SEA_L, z, B.PLANKS);
+    else K.put(x, h, z, w && K.rnd(x, 6, z) < 0.3 ? (pal.desert ? B.SAND : B.GRAVEL) : pal.path);
     for (let y = h + 1; y < h + 5; y++) K.put(x, y, z, 0);
   };
   for (let d = -24; d <= 24; d++) for (let w = -1; w <= 1; w++) {
-    if (Math.abs(w) === 1 && K.rnd(st.x + d, 5, st.z + w) < 0.25 && Math.abs(d) > 3) continue;
-    road(st.x + d, st.z + w); road(st.x + w, st.z + d);
+    if (Math.abs(w) === 1 && K.rnd(st.x + d, 5, st.z + w) < 0.2 && Math.abs(d) > 5) continue;
+    road(st.x + d, st.z + w, w); road(st.x + w, st.z + d, w);
   }
-  // Well in the square.
-  const wy = ground(K, st.x, st.z);
-  for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
-    const x = st.x + dx, z = st.z + dz, edge = Math.abs(dx) === 2 || Math.abs(dz) === 2;
-    for (let y = wy - 4; y <= wy; y++) K.put(x, y, z, edge ? B.COBBLE : y > wy - 4 ? B.WATER : B.COBBLE);
-    K.put(x, wy + 1, z, edge && !(Math.abs(dx) === 2 && Math.abs(dz) === 2) ? B.COBBLE : 0);
-    for (let y = wy + 2; y <= wy + 4; y++) K.put(x, y, z, Math.abs(dx) === 2 && Math.abs(dz) === 2 ? B.LOG : 0);
-    K.put(x, wy + 5, z, Math.abs(dx) <= 2 && Math.abs(dz) <= 2 ? (edge ? B.PLANKS : B.COBBLE) : 0);
-  }
-  K.put(st.x, wy + 4, st.z, B.LANTERN);
-  for (const f of plan.farms) farm(K, f);
-  for (const h of plan.houses) house(K, h, desert, snowy);
+  // Paved square around the well.
+  box(K, st.x - 5, 1, st.z - 5, st.x + 5, 1, st.z + 5, (a, b, c) => {
+    const dx = Math.abs(a - st.x), dz = Math.abs(c - st.z); if (dx + dz > 8) return -1;
+    const h = ground(K, a, c);
+    K.put(a, h, c, pal.desert ? (K.rnd(a, 8, c) < 0.3 ? B.TERRA_WHITE : B.SANDSTONE) : (dx === 5 || dz === 5 || dx + dz === 8) ? B.STONE_BRICK : K.rnd(a, 8, c) < 0.25 ? B.MOSSY_COBBLE : B.COBBLE);
+    for (let y = h + 1; y < h + 6; y++) K.put(a, y, c, 0);
+    return -1;
+  });
+  well(K, st, pal);
+  for (const f of plan.farms) farm(K, f, pal);
+  for (const h of plan.houses) house(K, h, pal);
+  if (plan.hall) church(K, plan.hall, pal);
   for (const l of plan.lamps) {
     const y = ground(K, l.x, l.z);
-    K.put(l.x, y + 1, l.z, B.LOG); K.put(l.x, y + 2, l.z, B.LOG); K.put(l.x, y + 3, l.z, B.LANTERN);
+    K.put(l.x, y + 1, l.z, pal.base); K.put(l.x, y + 2, l.z, B.FENCE); K.put(l.x, y + 3, l.z, B.FENCE); K.put(l.x, y + 4, l.z, B.LANTERN);
   }
 }
-function farm(K, f) {
+// A stone well with two posts, a windlass beam and a little pitched roof.
+function well(K, st, pal) {
+  const wy = ground(K, st.x, st.z), { L } = frameOf(K, st.x, st.z, 0, 1);
+  for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+    const edge = Math.abs(dx) === 2 || Math.abs(dz) === 2;
+    for (let y = wy - 5; y <= wy; y++) L(dx, y, dz, edge || y === wy - 5 ? B.STONE_BRICK : B.WATER);
+    L(dx, wy + 1, dz, edge ? (Math.abs(dx) === 2 && Math.abs(dz) === 2 ? B.CHISELED : B.STONE_BRICK) : 0);
+    for (let y = wy + 2; y <= wy + 7; y++) L(dx, y, dz, 0);
+  }
+  for (const dx of [-2, 2]) for (let y = wy + 2; y <= wy + 3; y++) L(dx, y, 0, B.FENCE);
+  for (let dx = -2; dx <= 2; dx++) L(dx, wy + 4, 0, pal.frame);
+  L(0, wy + 3, 0, B.LANTERN);
+  gableRoof(L, 2, 1, wy + 5, pal.roof, pal.ridge, -1);
+}
+function farm(K, f, pal) {
   const y = ground(K, f.x, f.z), W = f.ax ? 4 : 3, D = f.ax ? 3 : 4;
   for (let dz = -D; dz <= D; dz++) for (let dx = -W; dx <= W; dx++) {
     const x = f.x + dx, z = f.z + dz, edge = Math.abs(dx) === W || Math.abs(dz) === D;
     for (let yy = ground(K, x, z); yy < y; yy++) K.put(x, yy, z, B.DIRT);
     for (let yy = y + 1; yy < y + 5; yy++) K.put(x, yy, z, 0);
     const mid = f.ax ? dz === 0 : dx === 0;
-    if (edge) { K.put(x, y, z, B.LOG); continue; }
+    if (edge) {
+      const gate = (f.gx && dx === f.gx * W && dz === 0) || (f.gz && dz === f.gz * D && dx === 0);
+      K.put(x, y, z, gate ? pal.path : pal.desert ? B.SAND : B.GRASS);
+      if (!gate) K.put(x, y + 1, z, B.FENCE);
+      continue;
+    }
     if (mid) { K.put(x, y, z, B.WATER); continue; }
     K.put(x, y, z, B.FARMLAND);
-    K.put(x, y + 1, z, K.rnd(x, y, z) < 0.12 ? 0 : B.WHEAT);
+    K.put(x, y + 1, z, K.rnd(x, y, z) < 0.12 ? B.SPROUT : B.WHEAT);
   }
-  K.put(f.x + W, y + 1, f.z + D, B.HAY);
+  // A scarecrow in one corner and hay in another.
+  const sx = f.x - (W - 1), sz = f.z - (D - 1);
+  K.put(sx, y, sz, B.DIRT); K.put(sx, y + 1, sz, B.FENCE); K.put(sx, y + 2, sz, B.HAY); K.put(sx, y + 3, sz, B.PUMPKIN);
+  K.put(f.x + W - 1, y, f.z + D - 1, B.DIRT); K.put(f.x + W - 1, y + 1, f.z + D - 1, B.HAY);
+  K.put(f.x + W, y + 2, f.z + D, B.LANTERN);
 }
-function house(K, h, desert, snowy) {
-  const hw = h.w >> 1, hd = h.d >> 1;
-  const x0 = h.x - hw, x1 = h.x + hw, z0 = h.z - hd, z1 = h.z + hd;
+// Village house. Kinds: 0 timber frame with plaster, 1 two storeys (stone below, timber above),
+// 2 stone cottage with a slate roof, 3 plank cabin with a hipped roof. Desert villages build flat-roofed adobe.
+function house(K, h, pal) {
+  const { at, L, fill } = frameOf(K, h.x, h.z, h.fx, h.fz);
+  const Ah = h.fx ? h.d >> 1 : h.w >> 1, Ph = h.fx ? h.w >> 1 : h.d >> 1;
   const y = ground(K, h.x, h.z) + 1;
-  const wall = desert ? B.SANDSTONE : snowy ? B.SPRUCE_LOG : [B.PLANKS, B.PLANKS, B.COBBLE, B.BIRCH_LOG][h.kind];
-  const corner = desert ? B.SANDSTONE : snowy ? B.STONE_BRICK : B.LOG;
-  const roof = desert ? B.SANDSTONE : snowy ? B.SPRUCE_LOG : h.kind === 2 ? B.PLANKS : B.BRICK;
-  foundation(K, x0, z0, x1, z1, y, B.COBBLE);
-  box(K, x0 - 1, y, z0 - 1, x1 + 1, y + 9, z1 + 1, 0);
-  box(K, x0, y - 1, z0, x1, y - 1, z1, desert ? B.SANDSTONE : B.PLANKS);
-  for (let yy = y; yy <= y + 3; yy++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
-    const ex = x === x0 || x === x1, ez = z === z0 || z === z1;
-    if (!ex && !ez) continue;
-    const win = yy === y + 1 && ((ex && !ez && (z - h.z) % 2 === 0 && z !== h.z) || (ez && !ex && (x - h.x) % 2 === 0 && x !== h.x));
-    K.put(x, yy, z, ex && ez ? corner : yy === y + 3 ? corner : win ? B.GLASS : wall);
+  const tall = h.kind === 1, wallTop = y + (tall ? 6 : 3), yR = wallTop + 1;
+  fill(-Ah, y, -Ph - 1, Ah, yR + Ph + 4, Ph + 1, 0);
+  const a0 = at(-Ah, -Ph), a1 = at(Ah, Ph);
+  foundation(K, a0[0], a0[1], a1[0], a1[1], y, pal.base);
+  const p0 = at(-1, Ph + 1), p1 = at(1, Ph + 1);
+  foundation(K, p0[0], p0[1], p1[0], p1[1], y, pal.base);
+  const stone = (u, yy, p) => { const q = at(u, p), r = K.rnd(q[0], yy, q[1]); return r < 0.2 ? B.MOSSY_COBBLE : r < 0.55 ? B.COBBLE : B.STONE_BRICK; };
+  const winU = Ah >= 3 ? 2 : 1;
+  const wall = (u, yy, p) => {
+    const corner = Math.abs(u) === Ah && Math.abs(p) === Ph, k = yy - y;
+    if (pal.desert) return corner || k === 0 ? B.SANDSTONE : h.kind & 1 ? B.SANDSTONE : B.PLASTER;
+    if (h.kind === 2) return yy === wallTop ? pal.frame : corner ? B.STONE_BRICK : stone(u, yy, p);
+    if (tall && k <= 3) return k === 3 ? pal.frame : corner ? B.STONE_BRICK : stone(u, yy, p);
+    if (corner || yy === wallTop) return pal.frame;
+    if (k === 0) return pal.base;
+    const post = (Math.abs(p) === Ph && Ah >= 3 && Math.abs(u) === 1) || (Math.abs(u) === Ah && Ph >= 3 && Math.abs(p) === 2);
+    if (post) return pal.frame;
+    return h.kind === 3 ? B.PLANKS : pal.infill;
+  };
+  for (let u = -Ah; u <= Ah; u++) for (let p = -Ph; p <= Ph; p++) {
+    const edge = Math.abs(u) === Ah || Math.abs(p) === Ph;
+    L(u, y - 1, p, edge ? pal.base : B.PLANKS);
+    if (edge) for (let yy = y; yy <= wallTop; yy++) L(u, yy, p, wall(u, yy, p));
   }
-  // Roof: a stepped pyramid (flat with a parapet in the desert).
-  if (desert) { box(K, x0, y + 4, z0, x1, y + 4, z1, B.SANDSTONE); for (let x = x0; x <= x1; x++) for (const z of [z0, z1]) if ((x + z) % 2 === 0) K.put(x, y + 5, z, B.SANDSTONE); }
-  else for (let i = 0; i <= Math.max(hw, hd) + 1; i++) {
-    const a0 = x0 - 1 + i, a1 = x1 + 1 - i, b0 = z0 - 1 + i, b1 = z1 + 1 - i;
-    if (a0 > a1 || b0 > b1) break;
-    for (let z = b0; z <= b1; z++) for (let x = a0; x <= a1; x++) if (x === a0 || x === a1 || z === b0 || z === b1 || a1 - a0 < 2 || b1 - b0 < 2) K.put(x, y + 4 + i, z, roof);
+  // Windows (two tall on each storey), and a door with a timber lintel.
+  for (const sy of tall ? [y + 1, y + 4] : [y + 1]) for (let yy = sy; yy < sy + (pal.desert ? 1 : 2); yy++) {
+    for (const s of [-1, 1]) { L(s * winU, yy, Ph, B.WINDOW); L(s * winU, yy, -Ph, B.WINDOW); }
+    L(Ah, yy, 0, B.WINDOW); L(-Ah, yy, 0, B.WINDOW);
   }
-  // Door facing the road, with a step of path outside.
-  const dx = h.x + h.fx * (hw), dz = h.z + h.fz * (hd);
-  K.put(dx, y, dz, 0); K.put(dx, y + 1, dz, 0);
-  K.put(dx + h.fx, ground(K, dx + h.fx, dz + h.fz), dz + h.fz, desert ? B.SANDSTONE : B.PATH);
-  K.put(dx + h.fx, y + 2, dz + h.fz, B.TORCH);
-  // Inside: a lamp, a bed, a crafting table and a chest (or a little library).
-  K.put(h.x, y + 3, h.z, B.LANTERN);
-  const bx = h.x - h.fx * (hw - 1) + (h.fz ? 1 - hw + 1 : 0), bz = h.z - h.fz * (hd - 1) + (h.fx ? 1 - hd + 1 : 0);
-  K.put(bx, y, bz, B.WOOL_RED); K.put(bx + Math.abs(h.fz), y, bz + Math.abs(h.fx), B.WOOL_RED);
-  const cx = h.x - h.fx * (hw - 1) - (h.fz ? 1 - hw + 1 : 0), cz = h.z - h.fz * (hd - 1) - (h.fx ? 1 - hd + 1 : 0);
-  K.put(cx, y, cz, h.kind === 3 ? B.BOOKSHELF : B.CRAFTING_TABLE);
-  K.put(cx + Math.abs(h.fz) * (cx > h.x ? -1 : 1), y, cz + Math.abs(h.fx) * (cz > h.z ? -1 : 1), h.kind === 1 ? B.FURNACE : B.CHEST);
+  L(0, y, Ph, 0); L(0, y + 1, Ph, 0); L(0, y + 2, Ph, pal.desert ? B.SANDSTONE : pal.frame);
+  if (pal.desert) {
+    // Flat roof with a parapet and timber beam-ends poking out of the walls.
+    fill(-Ah, yR, -Ph, Ah, yR, Ph, B.SANDSTONE);
+    for (let u = -Ah; u <= Ah; u++) for (let p = -Ph; p <= Ph; p++) if ((Math.abs(u) === Ah || Math.abs(p) === Ph) && ((u + p) & 1) === 0) L(u, yR + 1, p, B.SANDSTONE);
+    for (let u = -Ah + 1; u < Ah; u += 2) { L(u, wallTop, Ph + 1, pal.frame); L(u, wallTop, -Ph - 1, pal.frame); }
+    for (let u = -1; u <= 1; u++) L(u, y + 2, Ph + 1, u === 0 ? B.WOOL_WHITE : B.WOOL_RED); // striped awning
+    L(Ah, y, Ph + 1, B.TERRA_ORANGE);
+  } else {
+    const roof = h.kind === 2 ? B.ROOF_SLATE : pal.roof, ridge = roof === B.ROOF_SLATE ? B.STONE_BRICK : pal.ridge;
+    const gfill = h.kind === 2 ? B.COBBLE : h.kind === 3 ? B.PLANKS : pal.infill;
+    if (h.kind === 3) hipRoof(L, Ah, Ph, yR, roof, ridge);
+    else {
+      gableRoof(L, Ah, Ph, yR, roof, ridge, gfill);
+      if (Ph >= 2) { L(Ah, yR + 1, 0, B.WINDOW); L(-Ah, yR + 1, 0, B.WINDOW); }
+    }
+    // Chimney in the gable wall, with the fireplace (furnace) inside.
+    for (let yy = y; yy <= yR + 3; yy++) L(Ah, yy, -(Ph - 1), h.kind === 2 ? B.COBBLE : B.BRICK);
+    // Porch: two fence posts, a little roof and a lantern over the door.
+    for (const u of [-1, 1]) { L(u, y, Ph + 1, B.FENCE); L(u, y + 1, Ph + 1, B.FENCE); }
+    for (let u = -1; u <= 1; u++) { L(u, y - 1, Ph + 1, B.PLANKS); L(u, y + 2, Ph + 1, u ? roof : B.LANTERN); }
+  }
+  if (pal.desert) for (const u of [-1, 1]) { L(u, y, Ph + 1, B.FENCE); L(u, y + 1, Ph + 1, B.FENCE); }
+  // Step and flowers outside.
+  { const q = at(0, Ph + 2); K.put(q[0], ground(K, q[0], q[1]), q[1], pal.path); }
+  if (!pal.desert) for (let u = -Ah; u <= Ah; u++) {
+    if (Math.abs(u) <= 1) continue;
+    const q = at(u, Ph + 1), g = K.world.heightAt(q[0], q[1]);
+    if (g === y - 1 && GRASSY.has(K.get(q[0], g, q[1])) && K.rnd(q[0], 4, q[1]) < 0.75) K.put(q[0], g + 1, q[1], [B.FLOWER_RED, B.FLOWER_YELLOW, B.FLOWER_BLUE, B.FLOWER_WHITE][Math.floor(K.rnd(q[0], 2, q[1]) * 4)]);
+  }
+  // Inside: a hanging lamp, a bed, a hearth, a crafting table (or bookshelf) and a chest.
+  if (tall) for (let u = -Ah + 1; u < Ah; u++) for (let p = -Ph + 1; p <= -1; p++) L(u, y + 3, p, B.PLANKS);
+  L(0, wallTop, 0, B.LANTERN);
+  L(-(Ah - 1), y, -(Ph - 1), B.WOOL_RED); L(-(Ah - 1), y, -(Ph - 2), B.WOOL_RED);
+  L(Ah - 1, y, -(Ph - 1), B.FURNACE);
+  L(Ah - 1, y, Ph - 1, h.kind === 3 ? B.BOOKSHELF : B.CRAFTING_TABLE);
+  L(-(Ah - 1), y, Ph - 1, B.CHEST);
+}
+// Village church / hall: a nave with tall windows and a steep roof, a bell tower with a belfry and spire.
+function church(K, c, pal) {
+  const { at, L, fill } = frameOf(K, c.x, c.z, c.fx, c.fz);
+  const Uh = 4, Vh = 5, y = ground(K, c.x, c.z) + 1, top = y + 5;
+  const body = pal.desert ? B.PLASTER : pal.cold ? B.STONE_BRICK : B.PLASTER, quoin = pal.desert ? B.SANDSTONE : B.STONE_BRICK, roof = pal.roof;
+  fill(-Uh - 1, y, -Vh - 1, Uh + 1, y + 25, Vh + 1, 0);
+  const a0 = at(-Uh, -Vh), a1 = at(Uh, Vh + 1);
+  foundation(K, a0[0], a0[1], a1[0], a1[1], y, pal.base);
+  for (let u = -Uh; u <= Uh; u++) for (let v = -Vh; v <= Vh; v++) {
+    const edge = Math.abs(u) === Uh || Math.abs(v) === Vh;
+    L(u, y - 1, v, edge ? pal.base : u === 0 ? B.WOOL_RED : B.STONE_BRICK);
+    if (!edge) continue;
+    for (let yy = y; yy <= top; yy++) {
+      const corner = Math.abs(u) === Uh && Math.abs(v) === Vh;
+      L(u, yy, v, yy === y ? pal.base : yy === top ? quoin : corner ? ((yy - y) & 1 ? quoin : B.CHISELED) : body);
+    }
+  }
+  // Tall lancet windows down both sides and on the back.
+  for (const v of [-3, 0, 3]) for (const s of [-1, 1]) for (let yy = y + 1; yy <= y + 3; yy++) L(s * Uh, yy, v, B.WINDOW);
+  for (const s of [-2, 2]) for (let yy = y + 1; yy <= y + 3; yy++) L(s, yy, -Vh, B.WINDOW);
+  const Lc = (a, yy, b, id) => L(b, yy, a, id); // ridge along the nave
+  gableRoof(Lc, Vh, Uh, top + 1, roof, pal.ridge, body);
+  L(0, top + 2, -Vh, B.WINDOW); L(0, top + 3, -Vh, B.WINDOW);
+  // Bell tower over the entrance.
+  const tT = y + 12;
+  for (let u = -2; u <= 2; u++) for (let v = 2; v <= 6; v++) {
+    const edge = Math.abs(u) === 2 || v === 2 || v === 6;
+    for (let yy = y; yy <= tT; yy++) {
+      if (!edge) { L(u, yy, v, yy === tT ? quoin : 0); continue; }
+      const corner = Math.abs(u) === 2 && (v === 2 || v === 6);
+      L(u, yy, v, yy === y ? pal.base : yy === y + 7 || yy === tT ? quoin : corner ? quoin : body);
+    }
+  }
+  for (const [u, v] of [[0, 6], [0, 2], [-2, 4], [2, 4]]) { L(u, y + 9, v, 0); L(u, y + 10, v, 0); } // belfry openings
+  L(0, y + 10, 4, B.GOLD_BLOCK); L(0, y + 11, 4, B.FENCE); // the bell
+  L(0, y + 5, 6, B.WINDOW); L(0, y + 6, 6, B.WINDOW);
+  for (let yy = y; yy <= y + 2; yy++) { L(0, yy, 6, 0); L(0, yy, 2, 0); }
+  L(0, y + 3, 6, B.CHISELED);
+  const sp = at(0, 4);
+  spire(K, sp[0], sp[1], tT + 1, 2, 3, roof, [B.FENCE, B.GOLD_BLOCK]);
+  // Pews, altar, candles and lamps.
+  for (const v of [-2, 0]) for (const s of [-1, 1]) for (let u = 1; u <= 3; u++) L(s * u, y, v, B.PLANKS);
+  for (let u = -1; u <= 1; u++) L(u, y, -4, B.CHISELED);
+  L(-1, y + 1, -4, B.TORCH); L(1, y + 1, -4, B.TORCH);
+  L(-3, y, -4, B.BOOKSHELF); L(3, y, -4, B.BOOKSHELF);
+  L(0, top, -2, B.LANTERN); L(0, top, 1, B.LANTERN);
+  // A path from the door to the road.
+  for (let v = 7; v <= 17; v++) { const q = at(0, v); K.put(q[0], ground(K, q[0], q[1]), q[1], pal.path); }
+  const lp = [at(-1, 7), at(1, 7)];
+  for (const q of lp) { const g = ground(K, q[0], q[1]); K.put(q[0], g + 1, q[1], B.FENCE); K.put(q[0], g + 2, q[1], B.LANTERN); }
 }
 
-// Doom's Citadel: walls of doom steel and obsidian, four towers, and the throne hall with Doom's altar.
+// ---------- Doom's Citadel ----------
+// A dark fortress: a buttressed curtain wall with corbelled, crenellated parapets and glowing arrow slits,
+// four round corner towers with slate spires, a twin-towered gatehouse with a portcullis, barracks, and a
+// three-tier keep with buttresses, pinnacles, lancet windows, a rose window and a tall spire.
+// Inside the keep, a green-lit throne hall holds Doom's altar.
 function citadel(K, st) {
-  const { x, z } = st, base = Math.max(K.world.heightAt(x, z), SEA_L + 2), y = base + 1, R = 15;
-  const steel = (a, b, c) => ((b - y) % 6 === 5 ? B.DOOM_TRIM : K.rnd(a, b, c) < 0.12 ? B.OBSIDIAN : B.DOOM_STEEL);
-  foundation(K, x - R, z - R, x + R, z + R, y, B.OBSIDIAN);
-  box(K, x - R, y, z - R, x + R, y + 24, z + R, 0);
-  box(K, x - R, y - 1, z - R, x + R, y - 1, z + R, (a, b, c) => ((a + c) % 4 === 0 ? B.DOOM_TRIM : B.DOOM_STEEL));
-  // Outer wall with crenellations.
-  for (let yy = y; yy <= y + 11; yy++) for (let d = -R; d <= R; d++) {
-    for (const [a, c] of [[x + d, z - R], [x + d, z + R], [x - R, z + d], [x + R, z + d]]) {
-      if (yy === y + 11 && (d & 1)) continue;
-      K.put(a, yy, c, steel(a, yy, c));
+  // The keep (and its spire) stands on Doom's point so the green sky beam rises out of the spire tip;
+  // the rest of the fortress is centred 5 blocks in front of it.
+  const x = st.x, z = st.z - 5, base = Math.min(33, Math.max(K.world.heightAt(x, z), SEA_L + 2)), y = base + 1, R = 20;
+  const dbrick = (a, b, c) => { const r = K.rnd(a, b, c); return r < 0.07 ? B.OBSIDIAN : r < 0.1 ? B.DOOM_STEEL : B.DOOM_BRICK; };
+  const cheb = (a, c) => Math.max(Math.abs(a - x), Math.abs(c - z));
+  // Site: clear it, lay a plinth, a causeway to the gate and the courtyard paving.
+  box(K, x - 25, y, z - 25, x + 25, HMAX - 1, z + 25, 0);
+  box(K, x - 4, y, z - 30, x + 4, y + 7, z - 25, 0);
+  foundation(K, x - 22, z - 22, x + 22, z + 22, y, B.OBSIDIAN);
+  foundation(K, x - 8, z - 25, x + 8, z - 23, y, B.OBSIDIAN);
+  foundation(K, x - 3, z - 30, x + 3, z - 25, y, B.DOOM_BRICK);
+  box(K, x - 22, y - 1, z - 22, x + 22, y - 1, z + 22, (a, b, c) => {
+    const dx = a - x, dz = c - z;
+    if (cheb(a, c) >= 21) return B.OBSIDIAN;
+    if (Math.abs(dx) <= 2 && dz < -3) return Math.abs(dx) === 2 ? (dz % 3 === 0 ? B.DOOM_GLASS : B.DOOM_TRIM) : B.OBSIDIAN; // processional way
+    return dx % 6 === 0 || dz % 6 === 0 ? B.OBSIDIAN : B.DOOM_BRICK;
+  });
+  box(K, x - 3, y - 1, z - 30, x + 3, y - 1, z - 23, (a, b, c) => (Math.abs(a - x) === 3 ? B.DOOM_TRIM : B.DOOM_BRICK));
+  for (const dx of [-3, 3]) for (const dz of [-26, -29]) { box(K, x + dx, y, z + dz, x + dx, y + 2, z + dz, B.DOOM_STEEL); K.put(x + dx, y + 3, z + dz, B.DOOM_GLASS); }
+  // Curtain wall.
+  box(K, x - 21, y, z - 21, x + 21, y + 10, z + 21, (a, b, c) => {
+    const m = cheb(a, c); if (m < 19) return -1;
+    const h = b - y, along = Math.abs(a - x) === m ? c - z : a - x, ad = Math.abs(along) % 5;
+    if (m <= 20) {
+      if (h > 8) return -1;
+      if (h <= 1) return B.OBSIDIAN;
+      if (m === 20 && h >= 3 && h <= 5 && ad === 2) return B.DOOM_GLASS; // glowing arrow slits
+      return dbrick(a, b, c);
     }
-  }
-  box(K, x - 2, y, z - R, x + 2, y + 5, z - R, 0); // gate
-  K.put(x - 3, y + 6, z - R - 1, B.LANTERN); K.put(x + 3, y + 6, z - R - 1, B.LANTERN);
-  // Corner towers, each guarding a chest.
+    if (h <= 1) return B.OBSIDIAN; // battered base
+    if (h <= 7) return ad === 0 ? B.DOOM_STEEL : (Math.abs(along) === 9 || Math.abs(along) === 13) && h >= 2 ? B.BANNER_DOOM : -1;
+    if (h === 8) return B.DOOM_TRIM; // corbel course carrying the parapet
+    if (h === 9) return dbrick(a, b, c);
+    return Math.abs(along) % 3 === 0 ? -1 : dbrick(a, b, c); // merlons
+  });
+  // Corner towers.
   for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-    const tx = x + sx * (R - 1), tz = z + sz * (R - 1);
-    for (let yy = y; yy <= y + 17; yy++) for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
-      const edge = Math.abs(dx) === 2 || Math.abs(dz) === 2;
-      if (yy === y + 17 && edge && ((dx + dz) & 1)) continue;
-      K.put(tx + dx, yy, tz + dz, edge || yy === y + 12 ? steel(tx + dx, yy, tz + dz) : 0);
+    const tx = x + sx * R, tz = z + sz * R;
+    box(K, tx - 5, y, tz - 5, tx + 5, y + 28, tz + 5, (a, b, c) => {
+      const dx = a - tx, dz = c - tz, d2 = dx * dx + dz * dz, h = b - y;
+      if (d2 > 30.25) return -1;
+      const door = h <= 2 && dz === -sz * 2 && (dx === -sx * 3 || dx === -sx * 4 || dx === -sx * 5);
+      const walk = (h === 9 || h === 10) && ((dx === -sx * 4 && (dz === 0 || dz === -sz)) || (dz === -sz * 4 && (dx === 0 || dx === -sx)));
+      if (door || walk) return 0;
+      if (h <= 15) {
+        if (d2 > 20.25) return h <= 1 ? B.OBSIDIAN : h === 15 ? B.DOOM_TRIM : -1;
+        if (d2 > 12.25) {
+          if ((h === 4 || h === 5 || h === 11 || h === 12) && ((dx === sx * 4 && dz === 0) || (dz === sz * 4 && dx === 0))) return B.DOOM_GLASS;
+          if ((h === 11 || h === 12) && dx === sx * 3 && dz === sz * 3) return B.DOOM_GLASS;
+          return h <= 1 ? B.OBSIDIAN : h === 8 ? B.DOOM_TRIM : dbrick(a, b, c);
+        }
+        if (h === 8) return dx === -sx && dz === -sz * 2 ? 0 : B.DOOM_STEEL;
+        if (h === 15) return B.DOOM_BRICK;
+        return 0;
+      }
+      if (h === 16 && d2 > 20.25) return (dx + dz) & 1 ? -1 : dbrick(a, b, c);
+      const k = h - 16, rr = 3.8 * (1 - k / 10);
+      if (k <= 9 && d2 <= rr * rr) return k === 0 ? B.DOOM_TRIM : B.ROOF_SLATE;
+      if (dx === 0 && dz === 0) return k === 10 ? B.DOOM_TRIM : k === 11 ? B.DOOM_GLASS : -1;
+      return -1;
+    });
+    K.put(tx, y, tz, B.CHEST); K.put(tx, y + 9, tz, B.CHEST);
+    K.put(tx, y + 14, tz, B.LANTERN); K.put(tx, y + 7, tz, B.LANTERN);
+  }
+  // Gatehouse: two flanking towers, a pointed arch with a half-raised portcullis, a glowing window and banners.
+  box(K, x - 8, y, z - 25, x + 8, y + 16, z - 15, (a, b, c) => {
+    const dx = a - x, dz = c - z, adx = Math.abs(dx), h = b - y;
+    const pass = adx <= 2 && dz >= -25 && dz <= -15 && inArch(dx, h, 2, 5);
+    if (pass) return dz === -22 && h >= 3 ? B.FENCE : 0;
+    if (adx >= 4 && adx <= 7 && dz >= -24 && dz <= -16) { // flanking towers
+      if (h <= 13) {
+        if ((h === 4 || h === 5 || h === 9 || h === 10) && adx === 6 && dz === -24) return B.DOOM_GLASS;
+        return h <= 1 ? B.OBSIDIAN : dbrick(a, b, c);
+      }
+      if (h === 14) return B.DOOM_BRICK;
     }
-    K.put(tx - sx * 2, y + 1, tz, 0); K.put(tx - sx * 2, y + 2, tz, 0);
-    K.put(tx, y + 13, tz, B.CHEST); K.put(tx, y + 1, tz, B.CHEST);
-    K.put(tx, y + 16, tz, B.LANTERN);
+    const ring = adx >= 4 && adx <= 8 && dz >= -25 && dz <= -15;
+    if (h === 14 && ring) return B.DOOM_TRIM; // corbels
+    if ((h === 15 || h === 16) && ring && (adx === 4 || adx === 8 || dz === -25 || dz === -15)) return h === 16 && (dx + dz) & 1 ? -1 : dbrick(a, b, c);
+    if (adx <= 3 && dz >= -23 && dz <= -16) { // central block over the gate
+      if (h <= 11) {
+        if (dz === -23 && adx <= 1 && h >= 8 && h <= 10 && inArch(dx, h - 8, 1, 2)) return B.DOOM_GLASS;
+        if (dz === -23 && inArch(dx, h, 3, 6) && !inArch(dx, h, 2, 5)) return adx === 3 && h <= 5 ? B.DOOM_STEEL : B.DOOM_TRIM; // voussoirs
+        return h <= 1 ? B.OBSIDIAN : dbrick(a, b, c);
+      }
+      if (h === 12 && dz === -23) return adx & 1 ? -1 : dbrick(a, b, c);
+    }
+    if (dz === -25 && (adx === 5) && h >= 6 && h <= 12) return B.BANNER_DOOM;
+    return -1;
+  });
+  // Barracks along the side walls, with lean-to slate roofs.
+  for (const s of [-1, 1]) {
+    box(K, x + s * 12, y, z - 10, x + s * 18, y + 8, z + 8, (a, b, c) => {
+      const ox = Math.abs(a - x), dz = c - z, h = b - y;
+      const roofH = 5 + ((ox - 12) >> 1);
+      if (h === roofH && ox >= 12) return B.ROOF_SLATE;
+      if (h > roofH || ox < 13) return -1;
+      const edge = ox === 13 || ox === 18 || dz === -10 || dz === 8;
+      if (!edge) return 0;
+      if (ox === 13 && dz === -1 && h <= 2) return 0; // door
+      if (ox === 13 && (dz === -7 || dz === -4 || dz === 2 || dz === 5) && (h === 2 || h === 3)) return B.DOOM_GLASS;
+      return h <= 0 ? B.OBSIDIAN : h === 4 && ox === 13 ? B.DOOM_TRIM : dbrick(a, b, c);
+    });
+    K.put(x + s * 17, y, z - 8, B.CHEST); K.put(x + s * 17, y + 3, z + 6, B.LANTERN);
   }
-  // Central keep with the throne hall.
-  const kr = 6;
-  for (let yy = y; yy <= y + 20; yy++) for (let dz = -kr; dz <= kr; dz++) for (let dx = -kr; dx <= kr; dx++) {
-    const edge = Math.abs(dx) === kr || Math.abs(dz) === kr;
-    const rr = yy > y + 14 ? kr - (yy - y - 14) : kr;
-    if (Math.abs(dx) > rr || Math.abs(dz) > rr) continue;
-    const shell = edge || Math.abs(dx) === rr || Math.abs(dz) === rr || yy === y + 14;
-    if (shell) K.put(x + dx, yy, z + dz, yy > y + 14 ? B.OBSIDIAN : steel(x + dx, yy, z + dz));
-  }
-  box(K, x - 1, y, z - kr, x + 1, y + 4, z - kr, 0);
-  for (const [a, c] of [[-4, -4], [4, -4], [-4, 4], [4, 4]]) { box(K, x + a, y, z + c, x + a, y + 13, z + c, B.DOOM_TRIM); K.put(x + a, y + 6, z + c + (c < 0 ? 1 : -1), B.LANTERN); }
-  box(K, x - 2, y, z + 1, x + 2, y, z + 4, B.OBSIDIAN);
-  K.put(x, y + 1, z + 3, B.ALTAR_DOOM);
-  K.put(x - 2, y + 1, z + 4, B.DOOM_TRIM); K.put(x + 2, y + 1, z + 4, B.DOOM_TRIM);
+  // Lamp posts along the processional way.
+  for (const dx of [-4, 4]) for (const dz of [-13, -9]) { box(K, x + dx, y, z + dz, x + dx, y + 2, z + dz, B.DOOM_STEEL); K.put(x + dx, y + 3, z + dz, B.DOOM_TRIM); K.put(x + dx, y + 4, z + dz, B.DOOM_GLASS); }
+  keep(K, x, y, st.z, dbrick);
   // Secret: one tile of the throne-room floor is false, leading to Doom's private vault.
   K.put(x + 4, y - 1, z, B.GHOST_BRICK);
   box(K, x + 2, y - 6, z - 2, x + 6, y - 2, z + 2, (a, b, c) => (Math.abs(a - (x + 4)) === 2 || Math.abs(c - z) === 2 || b === y - 6 ? B.OBSIDIAN : 0));
   K.put(x + 4, y - 2, z, 0);
   K.put(x + 3, y - 5, z - 1, B.CHEST); K.put(x + 5, y - 5, z + 1, B.CHEST); K.put(x + 5, y - 5, z - 1, B.DIAMOND_BLOCK); K.put(x + 3, y - 3, z + 1, B.LANTERN);
 }
+function keep(K, x, y, zk, dbrick) {
+  box(K, x - 10, y - 1, zk - 10, x + 10, y + 45, zk + 10, (a, b, c) => {
+    const dx = a - x, dz = c - zk, adx = Math.abs(dx), adz = Math.abs(dz), m = Math.max(adx, adz), h = b - y;
+    const along = adx === m ? dz : dx, side = adx === m ? 'x' : 'z', front = side === 'z' && dz < 0;
+    // Corner turrets with little spires.
+    if (Math.abs(adx - 8) <= 1 && Math.abs(adz - 8) <= 1 && h >= 0) {
+      if (h <= 17) return h === 11 || h === 15 ? B.DOOM_TRIM : B.DOOM_STEEL;
+      if (h === 18) return B.ROOF_SLATE;
+      if (adx === 8 && adz === 8) return h <= 20 ? B.ROOF_SLATE : h === 21 ? B.DOOM_TRIM : h === 22 ? B.DOOM_GLASS : -1;
+      return -1;
+    }
+    if (h === -1) { // throne-hall floor
+      if (m > 7) return -1;
+      if (adx <= 1 && dz <= 2) return dx === 0 ? B.WOOL_GREEN : B.WOOL_BLACK; // carpet up the aisle
+      if (adx === 2 && dz <= 2) return B.DOOM_GLASS;
+      for (const cz of [-4, 0, 4]) if (Math.abs(adx - 4) <= 1 && Math.abs(dz - cz) <= 1) return B.STONE_BRICK; // column plinths
+      return (dx + dz) & 1 ? B.DOOM_BRICK : B.OBSIDIAN;
+    }
+    // Tier 1: the throne hall.
+    if (h <= 15 || (h === 16 && m >= 8)) {
+      if (m === 8 && h <= 15) {
+        if (front) {
+          if (inArch(dx, h, 1, 4)) return 0; // inner door
+          if ((dx * dx + (h - 12) * (h - 12)) <= 5) return dx === 0 && h === 12 ? B.DOOM_TRIM : B.DOOM_GLASS; // rose window
+        } else if ((along === -4 || along === 0 || along === 4) && inArch(along, h - 3, 0, 7)) return B.DOOM_GLASS; // lancets
+        return h <= 1 ? B.OBSIDIAN : h === 11 ? B.DOOM_TRIM : dbrick(a, b, c);
+      }
+      if (m < 8 && h <= 14) { // inside the hall
+        for (const cz of [-4, 0, 4]) if (adx === 4 && dz === cz) return h === 0 || h === 10 ? B.DOOM_TRIM : B.DOOM_STEEL; // columns
+        if (h === 14 && (adx === 4 || dz === -4 || dz === 0 || dz === 4)) return B.DOOM_STEEL; // ceiling ribs
+        if (adx === 7 && (dz === -2 || dz === 2) && h >= 5 && h <= 10) return B.BANNER_DOOM;
+        if (dx === 0 && (dz === -4 || dz === 0)) return h === 12 ? B.DOOM_GLASS : h === 13 ? B.DOOM_STEEL : 0; // green lamps
+        return 0;
+      }
+      if (h === 15 && m <= 8) return B.DOOM_BRICK; // roof terrace
+      if (m === 9) {
+        if (front) { // the portal: a projecting gabled frame with a recessed pointed arch
+          if (adx <= 3 && h <= 9 && inArch(dx, h, 3, 7)) return inArch(dx, h, 2, 5) ? 0 : h >= 7 ? B.DOOM_TRIM : B.DOOM_STEEL;
+          if (adx === 5 && h >= 4 && h <= 11) return B.BANNER_DOOM;
+          if (h === 15) return B.DOOM_TRIM;
+          if (h === 16) return (dx & 1) ? -1 : dbrick(a, b, c);
+          return -1;
+        }
+        if (h === 15) return B.DOOM_TRIM;
+        if (h === 16) return (along & 1) ? -1 : dbrick(a, b, c);
+        if ([-6, -2, 2, 6].includes(along)) return h <= 11 ? B.DOOM_STEEL : h === 12 ? B.DOOM_TRIM : -1; // buttresses
+        return h <= 1 ? B.OBSIDIAN : -1;
+      }
+      if (m === 10 && !front && [-6, -2, 2, 6].includes(along)) return h <= 5 ? B.DOOM_STEEL : h === 6 ? B.DOOM_TRIM : -1;
+      return -1;
+    }
+    // Tier 2.
+    if (h <= 26) {
+      if (adx === 6 && adz === 6) return h <= 27 ? B.DOOM_STEEL : -1;
+      if (m === 6 && h <= 24) {
+        if ((along === 0 && inArch(along, h - 18, 0, 4)) || ((along === 3 || along === -3) && (h === 19 || h === 20))) return B.DOOM_GLASS;
+        return h === 21 ? B.DOOM_TRIM : dbrick(a, b, c);
+      }
+      if (m === 7 && (along === 5 || along === -5) && h <= 23) return B.DOOM_STEEL;
+      if (m === 7 && h === 24) return B.DOOM_TRIM;
+      if (m <= 6 && h === 25) return B.DOOM_BRICK;
+      if (m === 7 && h === 25) return dbrick(a, b, c);
+      if (m === 7 && h === 26) return (along & 1) ? -1 : dbrick(a, b, c);
+      if (m < 6 && h <= 24) return 0;
+      if (m <= 3 && h === 26) return m === 3 ? B.DOOM_TRIM : 0;
+      return -1;
+    }
+    // Pinnacles on tier 2's corners.
+    if (adx === 6 && adz === 6) return h === 27 ? B.DOOM_STEEL : h <= 29 ? B.ROOF_SLATE : h === 30 ? B.DOOM_TRIM : -1;
+    // Tier 3: the spire tower.
+    if (h <= 32) {
+      if (m === 3) return h === 32 ? B.DOOM_TRIM : along === 0 && h >= 28 && h <= 30 ? B.DOOM_GLASS : B.DOOM_STEEL;
+      if (m < 3) return 0;
+      return -1;
+    }
+    const k = h - 33, rr = 4 - (k >> 1);
+    if (rr >= 0 && m === rr) return B.ROOF_SLATE;
+    if (m === 0 && rr < 0) return h === 43 ? B.DOOM_TRIM : h === 44 || h === 45 ? B.DOOM_GLASS : -1;
+    return -1;
+  });
+  // The throne: a raised dais, the altar, a tall back of steel and glowing glass, and two braziers.
+  box(K, x - 3, y, zk + 3, x + 3, y, zk + 7, (a, b, c) => (c === zk + 3 ? B.DOOM_TRIM : B.DOOM_BRICK));
+  box(K, x - 2, y + 1, zk + 4, x + 2, y + 1, zk + 7, B.OBSIDIAN);
+  K.put(x, y + 2, zk + 5, B.ALTAR_DOOM);
+  box(K, x - 1, y + 2, zk + 7, x + 1, y + 9, zk + 7, (a, b, c) => (b === y + 9 ? (a === x ? B.DOOM_TRIM : -1) : b === y + 8 ? B.DOOM_TRIM : a === x && b >= y + 3 ? B.DOOM_GLASS : B.DOOM_STEEL));
+  K.put(x - 3, y + 1, zk + 3, B.DOOM_GLASS); K.put(x + 3, y + 1, zk + 3, B.DOOM_GLASS);
+  // Obelisks flanking the keep's steps.
+  for (const dx of [-5, 5]) { box(K, x + dx, y, zk - 11, x + dx, y + 4, zk - 11, B.DOOM_STEEL); K.put(x + dx, y + 5, zk - 11, B.DOOM_TRIM); K.put(x + dx, y + 6, zk - 11, B.DOOM_GLASS); }
+}
 
 // What a chest gives when opened. Deterministic per chest so every player sees the same loot.
 export function chestLoot(world, x, y, z) {
   const s = world.seed, r = i => hash3(x, y * 7 + i, z, s);
-  const d = doomPos(s), inCitadel = Math.hypot(x - d.x, z - d.z) < 22;
+  const d = doomPos(s), inCitadel = Math.hypot(x - d.x, z - d.z) < 36;
   const loot = [];
   const add = (id, n) => { if (n > 0) loot.push({ id, count: n }); };
   if (inCitadel) { add(ITEM_DOOM_SHARD, 1); add(B.DIAMOND_ORE, 1 + Math.floor(r(1) * 2)); add(B.GOLD_BLOCK, Math.floor(r(2) * 2)); return loot; }

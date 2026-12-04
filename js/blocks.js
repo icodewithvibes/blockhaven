@@ -20,6 +20,8 @@ export const TILES = [
   // villages, crafting & space
   'crafting_top', 'crafting_side', 'furnace_side', 'farmland', 'wheat', 'hay_top', 'hay_side', 'path_top',
   'moon_rock', 'moon_dust', 'crystal', 'alien_metal', 'mars_sand', 'mars_rock', 'torch', 'sprout',
+  // architecture
+  'roof_red', 'roof_slate', 'plaster', 'window', 'fence', 'fence_top', 'doom_brick', 'doom_glass', 'banner_doom',
 ];
 const T = Object.fromEntries(TILES.map((n, i) => [n, i]));
 
@@ -40,6 +42,7 @@ export const B = {
   BOOKSHELF: 73, GOLD_BLOCK: 74, DIAMOND_BLOCK: 75, LANTERN: 76, GHOST_BRICK: 77,
   CRAFTING_TABLE: 78, FURNACE: 79, FARMLAND: 80, WHEAT: 81, HAY: 82, PATH: 83,
   MOON_ROCK: 84, MOON_DUST: 85, CRYSTAL: 86, ALIEN_METAL: 87, MARS_SAND: 88, MARS_ROCK: 89, TORCH: 90, SPROUT: 91,
+  ROOF_RED: 92, ROOF_SLATE: 93, PLASTER: 94, WINDOW: 95, FENCE: 96, DOOM_BRICK: 97, DOOM_GLASS: 98, BANNER_DOOM: 99,
 };
 
 export const BLOCKS = [];
@@ -152,6 +155,15 @@ def(B.MARS_SAND, 'Red Planet Sand', 'mars_sand', { hardness: 0.6, sound: 'grass'
 def(B.MARS_ROCK, 'Red Planet Rock', 'mars_rock', { hardness: 2.5 });
 plant(B.TORCH, 'Torch', 'torch', { hardness: 0.05, sound: 'wood' });
 plant(B.SPROUT, 'Wheat Sprout', 'sprout', { drop: 0 });
+// Architecture: roofs, walls, windows and the trappings of Doom's Citadel. (Ids 92-99: items start at 100.)
+def(B.ROOF_RED, 'Clay Roof Tiles', 'roof_red', { hardness: 2 });
+def(B.ROOF_SLATE, 'Slate Roof Tiles', 'roof_slate', { hardness: 2.5 });
+def(B.PLASTER, 'Plaster', 'plaster', { hardness: 1.2 });
+def(B.WINDOW, 'Window', 'window', { type: CUTOUT, hardness: 0.6, sound: 'glass' });
+def(B.FENCE, 'Fence', ['fence_top', 'fence_top', 'fence'], { type: CUTOUT, hardness: 2, sound: 'wood' });
+def(B.DOOM_BRICK, 'Doom Bricks', 'doom_brick', { hardness: 8 });
+def(B.DOOM_GLASS, 'Doom Glass', 'doom_glass', { hardness: 3, emissive: true, sound: 'glass' });
+def(B.BANNER_DOOM, 'Doom Banner', 'banner_doom', { hardness: 0.8, sound: 'cloth' });
 
 // Fast lookup tables used by the mesher and physics.
 export const TYPE = new Int8Array(256).fill(-1);

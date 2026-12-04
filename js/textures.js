@@ -435,6 +435,74 @@ Object.assign(PAINT, {
     for (const [x, y, c] of [[7, 3, [255, 240, 160]], [8, 3, [255, 220, 120]], [7, 4, [255, 200, 80]], [8, 4, [255, 170, 60]], [7, 5, [240, 130, 40]], [8, 5, [220, 110, 30]], [7, 2, [255, 255, 220]]]) k.set(x, y, c);
   },
 });
+// Architecture: shingled roofs, lime plaster, leaded windows, fences and Doom's dark masonry.
+function shingles(base) {
+  return k => {
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const row = y >> 2, by = y & 3, bx = (x + (row & 1) * 2) & 3;
+      let c = k.mul(base, 0.92 + ((row * 5 + ((x + (row & 1) * 2) >> 2) * 3) % 4) * 0.05);
+      if (by === 3) c = k.mul(base, 0.52); // shadow under each course
+      else if (by === 0) c = k.mul(c, 1.14); // lit top edge
+      if (bx === 3 && by < 3) c = k.mul(c, 0.74); // gap between tiles
+      k.set(x, y, k.vary(c, 0.08));
+    }
+    for (let i = 0; i < 5; i++) k.set(Math.floor(k.r() * 16), Math.floor(k.r() * 4) * 4 + 1, k.mul(base, 0.7));
+  };
+}
+Object.assign(PAINT, {
+  roof_red: shingles([170, 74, 50]),
+  roof_slate: shingles([74, 84, 100]),
+  plaster: k => {
+    k.paintRamp(k.ramp([226, 216, 192], [0.92, 0.96, 1, 1.03]), 0.18, k.fbm([0.6, 0.4], [8, 4]));
+    k.speck([196, 184, 160], 6, 0.08);
+  },
+  window: k => {
+    const wood = [104, 74, 42], hi = [140, 104, 62];
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const frame = x === 0 || y === 0 || x === 15 || y === 15, mull = x === 7 || x === 8 || y === 7 || y === 8;
+      if (frame || mull) k.set(x, y, k.vary(x === 0 || y === 0 || x === 7 || y === 7 ? hi : wood, 0.08));
+      else if ((x + y) % 7 === 0 && (x % 8) + (y % 8) < 9) k.set(x, y, [214, 236, 246], 230); // glint
+      else k.set(x, y, [0, 0, 0], 0);
+    }
+  },
+  fence: k => {
+    k.clear();
+    const c = [150, 112, 66];
+    for (let y = 0; y < S; y++) for (let x = 6; x < 10; x++) k.set(x, y, k.vary(k.mul(c, x === 6 ? 1.15 : x === 9 ? 0.72 : 1), 0.08));
+    for (const y0 of [3, 10]) for (let y = y0; y < y0 + 3; y++) for (let x = 0; x < S; x++) if (x < 6 || x > 9) k.set(x, y, k.vary(k.mul(c, y === y0 ? 1.1 : y === y0 + 2 ? 0.75 : 0.95), 0.08));
+  },
+  fence_top: k => {
+    k.clear();
+    for (let y = 6; y < 10; y++) for (let x = 6; x < 10; x++) k.set(x, y, k.vary(x === 6 || y === 6 ? [176, 136, 84] : [150, 112, 66], 0.08));
+  },
+  doom_brick: k => {
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const row = y >> 2, off = row % 2 ? 0 : 4, bx = (x + off) & 7, by = y & 3;
+      if (by === 3 || bx === 7) { k.set(x, y, k.vary([18, 20, 22], 0.1)); continue; }
+      const tone = 0.85 + ((row * 3 + ((x + off) >> 3)) % 3) * 0.1;
+      k.set(x, y, k.vary(k.mul([54, 50, 62], (by === 0 ? 1.2 : bx === 6 ? 0.78 : 1) * tone), 0.12));
+    }
+    for (let i = 0; i < 4; i++) k.set(Math.floor(k.r() * 16), Math.floor(k.r() * 4) * 4 + 3, [40, 110, 60]);
+  },
+  doom_glass: k => {
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const frame = x < 2 || x > 13 || y === 0 || y === 15, mull = x === 7 || x === 8, came = (x + y) % 5 === 0 || (x - y + 20) % 5 === 0;
+      if (frame || mull) k.set(x, y, k.vary([34, 40, 38], 0.1));
+      else if (came) k.set(x, y, [40, 150, 70]);
+      else k.set(x, y, k.vary(k.mul([110, 255, 140], 1 - Math.abs(y - 7.5) * 0.03), 0.06));
+    }
+  },
+  banner_doom: k => {
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const gold = x < 2 || x > 13, stripe = x > 5 && x < 10;
+      const dia = Math.abs(x - 7.5) + Math.abs(y - 7.5) < 4.5;
+      let c = gold ? (x === 0 || x === 15 ? [150, 112, 34] : [214, 170, 60]) : [28, 32, 30];
+      if (!gold && stripe) c = [40, 120, 64];
+      if (!gold && dia) c = Math.abs(x - 7.5) + Math.abs(y - 7.5) < 2.5 ? [150, 255, 170] : [70, 200, 100];
+      k.set(x, y, k.vary(c, 0.07));
+    }
+  },
+});
 const WOOL = { white: [232, 232, 232], red: [176, 46, 38], blue: [52, 70, 168], yellow: [240, 190, 40], green: [86, 140, 40], black: [30, 30, 34] };
 for (const [n, c] of Object.entries(WOOL)) {
   PAINT['wool_' + n] = k => {
