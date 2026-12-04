@@ -847,11 +847,21 @@ export class MobManager {
     const a = Math.random() * Math.PI * 2, r = 20 + Math.random() * 18;
     const x = Math.floor(p.x + Math.cos(a) * r), z = Math.floor(p.z + Math.sin(a) * r);
     if (!world.isLoaded(x, z)) return;
+    if (this.ctx.safeZone && this.ctx.safeZone(x, z)) return; // villages are lit and safe
+    if (Math.random() < 0.65) { // shades never stand in the open: they only ever appear behind a tree trunk
+      let g = -1; const h = world.heightAt ? Math.floor(world.heightAt(x, z)) : 40;
+      for (let yy = h + 3; yy >= h - 3; yy--) if (world.isSolid(x, yy, z) && !world.isSolid(x, yy + 1, z)) { g = yy; break; }
+      if (g < 0) return;
+      const t = this.trunkNear(world, x + 0.5, g + 1, z + 0.5, 6);
+      if (!t) return;
+      const sp = this.behindTrunk(world, t, p);
+      if (sp) this.spawn('shade', sp.x, sp.y + 0.05, sp.z, { pop: true });
+      return;
+    }
     let y = 79; while (y > 1 && !world.getBlock(x, y, z)) y--;
     const top = world.getBlock(x, y, z);
     if (!SOLID[top] || top === B.WATER || IS_LEAVES(top)) return;
-    if (this.ctx.safeZone && this.ctx.safeZone(x, z)) return; // villages are lit and safe
-    this.spawn(Math.random() < 0.65 ? 'shade' : 'thornback', x + 0.5, y + 1.05, z + 0.5, { pop: true });
+    this.spawn('thornback', x + 0.5, y + 1.05, z + 0.5, { pop: true });
   }
 
   // ----- AI -----
@@ -1123,6 +1133,50 @@ export class MobManager {
     }
     return best;
   }
+  // The nearest tree trunk (two logs tall) within r blocks of a point, or null.
+  trunkNear(world, x, y, z, r) {
+    const fx = Math.floor(x), fy = Math.floor(y), fz = Math.floor(z);
+    let best = null, bd = 1e9;
+    for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
+      const d = Math.hypot(fx + dx + 0.5 - x, fz + dz + 0.5 - z); if (d >= bd || d > r + 0.5) continue;
+      for (let yy = fy - 1; yy <= fy + 2; yy++) if (LOGS.has(world.getBlock(fx + dx, yy, fz + dz)) && LOGS.has(world.getBlock(fx + dx, yy + 1, fz + dz))) { bd = d; best = { x: fx + dx + 0.5, z: fz + dz + 0.5, y: yy, d }; break; }
+    }
+    return best;
+  }
+  // A standing spot right behind trunk t, on the side away from point pp (with ground under it and room to stand).
+  behindTrunk(world, t, pp) {
+    const dl = Math.hypot(t.x - pp.x, t.z - pp.z) || 1;
+    for (const k of [0.95, 1.4]) {
+      const sx = t.x + (t.x - pp.x) / dl * k, sz = t.z + (t.z - pp.z) / dl * k, bx = Math.floor(sx), bz = Math.floor(sz);
+      for (let yy = t.y + 2; yy >= t.y - 3; yy--) if (world.isSolid(bx, yy - 1, bz) && !world.isSolid(bx, yy, bz) && !world.isSolid(bx, yy + 1, bz) && !world.isSolid(bx, yy + 2, bz)) return { x: sx, y: yy, z: sz };
+    }
+    return null;
+  }
+  // The next tree trunk (within 8 blocks of the shade) that gets it closer to you, but not right on top of you.
+  nextTree(world, m, pp) {
+    const fx = Math.floor(m.pos.x), fy = Math.floor(m.pos.y), fz = Math.floor(m.pos.z), cur = Math.hypot(m.pos.x - pp.x, m.pos.z - pp.z);
+    let best = null, bs = 1e9;
+    for (let dx = -8; dx <= 8; dx++) for (let dz = -8; dz <= 8; dz++) {
+      const x = fx + dx, z = fz + dz, dp = Math.hypot(x + 0.5 - pp.x, z + 0.5 - pp.z);
+      if (dp > cur - 1.5 || dp < 4.5) continue;
+      for (let yy = fy - 1; yy <= fy + 1; yy++) if (LOGS.has(world.getBlock(x, yy, z)) && LOGS.has(world.getBlock(x, yy + 1, z))) {
+        const sc = Math.hypot(dx, dz) + dp * 0.5; if (sc < bs) { bs = sc; best = { x: x + 0.5, z: z + 0.5, y: yy }; } break;
+      }
+    }
+    return best && this.behindTrunk(world, best, pp);
+  }
+  // Caught out in the open with nowhere to slip to: it dissolves into smoke, and turns up behind some other tree.
+  fadeShade(m, world, near) {
+    const fx = this.ctx.fx();
+    fx.burst(m.pos.x, m.pos.y + 1, m.pos.z, [0.12, 0.1, 0.16], 18, 1.6, { glow: false, grav: -1.2, life: 0.8 });
+    if (this._cam && this._cam.distanceTo(m.pos) < 24) playTone(1600, 0.08, 'sine', 0.012);
+    const c = near && (this.findCover(world, near.pos, m.pos, 15) || this.findCover(world, near.pos, { x: 2 * near.pos.x - m.pos.x, z: 2 * near.pos.z - m.pos.z }, 15));
+    if (c) {
+      const t = this.trunkNear(world, c.x, near.pos.y + 1, c.z, 2), sp = t && this.behindTrunk(world, t, near.pos);
+      if (sp && !m.collides(world, sp.x, sp.y, sp.z)) { m.pos.set(sp.x, sp.y, sp.z); m.vel.set(0, 0, 0); m.state = 'peek'; m.seenT = 0; m.unseenT = 0; m.cover = null; m.spawnPop = 0; return; }
+    }
+    m.deadT = 0.85; m.noDrop = true; m.inner.visible = false; // no tree anywhere: it simply isn't there any more
+  }
   thinkHostile(m, dt, world, players) {
     const info = m.info; m.timer -= dt; m.atkCD = Math.max(0, m.atkCD - dt);
     let near = null, nd = 1e9;
@@ -1137,6 +1191,7 @@ export class MobManager {
     switch (m.state) {
       case 'prowl':
         if (near && nd < (m.type === 'shade' ? 26 : 14)) { m.state = m.type === 'shade' ? 'lurk' : 'stalk'; m.target2 = near; m.cover = null; break; }
+        if (m.type === 'shade') { if (near) face(near.pos.x, near.pos.z, 1); break; } // waits behind its tree
         if (m.timer <= 0) { m.timer = 2 + Math.random() * 4; m.goal = [m.pos.x + (Math.random() - 0.5) * 12, m.pos.z + (Math.random() - 0.5) * 12]; }
         if (m.goal) { face(m.goal[0], m.goal[1], 3); fwd(); speed = info.speed * 0.4; if (Math.hypot(m.goal[0] - m.pos.x, m.goal[1] - m.pos.z) < 1) m.goal = null; }
         break;
@@ -1156,14 +1211,31 @@ export class MobManager {
           else if (m.unseenT > 2.2 + (m.id % 3)) { m.state = 'lurk'; m.cover = null; }                                              // creeps closer
           break;
         }
-        if (watched) { m.state = 'still'; break; }       // caught in the open: it stops dead and stares
+        if (watched) {
+          // Seen. Behind a trunk it just holds still; caught out in the open it darts behind the nearest
+          // tree (if one is right there) or dissolves and turns up somewhere else.
+          if ((m.chkT = (m.chkT || 0) - dt) <= 0) {
+            m.chkT = 0.25;
+            const t = this.trunkNear(world, m.pos.x, m.pos.y, m.pos.z, 3);
+            m.exposed = !t || t.d > 1.35;
+            m.slipTo = m.exposed && t && t.d <= 3 ? this.behindTrunk(world, t, near.pos) : null;
+          }
+          m.state = 'lurk';
+          if (!m.exposed) break;
+          if (m.slipTo && Math.hypot(m.slipTo.x - m.pos.x, m.slipTo.z - m.pos.z) > 0.35 && (m.slipT = (m.slipT || 0) + dt) < 1.2) { face(m.slipTo.x, m.slipTo.z, 14); fwd(); speed = info.speed * 2.6; break; }
+          m.slipT = 0; m.chkT = 0;
+          if (m.exposed) this.fadeShade(m, world, near);
+          break;
+        }
+        m.chkT = 0; m.slipT = 0;
         m.state = 'lurk';
         m.waitT = Math.max(0, (m.waitT || 0) - dt); if (m.waitT > 0) break;
-        if (!m.cover) m.cover = this.findCover(world, near.pos, m.pos, m.atkCD > 2 ? 13 : Math.max(5, Math.min(nd - 3.5, 16)));
+        if (!m.cover) m.cover = this.findCover(world, near.pos, m.pos, m.atkCD > 2 ? 13 : Math.max(5, Math.min(nd - 3.5, 16))) || (m.atkCD > 2 ? null : this.nextTree(world, m, near.pos));
         if (m.cover) {
+          m.noCoverN = 0;
           if (Math.hypot(m.cover.x - m.pos.x, m.cover.z - m.pos.z) < 0.45 || (m.stuckT || 0) > 0.8) { m.state = 'peek'; m.seenT = 0; m.unseenT = 0; m.stuckT = 0; break; }
           face(m.cover.x, m.cover.z, 7); fwd(); speed = info.speed * 1.35;
-        } else if (nd > 6.5) { face(near.pos.x, near.pos.z, 6); fwd(); speed = info.speed * 0.8; } // no trees: creep across the open
+        } else if ((m.noCoverN = (m.noCoverN || 0) + 1) > 4) { m.noCoverN = 0; this.fadeShade(m, world, near); } // no trees on the way: it won't cross open ground, it fades and tries elsewhere
         break;
       }
       case 'chase': // shade
