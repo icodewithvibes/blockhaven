@@ -897,7 +897,12 @@ export class MobManager {
     const herdFar = hn && Math.hypot(hx - m.pos.x, hz - m.pos.z) > (m.type === 'sheep' ? 4.5 : 7);
     // People make prey nervous: a sprinting or close player who isn't offering food.
     const sprinting = near && near.speed > 5;
-    const wary = WARY[m.type] * (sprinting ? 1.8 : 1);
+    // Once you've hurt an animal it stays spooked for half a minute: it notices you from much further off and
+    // bolts again instead of just ambling away.
+    m.scaredT = Math.max(0, (m.scaredT || 0) - dt);
+    const scared = m.scaredT > 0 && !FIGHTERS.has(m.type);
+    const wary = WARY[m.type] * (sprinting ? 1.8 : 1) * (scared ? 2.5 : 1);
+    if (scared && near && nd < wary && m.state !== 'flee' && m.state !== 'love' && !m.baby) { m.state = 'flee'; m.timer = 2 + Math.random(); m.fleeFrom = near.pos.clone(); }
     if (near && !food && nd < wary && m.state !== 'flee' && m.state !== 'love' && m.state !== 'follow' && m.state !== 'freeze' && m.state !== 'hide' && !BUSY.has(m.state) && !m.baby && !m.tame) {
       if (m.type === 'turtle') { m.state = 'hide'; m.timer = 2.5 + Math.random() * 2; }
       else if (m.type === 'deer') { m.state = 'flee'; m.timer = 3 + Math.random() * 2; m.fleeFrom = near.pos.clone(); if (Math.random() < 0.5) this.mobSound(m); // the whole herd bolts
@@ -906,7 +911,7 @@ export class MobManager {
       else if (m.state === 'sleep') { if (nd < 2.5) { m.state = 'wary'; m.timer = 2; m.fleeFrom = near.pos.clone(); } }
       else { m.state = 'wary'; m.timer = 1.5 + Math.random(); m.fleeFrom = near.pos.clone(); }
     }
-    if (food && nd < 8 && m.state !== 'flee' && m.state !== 'love') { m.state = 'follow'; m.tame = true; }
+    if (food && nd < 8 && !scared && m.state !== 'flee' && m.state !== 'love') { m.state = 'follow'; m.tame = true; }
     // Foxes hunt small animals and wolves hunt bigger ones: stalk low and slow, then pounce.
     if ((m.type === 'fox' || m.type === 'wolf') && !m.baby) {
       m.huntCD = Math.max(0, (m.huntCD ?? (m.type === 'wolf' ? 20 : 5)) - dt);
@@ -1557,13 +1562,34 @@ export class MobManager {
     for (const p of players) { const d = p.pos.distanceTo(m.pos); if (d < nd) { nd = d; near = p; } }
     let wantX = 0, wantZ = 0, speed = m.info.speed * (m.kid ? 1.5 : 1) * (m.civ === 2 ? 1.15 : m.civ === 1 ? 0.9 : 1);
     m.lookAt = near && nd < 6 ? near : null;
+    m.scaredT = Math.max(0, (m.scaredT || 0) - dt); m.alarmT = Math.max(0, (m.alarmT || 0) - dt); m.panicT = Math.max(0, (m.panicT || 0) - dt);
     if (m.talkT > 0 || m.state === 'talk') { if (near) m.lookAt = near; if (m.talkT <= 0) m.state = 'idle'; return { wantX, wantZ, speed: 0 }; }
+    // Scared: they won't let you near. Come within 6 blocks and they run again; within 10 they back away watching you.
+    if (m.scaredT > 0 && near && m.state !== 'flee') {
+      if (nd < 6) { m.state = 'flee'; m.timer = 2 + Math.random(); m.fleeFrom = near.pos.clone(); }
+      else if (nd < 10) {
+        const ax = m.pos.x - near.pos.x, az = m.pos.z - near.pos.z, l = Math.hypot(ax, az) || 1;
+        m.yaw += wrap(Math.atan2(-ax, -az) - m.yaw) * Math.min(1, dt * 5); // keep facing you while stepping back
+        if (m.safeAt(world, m.pos.x + ax / l * 0.9, m.pos.z + az / l * 0.9)) { wantX = ax / l; wantZ = az / l; }
+        m.state = 'cower'; m.lookAt = near; m.plan = null;
+        return { wantX, wantZ, speed: speed * 0.8 };
+      } else if (m.state === 'cower') { m.state = 'idle'; m.timer = 0; }
+    }
     if (m.state === 'flee' && m.fleeFrom) {
       const ax = m.pos.x - m.fleeFrom.x, az = m.pos.z - m.fleeFrom.z;
-      m.yaw += wrap(Math.atan2(ax, az) - m.yaw) * Math.min(1, dt * 8); wantX = Math.sin(m.yaw); wantZ = Math.cos(m.yaw); speed *= 2.2;
-      if (m.timer <= 0) { m.state = 'idle'; m.timer = 1; m.plan = null; }
+      m.yaw += wrap(Math.atan2(ax, az) - m.yaw) * Math.min(1, dt * 8); wantX = Math.sin(m.yaw); wantZ = Math.cos(m.yaw); speed *= m.panicT > 0 ? 2.7 : 2.2;
+      if (m.timer <= 0) { m.state = m.scaredT > 0 ? 'cower' : 'idle'; m.timer = 1; m.plan = null; }
       return { wantX, wantZ, speed };
     }
+    // Alarmed by a neighbour getting hit: turn toward the trouble and back away from it.
+    if (m.alarmT > 0 && m.alarmFrom) {
+      const ax = m.pos.x - m.alarmFrom.x, az = m.pos.z - m.alarmFrom.z, l = Math.hypot(ax, az) || 1;
+      m.yaw += wrap(Math.atan2(-ax, -az) - m.yaw) * Math.min(1, dt * 6); m.lookAt = { pos: m.alarmFrom }; m.state = 'alarm';
+      if (l < 8 && m.safeAt(world, m.pos.x + ax / l * 0.9, m.pos.z + az / l * 0.9)) { wantX = ax / l; wantZ = az / l; }
+      if (m.alarmT <= 0.05) { m.state = 'idle'; m.timer = 0; }
+      return { wantX, wantZ, speed: speed * 0.9 };
+    }
+    if (m.state === 'alarm' || m.state === 'cower') { m.state = 'idle'; m.timer = 0; }
     const night = this.ctx.night ? this.ctx.night() : false;
     const h = m.home || (m.home = { x: m.pos.x, z: m.pos.z }), sq = m.sq || h;
     const goTo = (tx, tz, arrive = 0.8, k = 1) => {
@@ -1609,7 +1635,7 @@ export class MobManager {
       if (m.cmtT <= 0 && this.sayOk()) { m.cmtT = 15; say('grudge'); }
       return { wantX, wantZ, speed };
     }
-    if (near && !night && !grudge && !m.greeted && nd > 3.5 && nd < 11 && m.state !== 'work' && m.plan !== 'greet' && now - (this.greetAt || -1e9) > 20000 && Math.random() < dt * 0.6) {
+    if (near && !night && !grudge && !m.scaredT && !m.greeted && nd > 3.5 && nd < 11 && m.state !== 'work' && m.plan !== 'greet' && now - (this.greetAt || -1e9) > 20000 && Math.random() < dt * 0.6) {
       m.greeted = now; this.greetAt = now; m.plan = m.kid ? 'tag' : 'greet'; m.who = near.id; m.timer = m.kid ? 20 : 9; m.state = 'idle';
       if (m.kid && this.sayOk()) say('kid');
     }
@@ -1705,6 +1731,14 @@ export class MobManager {
     return { wantX, wantZ, speed };
   }
 
+  // A high, sharp cry of pain or fright, then the animal's own call.
+  yelp(m) {
+    if (this._cam && this._cam.distanceTo(m.pos) < 24) {
+      const f = m.info.sound ? m.info.sound[0] : 600, k = m.baby ? 1.6 : 1;
+      playTone(Math.min(2400, f * 2.2 * k), 0.07, 'square', 0.05); setTimeout(() => playTone(Math.min(2000, f * 1.6 * k), 0.12, 'triangle', 0.04), 70);
+    }
+    if (m.type !== 'villager') setTimeout(() => this.mobSound(m), 220);
+  }
   mobSound(m) {
     if (!m.info.sound) return;
     const [f, d, t] = m.info.sound, k = (m.baby ? 1.6 : 1) * (0.9 + Math.random() * 0.2);
@@ -2020,7 +2054,9 @@ export class MobManager {
       if (Math.random() < dt * 6) this.ctx.fx().emit({ x: m.pos.x + (Math.random() - 0.5) * 0.5, y: m.pos.y + Math.random() * 0.6, z: m.pos.z + (Math.random() - 0.5) * 0.5, vx: 0, vy: 0.3, vz: 0, life: 0.9, color: [0.1, 0.08, 0.14], grav: -0.3, drag: 1, glow: false, size: 0.16 });
     } else if (m.type === 'villager') {
       this.animVillager(m, P, s, a, dt);
-      if (m.state === 'wave' || m.netState === 20) { P.armR.rotation.x = -2.8; P.armR.rotation.z = -0.35 + Math.sin(m.age * 12) * 0.4; P.head.rotation.z = 0.1; }
+      if (m.state === 'cower' || m.state === 'alarm' || m.netState === 24) { const k = m.state === 'alarm' ? 0.7 : 1; P.armL.rotation.x = P.armR.rotation.x = -2.1 * k + Math.sin(m.age * 18) * 0.06; P.armL.rotation.z = 0.35; P.armR.rotation.z = -0.35; P.body.rotation.x = -0.12 * k; P.head.rotation.x -= 0.1; }
+      else if (m.state === 'flee' && (m.panicT > 0 || m.netState === 3)) { P.armL.rotation.x = -2.6 + Math.sin(m.age * 20) * 0.4; P.armR.rotation.x = -2.6 - Math.sin(m.age * 20) * 0.4; } // arms flailing
+      else if (m.state === 'wave' || m.netState === 20) { P.armR.rotation.x = -2.8; P.armR.rotation.z = -0.35 + Math.sin(m.age * 12) * 0.4; P.head.rotation.z = 0.1; }
       else if (m.glare) { P.armL.rotation.x = P.armR.rotation.x = -1.25; P.armL.rotation.z = -0.75; P.armR.rotation.z = 0.75; P.head.rotation.x -= 0.12; } // arms folded
     } else if (m.type === 'alien') {
       this.animSmoker(m, P, dt);
@@ -2176,8 +2212,20 @@ export class MobManager {
     if (from) { const dx = m.pos.x - from.x, dz = m.pos.z - from.z, l = Math.hypot(dx, dz) || 1; const kk = m.info.hostile ? knock * 0.7 : knock; m.vel.x += dx / l * kk; m.vel.z += dz / l * kk; m.vel.y = Math.min(8, 4 + kk * 0.4); }
     if (m.info.hostile || m.type === 'villager') {
       if (m.info.hostile && m.state !== 'charge') m.state = m.type === 'shade' ? 'chase' : 'stalk';
-      if (m.type === 'villager') { m.hits = (m.hits || 0) + 1; m.hitAt = performance.now(); m.plan = null; m.state = 'flee'; m.timer = 3; m.fleeFrom = from ? from.clone() : null; this.ctx.npcHurt && this.ctx.npcHurt(m); }
-      this.mobSound(m);
+      if (m.type === 'villager') {
+        m.hits = (m.hits || 0) + 1; m.hitAt = performance.now(); m.plan = null; m.state = 'flee'; m.timer = 4; m.fleeFrom = from ? from.clone() : null;
+        m.scaredT = 45; m.panicT = 4; m.talkT = 0; this.ctx.npcHurt && this.ctx.npcHurt(m);
+        // Neighbours who saw it look round, back off and keep an eye on you; the closest one shouts a warning.
+        let warner = null, wd = 1e9;
+        for (const o of this.mobs.values()) if (o !== m && o.type === 'villager' && o.deadT < 0) {
+          const d = o.pos.distanceTo(m.pos); if (d > 14) continue;
+          o.alarmT = 5 + Math.random() * 2; o.alarmFrom = from ? from.clone() : m.pos.clone(); o.scaredT = Math.max(o.scaredT || 0, 20); o.plan = null;
+          if (o.state === 'sleep' || o.state === 'work' || o.state === 'chat') o.state = 'idle';
+          if (d < wd) { wd = d; warner = o; }
+        }
+        if (warner) setTimeout(() => { if (warner.deadT < 0 && this.ctx.npcSay) { warner.warnOf = m; this.ctx.npcSay(warner, 'warn'); this.sayAt = performance.now(); } }, 700);
+        this.yelp(m);
+      } else this.mobSound(m);
       if (m.hp <= 0) { m.deadT = 0; this.deathDrops(m); }
       return;
     }
@@ -2191,9 +2239,10 @@ export class MobManager {
     if (m.type === 'monkey' && attacker) // the whole troop goes ape
       for (const o of this.mobs.values()) if (o.type === 'monkey' && o.deadT < 0 && o.pos.distanceTo(m.pos) < 16) { o.angryT = 25; o.foe = attacker.id; o.throwCD = Math.min(o.throwCD ?? 1, 0.3 + Math.random() * 1.2); }
     m.state = 'flee'; m.timer = 4; m.fleeFrom = from ? from.clone() : null; m.tame = false;
+    if (attacker) m.scaredT = 30;
     // Panic spreads through the herd.
-    for (const o of this.mobs.values()) if (o !== m && o.deadT < 0 && !BUSY.has(o.state) && o.type !== 'monkey' && (o.herd && o.herd === m.herd || o.type === m.type) && o.pos.distanceTo(m.pos) < 12) { o.state = 'flee'; o.timer = 3 + Math.random() * 2; o.fleeFrom = m.fleeFrom || m.pos.clone(); }
-    this.mobSound(m);
+    for (const o of this.mobs.values()) if (o !== m && o.deadT < 0 && !BUSY.has(o.state) && o.type !== 'monkey' && (o.herd && o.herd === m.herd || o.type === m.type) && o.pos.distanceTo(m.pos) < 12) { o.state = 'flee'; o.timer = 3 + Math.random() * 2; o.fleeFrom = m.fleeFrom || m.pos.clone(); if (attacker) o.scaredT = Math.max(o.scaredT || 0, 15); }
+    this.yelp(m);
     if (m.rider) { this.ctx.dismount(m); }
     if (m.hp <= 0) {
       m.deadT = 0;
@@ -2302,7 +2351,7 @@ export class MobManager {
   }
 
   // ----- network snapshot -----
-  stateCode(m) { return m.deadT >= 0 ? 5 : m.state === 'chase' || m.state === 'charge' || m.state === 'attack' || m.state === 'butt' ? 10 : m.state === 'graze' ? 2 : m.state === 'flee' ? 3 : m.love > 0 ? 4 : m.state === 'sleep' || m.state === 'sit' || m.state === 'gaze' ? 6 : m.state === 'root' || m.state === 'scratch' ? 7 : m.state === 'freeze' || m.state === 'hide' || m.state === 'still' ? 8 : m.state === 'dust' ? 9 : m.state === 'work' ? 11 : m.state === 'chat' ? 12 : m.state === 'hang' ? 13 : m.state === 'swing' ? 14 : m.state === 'climb' ? 15 : m.state === 'peek' ? 16 : m.state === 'roar' ? 17 : m.state === 'howl' ? 18 : m.state === 'ram' ? 19 : m.state === 'wave' ? 20 : m.state === 'perch' ? 21 : m.state === 'snap' ? 22 : m.state === 'dig' ? 23 : 0; }
+  stateCode(m) { return m.deadT >= 0 ? 5 : m.state === 'chase' || m.state === 'charge' || m.state === 'attack' || m.state === 'butt' ? 10 : m.state === 'graze' ? 2 : m.state === 'flee' ? 3 : m.love > 0 ? 4 : m.state === 'sleep' || m.state === 'sit' || m.state === 'gaze' ? 6 : m.state === 'root' || m.state === 'scratch' ? 7 : m.state === 'freeze' || m.state === 'hide' || m.state === 'still' ? 8 : m.state === 'dust' ? 9 : m.state === 'work' ? 11 : m.state === 'chat' ? 12 : m.state === 'hang' ? 13 : m.state === 'swing' ? 14 : m.state === 'climb' ? 15 : m.state === 'peek' ? 16 : m.state === 'roar' ? 17 : m.state === 'howl' ? 18 : m.state === 'ram' ? 19 : m.state === 'wave' ? 20 : m.state === 'perch' ? 21 : m.state === 'snap' ? 22 : m.state === 'dig' ? 23 : m.state === 'cower' || m.state === 'alarm' ? 24 : 0; }
   snapshot() {
     const out = [];
     for (const m of this.mobs.values()) out.push([m.id, MOB_TYPES.indexOf(m.type), +m.pos.x.toFixed(2), +m.pos.y.toFixed(2), +m.pos.z.toFixed(2), +m.yaw.toFixed(2), this.stateCode(m), (m.baby ? 1 : 0) | (m.sheared ? 2 : 0) | (m.hurtT > 0 ? 4 : 0) | (m.status.freeze ? 8 : 0) | (m.status.web ? 16 : 0) | (m.status.burn ? 32 : 0) | (m.status.stun ? 64 : 0), m.woolIdx, m.rider || 0]);
@@ -2317,7 +2366,7 @@ export class MobManager {
       if (m.riderLocal) continue;
       m.target.set(x, y, z);
       if (Math.abs(wrap(yaw - m.yaw)) > 0.01 && m.speedVis < 0.3) m.yaw += wrap(yaw - m.yaw) * 0.5;
-      m.netState = st; m.state = ['idle', 'idle', 'graze', 'flee', 'idle', 'idle', 'sleep', m.type === 'boar' ? 'root' : 'scratch', 'freeze', 'dust', m.type === 'shade' ? 'chase' : FIGHTERS.has(m.type) ? 'attack' : 'charge', 'work', 'chat', 'hang', 'swing', 'climb', 'peek', 'roar', 'howl', 'ram', 'wave', 'perch', 'snap', 'dig'][st] || 'idle';
+      m.netState = st; m.state = ['idle', 'idle', 'graze', 'flee', 'idle', 'idle', 'sleep', m.type === 'boar' ? 'root' : 'scratch', 'freeze', 'dust', m.type === 'shade' ? 'chase' : FIGHTERS.has(m.type) ? 'attack' : 'charge', 'work', 'chat', 'hang', 'swing', 'climb', 'peek', 'roar', 'howl', 'ram', 'wave', 'perch', 'snap', 'dig', 'cower'][st] || 'idle';
       if (st === 5 && m.deadT < 0) m.deadT = 0;
       if ((fl & 4) && m.hurtT <= 0) m.hurtT = 0.3;
       m.status = {}; if (fl & 8) m.status.freeze = 1; if (fl & 16) m.status.web = 1; if (fl & 32) m.status.burn = 1; if (fl & 64) m.status.stun = 1;

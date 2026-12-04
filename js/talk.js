@@ -138,6 +138,15 @@ const REACT_ADV = {
   kid: ['Requesting permission to follow. Permission granted. By me.'], kidtag: ['Logging your route. For science.', 'Your stride is inefficient. I love it.'], kidbye: ['Curfew alarm. Logging off!'],
   stare: ['Unauthorised staring detected.', 'Please stop scanning me with your eyes. That is my job.'], sprint: ['Speed limit in the sector is a brisk walk.'], fly: ['Unlicensed flight detected.'], swim: ['Water quality just dropped forty percent.'],
 };
+// Right after you hit someone they're frightened, then angry, then (after a while) just holding a grudge.
+const SCARED = {
+  0: { scared: ['Get AWAY from me!', 'Don\'t touch me! HELP!', 'Stay back! I\'m warnin you!', 'Somebody help! This one\'s crazy!'],
+    angry: ['I ain\'t talkin to you right now.', 'Nah. Not after that. Go away.', 'Shop\'s closed. For YOU.', 'You got some nerve walkin up to me.'],
+    sorry: ['...Fine. Just give me some space.', 'Sorry don\'t fix bruises. But okay.'], warn: ['Yo! They just hit {name}! Watch out!', 'Everybody back up, this one swingin!', 'Hey! Leave {name} alone!'] },
+  1: { scared: ['AAAH! NO HIT! NO HIT!', 'BAD! RUN! RUN!'], angry: ['Me no talk. Me MAD.', 'Grr. Go.'], sorry: ['Hmph. Me think about it.'], warn: ['DANGER! It hit {name}!', 'Hide! It hitty!'] },
+  2: { scared: ['Assault in progress! Keep away!', 'Personal space breach! Back off!'], angry: ['Communication suspended. Reason: you.', 'I have nothing to say to you. Logged.'],
+    sorry: ['Apology... noted. Trust restoring at one percent per minute.'], warn: ['Alert: {name} was attacked! Keep your distance!', 'Hostile visitor! Everyone stay clear!'] },
+};
 // Parrots repeat what they've heard around the village.
 const PARROT = ['SQUAWK! UGLY AHH BOI!', 'Pretty bird! PRETTY BIRD!', 'BRAWK! Who let blockhead in?', 'Hello! HELLO! ...goodbye.', 'SQUAWK! Broke ahh!', 'Cracker? CRACKER?!', 'BAWK! Weak ahh punch!', 'Ooh ooh AAH! ...wrong animal.', 'RAWK! Wipe your feet!'];
 const GIFTS = { farmer: IT.BREAD, baker: IT.BREAD, fisher: IT.COOKED_FISH, smith: IT.IRON_INGOT, librarian: IT.APPLE, cleric: IT.GOLDEN_APPLE, shepherd: IT.COOKED_MUTTON, kid: IT.BERRIES };
@@ -200,11 +209,21 @@ export class Talk {
     this.mob = m; this.pr = pr; m.talkT = 1e9; m.state = 'talk';
     this.ctx.releasePointer(); this.open = true; this.el.classList.remove('hidden');
     if (m.type === 'alien') { const n = this.withBlunt(this.ctx.alienTree(m, pr, this)); m.react = { kind: 'wave', t: 0, dur: 2 }; this.go(n); return; } // he waves you over
+    if (m.scaredT > 0) { this.go(this.refuse(m, pr)); return; }
     const T = this.voice(pr), met = this.state.met[m.vid];
     this.state.met[m.vid] = (met || 0) + 1;
     let hi = met ? T.hi[(met + pr.h) % T.hi.length] : `${T.hi[pr.h % T.hi.length]} ${pr.civ === 1 ? `Me ${pr.name}. Me ${pr.title.toLowerCase()}.` : `I'm ${pr.name}, the ${pr.title.toLowerCase()} here.`}`;
     if (m.hits && performance.now() - (m.hitAt || 0) < 300000) hi = this.pick(ROAST.grudge) + ' ' + hi;
     this.go(this.villagerHub(hi.replace('{prof}', pr.title.toLowerCase())));
+  }
+  // Too scared (or too angry) to talk or trade. Saying sorry calms them down a little faster.
+  refuse(m, pr) {
+    const L = SCARED[pr.civ] || SCARED[0], frightened = m.scaredT > 25;
+    m.talkT = 0; m.state = 'cower';
+    return { text: this.pick(frightened ? L.scared : L.angry), opts: [
+      { label: 'I\'m sorry.', go: () => { m.scaredT = Math.max(0, m.scaredT - 15); return { text: this.pick(L.sorry), opts: [{ label: 'Okay.', go: () => null }] }; } },
+      { label: '(Leave them alone)', go: () => null },
+    ] };
   }
   // Cave folk and advanced folk have their own voices; village folk talk by personality.
   voice(pr) {
@@ -279,6 +298,7 @@ export class Talk {
     m.said = m.said || {};
     const once = (key, arr) => { const i = (m.said[key] = ((m.said[key] ?? pr.h) + 1)) % arr.length; return arr[i]; };
     if (m.state === 'sleep') return this.pick(['zzz...', '*snore*', 'mmh... five more minutes...']);
+    if (m.scaredT > 0) { const L = SCARED[civ] || SCARED[0]; return this.pick(m.scaredT > 25 ? L.scared : L.angry); }
     if (m.hits && now - (m.hitAt || 0) < 300000) return once('grudge', civ === 1 ? ['YOU HIT ME. ME REMEMBER.', 'Bad face. Bad hand.'] : ROAST.grudge);
     if (P.high > 0.25 && Math.random() < 0.7) return once('high', civ === 1 ? ['Why you eyes red? You eat purple berry?', 'Hehe. You walk funny-er.'] : ROAST.high);
     if (m.state === 'work' && Math.random() < 0.5) return civ === 2 ? 'Busy. Running diagnostics.' : civ === 1 ? 'Me busy. Go.' : once('work', WORKING[pr.prof] || WORKING.farmer);
@@ -315,6 +335,10 @@ export class Talk {
     if (m.type === 'parrot') return this.pick(PARROT);
     if (m.type !== 'villager') return null;
     const pr = this.profile(m), P = this.ctx.playerInfo ? this.ctx.playerInfo() : {}, civ = pr.civ;
+    if (kind === 'warn') {
+      const name = m.warnOf ? this.profile(m.warnOf).name : 'somebody';
+      return this.pick((SCARED[civ] || SCARED[0]).warn).replace('{name}', name);
+    }
     if (kind === 'notice') {
       if (P.flying) kind = 'fly'; else if (P.wet) kind = 'swim'; else if (P.speed > 5.5) kind = 'sprint';
       else return civ === 0 && Math.random() < (ROASTY[pr.trait] ?? 0.3) + 0.2 ? this.roast(m) : null;
