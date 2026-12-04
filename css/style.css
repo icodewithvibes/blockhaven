@@ -63,7 +63,10 @@ code { background: #000; padding: 1px 5px; color: #55ff55; }
 #stats { position: absolute; left: 6px; top: 6px; font-size: 14px; background: rgba(0,0,0,0.35); padding: 3px 6px; white-space: pre; text-shadow: 2px 2px 0 #3f3f3f; }
 #stats:empty { display: none; }
 #roomTag { position: absolute; right: 8px; top: 6px; font-size: 14px; background: rgba(0,0,0,0.45); padding: 3px 8px; }
-#underwater { position: absolute; inset: 0; background: rgba(20, 60, 160, 0.35); }
+#underwater { position: absolute; inset: 0; pointer-events: none; overflow: hidden; background: radial-gradient(ellipse 90% 80% at 50% 35%, rgba(40, 190, 200, 0.06), rgba(0, 40, 70, 0.4)); }
+/* Shafts of light slanting down through the water, slowly swaying. */
+#underwater::before { content: ""; position: absolute; inset: -20% -30%; background: repeating-linear-gradient(100deg, rgba(180, 255, 240, 0) 0 70px, rgba(180, 255, 240, 0.07) 90px, rgba(180, 255, 240, 0) 130px 210px); mask-image: linear-gradient(to bottom, #000 0%, rgba(0,0,0,0.5) 45%, transparent 85%); -webkit-mask-image: linear-gradient(to bottom, #000 0%, rgba(0,0,0,0.5) 45%, transparent 85%); animation: uwRays 9s ease-in-out infinite alternate; }
+@keyframes uwRays { from { transform: translateX(-40px) skewX(-4deg); } to { transform: translateX(40px) skewX(4deg); } }
 #hurt { position: absolute; inset: 0; background: radial-gradient(ellipse at center, rgba(200,0,0,0) 40%, rgba(200,0,0,0.55)); opacity: 0; transition: opacity 0.25s; }
 #bottom { position: absolute; bottom: 4px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 3px; }
 #heldName { text-shadow: 2px 2px 0 #3f3f3f; height: 20px; opacity: 0; transition: opacity 0.4s; font-size: 17px; }

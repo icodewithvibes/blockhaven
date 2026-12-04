@@ -16,7 +16,7 @@ export function makeBlockMaterials(tex) {
     uTex: { value: tex }, uDay: { value: 1 }, uFogColor: { value: new THREE.Color(0x88aaff) },
     uFogNear: { value: 40 }, uFogFar: { value: 64 }, uTime: { value: 0 }, uWind: { value: 1 },
     uSunDir: { value: new THREE.Vector3(0.3, 0.9, 0.2) }, uSunCol: { value: new THREE.Color(1, 0.95, 0.85) },
-    uSkyTop: { value: new THREE.Color(0.35, 0.55, 0.95) },
+    uSkyTop: { value: new THREE.Color(0.35, 0.55, 0.95) }, uUnder: { value: 0 }, uSeaY: { value: 28 },
     uShadow: { value: null }, uShadowMat: { value: new THREE.Matrix4() }, uShadowOn: { value: 0 }, uShadowTexel: { value: 1 / 1024 },
   };
   const vs = `
@@ -46,7 +46,7 @@ export function makeBlockMaterials(tex) {
     precision highp sampler2DArray;
     uniform sampler2DArray uTex; uniform float uDay; uniform float uTime; uniform float uAlphaMode;
     uniform vec3 uFogColor; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uSkyTop;
-    uniform float uFogNear; uniform float uFogFar;
+    uniform float uFogNear; uniform float uFogFar; uniform float uUnder; uniform float uSeaY;
     uniform sampler2D uShadow; uniform mat4 uShadowMat; uniform float uShadowOn; uniform float uShadowTexel;
     float sunShadow(vec3 wpos) {
       vec4 sp = uShadowMat * vec4(wpos, 1.0);
@@ -64,6 +64,24 @@ export function makeBlockMaterials(tex) {
     // Slope of one travelling wave (for an analytic water normal).
     vec2 waveG(vec2 p, vec2 d, float fr, float sp, float amp) { return d * fr * amp * cos(dot(p, d) * fr + uTime * sp); }
     float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y); }
+    // Bright wobbling light network on anything under the sea surface.
+    float caustics(vec2 p) {
+      vec2 q = p * 0.9 + vec2(sin(uTime * 0.6 + p.y * 0.7), cos(uTime * 0.5 + p.x * 0.6)) * 0.35;
+      float a = abs(sin(q.x * 2.4 + sin(q.y * 1.8 + uTime * 0.9) * 1.5) + sin(q.y * 2.2 + sin(q.x * 1.6 - uTime * 0.8) * 1.5));
+      float b = abs(sin(q.x * 3.7 - uTime * 1.1 + q.y * 1.3) + sin(q.y * 3.3 + uTime * 0.7 - q.x * 1.1));
+      return pow(max(0.0, 1.0 - a * 0.55), 5.0) + pow(max(0.0, 1.0 - b * 0.6), 6.0) * 0.6;
+    }
+    // What the water reflects: sky with drifting clouds, and the dark land along the horizon.
+    vec3 reflSky(vec3 R) {
+      vec3 sky = mix(uFogColor, uSkyTop, clamp(R.y * 1.6 + 0.1, 0.0, 1.0));
+      vec2 cp = R.xz / max(R.y, 0.08) * 1.4 + vec2(uTime * 0.02, uTime * 0.012);
+      float cl = smoothstep(0.55, 0.85, vnoise(cp) * 0.65 + vnoise(cp * 2.3) * 0.35);
+      sky = mix(sky, mix(uFogColor, vec3(1.0), 0.6), cl * 0.45 * smoothstep(0.03, 0.2, R.y));
+      vec3 land = mix(vec3(0.09, 0.16, 0.08), uFogColor, 0.35) * (0.6 + 0.4 * vnoise(vec2(atan(R.z, R.x) * 18.0, 0.0)));
+      return mix(land, sky, smoothstep(0.015, 0.14, R.y)) * (0.25 + 0.75 * uDay);
+    }
     void main(){
       vec2 f = vec2(fract(vUv.x), 1.0 - fract(vUv.y));
       bool water = uAlphaMode > 0.5 && vFlag > 3.5 && vFlag < 6.5 && vFlag != 5.0;
@@ -109,8 +127,15 @@ export function makeBlockMaterials(tex) {
           // Caustic shimmer over shallow beds.
           float ca = abs(sin(p.x * 2.3 + sin(p.y * 1.9 + uTime * 0.9) * 1.4) * sin(p.y * 2.1 + sin(p.x * 1.6 - uTime * 0.8) * 1.4));
           body += vec3(0.25, 0.38, 0.3) * pow(ca, 6.0) * (1.0 - dk) * uDay * wsh * 0.9;
-          vec3 sky = mix(uFogColor, uSkyTop, clamp(R.y * 1.6 + 0.1, 0.0, 1.0)) * (0.25 + 0.75 * uDay);
+          vec3 sky = reflSky(R);
           col = mix(body, sky, fres);
+          if (cameraPosition.y < vWorld.y - 0.05) {
+            // Seen from below: a bright rippling window to the sky straight up, mirror-dark teal at grazing angles.
+            float up = abs(dot(V, wn));
+            vec3 win = mix(uSkyTop, vec3(1.0), 0.35) * (0.35 + 0.9 * uDay) * (0.8 + 0.4 * vnoise(p * 1.5 + uTime * 0.4));
+            col = mix(mid * 0.6 * light, win, smoothstep(0.55, 0.8, up));
+            col += uSunCol * pow(max(dot(-V, uSunDir), 0.0), 60.0) * uDay * 1.5;
+          }
           // Sun: a tight hot glint plus a broad sheen, with glitter on the wave tips.
           float sd = max(dot(reflect(-uSunDir, wn), V), 0.0);
           float spec = (pow(sd, 380.0) * 5.0 + pow(sd, 36.0) * 0.18) * uDay * wsh;
@@ -124,6 +149,7 @@ export function makeBlockMaterials(tex) {
           foam = max(foam, smoothstep(0.9, 1.6, g.x + g.y) * 0.35 * dk);
           col = mix(col, vec3(0.93, 0.97, 1.0) * (0.2 + 0.8 * uDay) * (0.75 + 0.25 * wsh), clamp(foam, 0.0, 1.0) * 0.9);
           alpha = clamp(mix(0.7, 0.95, max(dk, fres)) + foam * 0.5, 0.0, 1.0);
+          if (cameraPosition.y < vWorld.y - 0.05) alpha = 0.9;
         } else if (water) {
           // Water sides/undersides: fake reflections: ripple normal + fresnel mix toward the sky + a sun glint.
           vec2 p = vWorld.xz;
@@ -133,7 +159,7 @@ export function makeBlockMaterials(tex) {
           vec3 V = normalize(cameraPosition - vWorld);
           float fres = pow(1.0 - max(dot(V, wn), 0.0), 4.0) * 0.85 + 0.08;
           vec3 R = reflect(-V, wn);
-          vec3 sky = mix(uFogColor, uSkyTop, clamp(R.y * 2.0, 0.0, 1.0));
+          vec3 sky = reflSky(R) / (0.25 + 0.75 * uDay);
           float wsh = uShadowOn > 0.01 ? mix(1.0, sunShadow(vWorld), uShadowOn) : 1.0;
           vec3 deep = mix(vec3(0.015, 0.05, 0.09), vec3(0.04, 0.2, 0.3), uDay) * (0.5 + 0.5 * wsh);
           col = mix(deep + c.rgb * 0.25 * lit, sky * (0.3 + 0.7 * uDay), fres);
@@ -142,13 +168,22 @@ export function makeBlockMaterials(tex) {
           alpha = mix(0.72, 0.96, fres);
         }
       }
+      // Under the sea surface: caustics dance on the sea bed and the colour shifts blue-green with depth.
+      if (!water && vFlag != 5.0 && vWorld.y < uSeaY - 0.05) {
+        float below = uSeaY - vWorld.y;
+        float ca = caustics(vWorld.xz + n.xz * 0.3 + vec2(vWorld.y * 0.2));
+        float face = max(n.y, 0.0) * 0.8 + 0.2;
+        col += c.rgb * uSunCol * ca * face * uDay * 1.4 * exp(-below * 0.1);
+        col *= mix(vec3(1.0), vec3(0.5, 0.92, 1.05), clamp(below * 0.12 + uUnder * 0.25, 0.0, 0.75));
+      }
       // Colour grading: a little extra saturation, warm highlights, cool shadows.
       float l = dot(col, vec3(0.299, 0.587, 0.114));
       col = mix(vec3(l), col, 1.2);
       col = mix(col * vec3(0.9, 0.96, 1.1), col * vec3(1.07, 1.01, 0.92), smoothstep(0.15, 0.7, l));
-      float fog = smoothstep(uFogNear, uFogFar, vDist);
+      float fog = uUnder > 0.5 ? 1.0 - exp(-max(vDist - uFogNear, 0.0) * 3.0 / (uFogFar - uFogNear)) : smoothstep(uFogNear, uFogFar, vDist);
       vec3 vd = normalize(vWorld - cameraPosition);
-      vec3 fogC = mix(uFogColor, uSunCol * 1.1, pow(max(dot(vd, uSunDir), 0.0), 6.0) * 0.45 * uDay);
+      vec3 fogC = mix(uFogColor, uSunCol * 1.1, pow(max(dot(vd, uSunDir), 0.0), 6.0) * 0.45 * uDay * (1.0 - uUnder));
+      if (uUnder > 0.5) fogC = uFogColor * (1.0 + 0.6 * max(vd.y, 0.0));
       col = mix(col, fogC, fog);
       gl_FragColor = vec4(col, alpha);
     }`;

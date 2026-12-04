@@ -1397,7 +1397,8 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 
-const skyDay = new THREE.Color(0.55, 0.76, 1.0), skyNight = new THREE.Color(0.02, 0.03, 0.08), skyWater = new THREE.Color(0.08, 0.2, 0.55);
+const waterFog = new THREE.Color(), waterNight = new THREE.Color(0.01, 0.04, 0.08);
+const skyDay = new THREE.Color(0.55, 0.76, 1.0), skyNight = new THREE.Color(0.02, 0.03, 0.08), skyWater = new THREE.Color(0.02, 0.36, 0.56);
 const sunset = new THREE.Color(1.0, 0.52, 0.28);
 const topDay = new THREE.Color(0.16, 0.4, 0.95), topNight = new THREE.Color(0.005, 0.008, 0.03), topDusk = new THREE.Color(0.25, 0.25, 0.55);
 const sunWarm = new THREE.Color(1, 0.96, 0.86), sunDusk = new THREE.Color(1, 0.5, 0.22), moonCol = new THREE.Color(0.32, 0.38, 0.6);
@@ -1414,7 +1415,9 @@ function updateSky(dt = 0) {
   // Climb high enough and the sky starts turning black... (there's more up there).
   const alt = Math.max(0, Math.min(1, (p.pos.y - 92) / 45)); G.alt = alt;
   if (alt > 0) col.multiplyScalar(1 - alt * 0.92);
-  const fogCol = under ? skyWater : col;
+  // Underwater: clear blue-green water that darkens with depth and at night.
+  const fogCol = under ? waterFog.copy(skyWater).lerp(waterNight, 1 - day).multiplyScalar(Math.max(0.35, 1 - Math.max(0, 28 - p.pos.y) * 0.03)) : col;
+  mats.shared.uUnder.value = under ? 1 : 0;
   scene.background.copy(fogCol); scene.fog.color.copy(fogCol); mats.shared.uFogColor.value.copy(fogCol);
   mats.shared.uDay.value = day;
   skyT += dt;
@@ -1430,7 +1433,7 @@ function updateSky(dt = 0) {
   if (beacon.visible) { beacon.material.opacity = 0.16 + 0.08 * Math.sin(skyT * 2) + (1 - day) * 0.12; beacon.rotation.y += dt * 0.3; }
   ambient.intensity = 0.7 + 1.5 * day; sunLight.intensity = 0.3 + 1.3 * day;
   const far = settings.renderDist * CS - 2;
-  const fn = under ? 2 : far * 0.62, ff = under ? 14 : far;
+  const fn = under ? 1 : far * 0.62, ff = under ? 34 : far;
   mats.shared.uFogNear.value = scene.fog.near = fn; mats.shared.uFogFar.value = scene.fog.far = ff;
   const nf = far + 120 + (alt > 0 ? 3000 : 0);
   if (camera.far !== nf || camera.near !== 0.05) { camera.far = nf; camera.near = 0.05; camera.updateProjectionMatrix(); }
@@ -1958,7 +1961,7 @@ function spaceSky(dt) {
   sky.setVisible(false);
   ambient.intensity = 1.6; sunLight.intensity = 1.5;
   const far = settings.renderDist * CS - 2;
-  sh.uFogNear.value = scene.fog.near = far * 0.6; sh.uFogFar.value = scene.fog.far = far;
+  sh.uFogNear.value = scene.fog.near = far * 0.6; sh.uFogFar.value = scene.fog.far = far; sh.uUnder.value = 0;
   if (camera.far !== 12000) { camera.far = 12000; camera.near = 0.1; camera.updateProjectionMatrix(); }
   sun.position.copy(camera.position).addScaledVector(sunDirV, 100); sun.lookAt(camera.position); sun.visible = true; moon.visible = false;
   $('underwater').classList.add('hidden');
