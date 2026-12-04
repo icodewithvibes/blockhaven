@@ -30,6 +30,7 @@ const defs = [
   [111, 'Golem Heart', 'trophy', null, ['#ff8a2a', '#6a6a70']],
   [112, 'Queen\x27s Fang', 'trophy', null, ['#f2efe0', '#7a1a6a']],
   [113, 'Doom\x27s Mask', 'trophy', null, ['#a9b2b8', '#2f8a3a']],
+  [230, 'Void Wyrm Scale', 'trophy', null, ['#b56cff', '#2a1b3d']],
 ];
 for (const [id, name, kind, mob, colors] of defs) ITEMS[id] = { id, name, kind, mob, colors, stack: kind === 'trophy' ? 1 : 16 };
 
@@ -121,6 +122,7 @@ const ART = {
   111: ["................", "...XXX..XXX.....", "..XoooXXoooX....", ".XoOOOooOOOoX...", ".XoOhOOOOOOoX...", ".XoOOOOOOOOoX...", ".XoOOOOOOOOoX...", "..XoOOOOOOoX....", "...XoOOOOoX.....", "....XoOOoX......", ".....XooX.......", "......XX........", "................", "................", "................", "................"],
   112: ["................", "......XX........", ".....XohX.......", ".....XOhX.......", "....XoOOX.......", "....XoOOX.......", "...XoOOOX.......", "...XoOOOX.......", "...XoOOX........", "..XoOOOX........", "..XoOOX.........", "..XoOX..........", "..XoX...........", "..XX............", "................", "................"],
   113: ["................", "...XXXXXXXXX....", "..XOOOOOOOOOX...", ".XOOhOOOOOOOOX..", ".XOOOOOOOOOOOX..", ".XOXXXOOOXXXOX..", ".XOXooOOOooXOX..", ".XOOOOOOOOOOOX..", ".XOOOOXXXOOOOX..", ".XOOOOOOOOOOOX..", "..XOOXXXXXOOX...", "..XOOOOOOOOOX...", "...XOOOOOOOX....", "....XXXXXXX.....", "................", "................"],
+  230: ["................", ".......XX.......", "......XohX......", ".....XoOhoX.....", "....XoOOhOoX....", "...XoOOOhOOoX...", "..XoOOOOhOOOoX..", "..XoOOOOhOOOoX..", "...XoOOOhOOoX...", "...XoOOOhOOoX...", "....XoOOhOoX....", ".....XoOhoX.....", "......XohX......", ".......XX.......", "................", "................"],
 };
 function pixelIcon(g, it) {
   const rows = ART[it.id]; g.imageSmoothingEnabled = false;

@@ -250,7 +250,12 @@ export class DomainRift {
   altar(hit) {
     const G = this.ctx.G(), F = this.flags;
     if (G.dim === 'domain') {
-      if (F.domainWon) { this.ctx.toast('The throne is cold and empty. DOOM is beaten. The way home glows in the middle of the arena.'); return true; }
+      if (F.domainWon) { // something sleeps beneath the throne: wake it (as often as you like)
+        const B_ = this.ctx.bosses(); if (!B_.authority) return true;
+        if (this.wakeCD > 0) return true; this.wakeCD = 8;
+        const msg = B_.summonWyrm(MAIN.x, MAIN.z); if (msg) this.ctx.toast('NYXHAL ' + msg);
+        return true;
+      }
       this.wake(true); return true;
     }
     if (G.dim !== 'earth' || this.ctx.online()) return false; // online: he still fights you right here
@@ -305,9 +310,16 @@ export class DomainRift {
   }
   bossDown(type) {
     const G = this.ctx.G();
-    if (type !== 'doom' || G.dim !== 'domain') return;
+    if (G.dim !== 'domain') return;
+    if (type === 'wyrm') {
+      const first = !this.flags.wyrmWon; this.flags.wyrmWon = true;
+      setTimeout(() => { this.ctx.toast(first ? '★ NYXHAL, THE VOID WYRM, is slain! Take its scale: you are the champion of the void. ★' : 'NYXHAL falls again. The void will remember you.'); this.ctx.tone(523, 1.0, 'sine', 0.07); }, 3500);
+      return;
+    }
+    if (type !== 'doom') return;
     this.flags.domainWon = true;
     setTimeout(() => { this.ctx.toast('The portal in the middle of the arena is open. Step in to go home.'); this.ctx.tone(330, 0.8, 'sine', 0.06); }, 5000);
+    setTimeout(() => this.ctx.toast('...but something stirs in the void beneath his throne. Use the throne again, if you dare.'), 11000);
   }
 
   update(dt) {

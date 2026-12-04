@@ -7,22 +7,27 @@ import { B, SOLID, TYPE, LIQUID, BLOCKS } from './blocks.js';
 import { playTone, playSound } from './audio.js';
 import { MAIN, ARENA, FLOOR } from './domain.js';
 import { PlayerModel, loadImage, processSkin } from './skin.js';
+import { makeWyrmBody, disposeWyrm, wyrmThink, wyrmIntro, wyrmAnimate, wyrmDying, wyrmRay, wyrmNear, VOID, VOID2, WYRM_COL } from './wyrm.js';
 
-// DOOM wears a real skin (Doctor Doom (2026) from the Skindex, skins/doctor-doom-24239962.png). Until it has
-// loaded (or if it fails) he keeps his box model.
-let doomSkin = null;
-loadImage('skins/doctor-doom-24239962.png').then(im => { doomSkin = processSkin(im); }).catch(() => {});
-function dressDoom(b) {
-  if (b.skinned || !doomSkin) return;
+// The humanoid bosses wear real skins from the Skindex (files in skins/): DOOM is "Doctor Doom (2026)", the Golem
+// King "Stone Golem", the Hive Queen's upper body "Lilly the Spider Queen", Doombots "Doombot Mk III". Until a skin
+// has loaded (or if it fails) the boss keeps a plain box model.
+const SKIN_FILES = { doom: 'doctor-doom-24239962.png', golem: 'stone-golem-23545604.png', queen: 'lilly-the-spider-queen-23009747.png', doombot: 'doombot-mk-iii-11224338.png' };
+const skinCache = {};
+for (const [k, f] of Object.entries(SKIN_FILES)) loadImage('skins/' + f).then(im => { skinCache[k] = processSkin(im); }).catch(() => {});
+const HUMANOID = [['head', 'head', [0, 0, 0]], ['body', 'body', [0, 12, 0]], ['armL', 'leftArm', [0, 0, 0]], ['armR', 'rightArm', [0, 0, 0]], ['legL', 'leftLeg', [0, 0, 0]], ['legR', 'rightLeg', [0, 0, 0]]];
+const QUEEN_TORSO = [['qhead', 'head', [0, 0, 0]], ['torso', 'body', [0, 12, 0]], ['qarmL', 'leftArm', [0, 0, 0]], ['qarmR', 'rightArm', [0, 0, 0]]];
+function dress(b) {
+  const sk = skinCache[b.type];
+  if (b.skinned || !sk) return;
   b.skinned = true;
-  const pm = new PlayerModel(doomSkin.canvas, doomSkin.slim), S = pm.parts, P = b.P;
-  const swap = (part, skinPart, off) => {
-    for (const c of [...part.children]) if (c.isMesh) part.remove(c); // drop the box meshes (keep child parts like the cape)
-    skinPart.position.set(...off); skinPart.userData.rest = skinPart.position.clone(); part.add(skinPart);
-  };
-  swap(P.head, S.head, [0, 0, 0]); swap(P.body, S.body, [0, 12, 0]);
-  swap(P.armL, S.leftArm, [0, 0, 0]); swap(P.armR, S.rightArm, [0, 0, 0]);
-  swap(P.legL, S.leftLeg, [0, 0, 0]); swap(P.legR, S.rightLeg, [0, 0, 0]);
+  const pm = new PlayerModel(sk.canvas, sk.slim), S = pm.parts, P = b.P, map = b.type === 'queen' ? QUEEN_TORSO : HUMANOID, used = new Set();
+  for (const [mine, theirs, off] of map) {
+    const part = P[mine], sp = S[theirs]; if (!part || !sp) continue;
+    for (const c of [...part.children]) if (c.isMesh) part.remove(c); // drop the box meshes (child parts like capes and crystals stay)
+    sp.position.set(...off); sp.userData.rest = sp.position.clone(); part.add(sp); used.add(theirs);
+  }
+  for (const [k, sp] of Object.entries(S)) if (!used.has(k)) sp.traverse(o => o.geometry && o.geometry.dispose());
   b.skinMats = [pm.mats.base, pm.mats.over];
 }
 
@@ -34,11 +39,12 @@ const GREEN = [0.25, 1, 0.4];
 
 export const BOSS_INFO = {
   golem: { name: 'The Golem King', hp: 180, w: 2.2, h: 3.6, speed: 2.4, boss: true, drop: 111 },
-  queen: { name: 'The Hive Queen', hp: 140, w: 2.6, h: 1.6, speed: 4.6, boss: true, drop: 112 },
+  queen: { name: 'The Hive Queen', hp: 140, w: 2.6, h: 3.0, speed: 4.6, boss: true, drop: 112 },
   doom: { name: 'DOOM', hp: 450, w: 1.0, h: 2.7, speed: 3.5, boss: true, fly: true, drop: 113 },
   spiderling: { name: 'Spiderling', hp: 6, w: 0.9, h: 0.55, speed: 5.5 },
   doombot: { name: 'Doombot', hp: 14, w: 0.8, h: 2.2, speed: 3, fly: true },
   pylon: { name: 'Doom Pylon', hp: 22, w: 1.5, h: 2.6, speed: 0, fly: true, still: true },
+  wyrm: { name: 'NYXHAL, THE VOID WYRM', hp: 900, w: 3.2, h: 2.6, speed: 14, boss: true, fly: true, ghost: true, drop: 230 },
 };
 const TYPES = Object.keys(BOSS_INFO);
 const ANIM = { slam: 1, boulder: 2, charge: 3, spit: 4, pounce: 5, brood: 6, bolts: 7, beam: 8, rain: 9, teleport: 10, bots: 7, quake: 11, stomp3: 12, leap: 13, burrow: 14, acid: 15, screech: 16, orbs: 17, vortex: 18, meteor: 19, roar: 20 };
@@ -78,20 +84,19 @@ function build(parts, scale) {
 function models(type) {
   switch (type) {
     case 'golem': {
-      const S = '#77726a', S2 = '#5e5a54', S3 = '#8a857c', M = '#4d6a2e', M2 = '#3c5624', O = '#ff8a2a';
+      // A giant stone man (the skin dresses him) with molten crystals breaking out of his shoulders.
+      const S = '#77726a', S2 = '#5e5a54', O = '#ff8a2a';
       return build({
-        body: { p: [0, 22, 0], b: [[-11, 0, -7, 22, 22, 14, S], [-9, 20, -5, 18, 4, 10, S2], [-11, 14, -7.2, 6, 5, 1, M], [5, 4, -7.2, 5, 4, 1, M], [-11.2, 6, -3, 1, 8, 6, M],
-          [-12, 16, -8, 7, 7, 16, S3], [5, 16, -8, 7, 7, 16, S3], [-12, 22.5, -8, 7, 1, 16, M2], [5, 22.5, -8, 7, 1, 16, M2], // boulder shoulders with moss
-          [-6, 6, -9, 12, 12, 2, S2], [-4, 18, -9.5, 3, 4, 2, S3], [2, 12, -9.5, 4, 3, 2, S3]], // back slabs
-          glow: [[-2, 8, 7, 4, 7, 0.4, O], [-6, 13, 7, 3, 1.5, 0.4, O], [3, 4, 7, 2.5, 1, 0.4, O], [-1, 2, 7, 1, 6, 0.4, O], // chest core and cracks
-            [-11, 24, -3, 3, 5, 3, O], [8, 24, -2, 3, 6, 3, O], [9, 23.5, 3, 2, 3, 2, O], [-10, 23, 3, 2, 4, 2, O], [-3, 10, -10, 2, 4, 1, O]] }, // shoulder crystals, back seam
-        head: { p: [0, 44, 1], b: [[-6, 0, -5, 12, 10, 10, S2], [-7, 8, -6, 14, 3, 12, M], [-6.5, 5, 4.6, 13, 2, 1, S3]], glow: [[-4, 3, 5, 2.5, 1.6, 0.4, O], [1.5, 3, 5, 2.5, 1.6, 0.4, O]] },
-        jaw: { p: [0, 1, 0], parent: 'head', b: [[-5, -3, -4, 10, 3, 9, S]], glow: [[-3.5, -0.6, 4.9, 7, 0.6, 0.3, O]] },
-        armL: { p: [13, 40, 0], b: [[0, -26, -4, 8, 28, 8, S], [-1, -6, -5, 10, 7, 10, S3], [0, -30, -5, 9, 6, 10, S2]], glow: [[8.1, -18, -1, 0.4, 6, 2, O]] },
-        armR: { p: [-13, 40, 0], b: [[-8, -26, -4, 8, 28, 8, S], [-9, -6, -5, 10, 7, 10, S3], [-9, -30, -5, 9, 6, 10, S2]], glow: [[-8.5, -18, -1, 0.4, 6, 2, O]] },
-        legL: { p: [5, 22, 0], b: [[-4, -22, -4.5, 9, 22, 9, S2], [-4.5, -22, -5.5, 10, 4, 11, S]] },
-        legR: { p: [-5, 22, 0], b: [[-5, -22, -4.5, 9, 22, 9, S2], [-5.5, -22, -5.5, 10, 4, 11, S]] },
-      }, 1 / 16 * 1.25);
+        body: { p: [0, 12, 0], b: [[-4, 0, -2, 8, 12, 4, S]] },
+        head: { p: [0, 24, 0], b: [[-4, 0, -4, 8, 8, 8, S2]] },
+        jaw: { p: [0, 0, 0], parent: 'head' },
+        armL: { p: [5, 22, 0], b: [[-1, -10, -2, 4, 12, 4, S]] },
+        crysL: { p: [1, 2, 0], parent: 'armL', glow: [[-1.5, 0, -1.5, 3, 2.5, 3, O], [-0.5, 2.2, -0.5, 1.5, 2, 1.5, O], [0.6, 1.5, 0.8, 1, 1.6, 1, O]] },
+        armR: { p: [-5, 22, 0], b: [[-3, -10, -2, 4, 12, 4, S]] },
+        crysR: { p: [-1, 2, 0], parent: 'armR', glow: [[-1.5, 0, -1.5, 3, 3, 3, O], [-1, 2.6, -1, 1.5, 1.6, 1.5, O]] },
+        legL: { p: [1.9, 12, 0], b: [[-2, -12, -2, 4, 12, 4, S2]] },
+        legR: { p: [-1.9, 12, 0], b: [[-2, -12, -2, 4, 12, 4, S2]] },
+      }, 1 / 16 * 1.8);
     }
     case 'queen': case 'spiderling': {
       const Q = type === 'queen', D = Q ? '#2a1d34' : '#2e2a28', D2 = Q ? '#4a2a5e' : '#443c36', R = '#ff2a3a', Pm = '#c050ff';
@@ -102,6 +107,12 @@ function models(type) {
         mandR: { p: [-2, -2.5, 8], parent: 'body', b: [[-0.8, -0.6, 0, 1.4, 1.4, 4, '#1a0f22'], [0, -0.6, 3.2, 1.2, 1.2, 1.4, '#d8d0c0']] },
         abdomen: { p: [0, 14, -2], b: [[-9, -6, -20, 18, 15, 19, D], [-3, 8.8, -14, 6, 0.4, 8, '#7a1020'], [-7, -6.5, -18, 14, 1, 15, D2]],
           glow: Q ? [[-1, 9.1, -6, 2, 0.3, 2, Pm], [-4, 9.1, -10, 2, 0.3, 2, Pm], [2, 9.1, -10, 2, 0.3, 2, Pm], [-1, 9.1, -17, 2, 0.3, 2, Pm], [-9.2, 2, -12, 0.3, 2, 4, Pm], [8.9, 2, -12, 0.3, 2, 4, Pm]] : [] },
+        ...(Q ? { // the Hive Queen herself rises from the spider body (the skin dresses her)
+          torso: { p: [0, 4, 3.5], parent: 'body' },
+          qhead: { p: [0, 12, 0], parent: 'torso' },
+          qarmL: { p: [5, 10, 0], parent: 'torso' },
+          qarmR: { p: [-5, 10, 0], parent: 'torso' },
+        } : {}),
         sting: { p: [0, 0, -20], parent: 'abdomen', b: [[-1.5, -1.5, -4, 3, 3, 4, D2], [-1, -1, -7, 2, 2, 3, '#7a1020']], glow: [[-0.5, -0.5, -8.2, 1, 1, 1.4, '#ff3a6a']] },
       };
       for (let i = 0; i < 4; i++) for (const s of [1, -1]) {
@@ -135,6 +146,20 @@ function models(type) {
         ring2: { p: [0, 16, 0], b: [[-4.5, -0.4, -4.5, 9, 0.8, 0.8, St], [-4.5, -0.4, 3.7, 9, 0.8, 0.8, St], [-4.5, -0.4, -4.5, 0.8, 0.8, 9, St], [3.7, -0.4, -4.5, 0.8, 0.8, 9, St]] },
       }, 1 / 16 * 1.6);
     }
+    case 'wyrm': {
+      // NYXHAL's head: a horned bone skull-mask over void-black plates, rune-lit eyes, a jaw full of fangs.
+      const C = WYRM_COL, T = '#fffaf0';
+      return build({
+        skull: { p: [0, 9, 0], b: [[-8, -3, -10, 16, 9, 14, C.plate], [-7, -2, 4, 14, 7, 10, C.bone], [-3, 5, -6, 6, 2, 17, C.bone2], [-8.5, 4, 1, 6, 2.6, 6, C.bone], [2.5, 4, 1, 6, 2.6, 6, C.bone],
+          [-9.5, 5, -10, 3, 3, 10, C.bone], [-10.5, 7, -18, 2.4, 2.4, 9, C.bone2], [-11, 9, -21, 1.8, 4.5, 2.4, C.bone], [6.5, 5, -10, 3, 3, 10, C.bone], [8.1, 7, -18, 2.4, 2.4, 9, C.bone2], [9.2, 9, -21, 1.8, 4.5, 2.4, C.bone],
+          [-10, -1, -5, 2, 2, 7, C.bone2], [8, -1, -5, 2, 2, 7, C.bone2], [-1.5, 6, -12, 3, 3, 6, C.bone2],
+          [-5.5, -3.6, 11.5, 1.3, 1.8, 1.3, T], [4.2, -3.6, 11.5, 1.3, 1.8, 1.3, T], [-2.5, -3.2, 12.8, 1, 1.3, 1, T], [1.5, -3.2, 12.8, 1, 1.3, 1, T]],
+          glow: [[-6, 2.2, 13.9, 3.2, 1.5, 0.4, C.rune2], [2.8, 2.2, 13.9, 3.2, 1.5, 0.4, C.rune2], [-0.8, 7.05, -9, 1.6, 0.3, 13, C.rune], [-3.2, 0.2, 13.9, 1.2, 0.8, 0.3, C.rune], [2, 0.2, 13.9, 1.2, 0.8, 0.3, C.rune],
+            [-8.1, 0, -8, 0.3, 1.2, 10, C.rune], [7.8, 0, -8, 0.3, 1.2, 10, C.rune]] },
+        jaw: { p: [0, -3, -2], parent: 'skull', b: [[-6.5, -3, 0, 13, 3, 15, C.bone2], [-5, 0, 12.5, 1.2, 1.6, 1.2, T], [3.8, 0, 12.5, 1.2, 1.6, 1.2, T], [-5.2, 0, 8, 1, 1.3, 1, T], [4.2, 0, 8, 1, 1.3, 1, T], [-1.5, -4, 2, 3, 1.2, 8, C.plate]],
+          glow: [[-4.5, 0.05, 1, 9, 0.3, 11, C.rune]] },
+      }, 1 / 16 * 2);
+    }
   }
 }
 
@@ -149,7 +174,7 @@ class Boss {
     this.status = {}; this.onGround = false; this.phase = 1; this.netAnim = 0; this.airT = 0; this.flags = 0;
     this.w = this.info.w; this.h = this.info.h;
     this.root.position.copy(this.pos);
-    if (type === 'doom') dressDoom(this);
+    if (SKIN_FILES[type]) dress(this);
   }
   get windup() { return this.atk && this.atkT > 0 ? this.atk : null; }
   get rage() { return this.boss && this.hp < this.maxHp * 0.5; }
@@ -163,6 +188,7 @@ export class BossManager {
     this.scene.remove(b.root); b.mat.dispose(); b.glow.dispose();
     if (b.beam) { this.scene.remove(b.beam); b.beam.geometry.dispose(); b.beam.material.dispose(); }
     if (b.shield) { b.shield.geometry.dispose(); b.shield.material.dispose(); }
+    if (b.segs) disposeWyrm(b, this.scene);
     if (b.skinMats) { b.root.traverse(o => { if (o.isMesh && b.skinMats.includes(o.material)) o.geometry.dispose(); }); for (const m of b.skinMats) m.dispose(); b.skinMats[0].map.dispose(); }
     this.list.delete(b.id);
   }
@@ -177,6 +203,7 @@ export class BossManager {
       b.beam = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 1, 6, 1, true), new THREE.MeshBasicMaterial({ color: 0x5dff86, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }));
       b.beam.visible = false; this.scene.add(b.beam);
     }
+    if (type === 'wyrm') makeWyrmBody(b, this.scene);
     if (type === 'doom') {
       b.shield = new THREE.Mesh(new THREE.IcosahedronGeometry(1.7, 1), new THREE.MeshBasicMaterial({ color: 0x3dff6a, transparent: true, opacity: 0.16, wireframe: true, depthWrite: false, blending: THREE.AdditiveBlending }));
       b.shield.position.y = 1.5; b.shield.visible = false; b.root.add(b.shield);
@@ -212,17 +239,32 @@ export class BossManager {
     setTimeout(() => this.say('His pylons blaze. While they stand, DOOM is shielded. Smash the floating crystals!'), 3800);
   }
 
+  // NYXHAL: once DOOM is gone, using his throne again wakes what sleeps beneath it. It rises out of the void.
+  summonWyrm(cx, cz) {
+    if ([...this.list.values()].some(b => b.type === 'wyrm' && b.deadT < 0)) return 'is already awake!';
+    const x = cx + 0.5, z = cz + 0.5, y = FLOOR - 26, sx = x + ARENA + 16;
+    const b = this.spawn('wyrm', sx, y, z);
+    b.home = V3(x, FLOOR, z); b.state = 'intro'; b.t = 4.4; b.netAnim = ANIM.roar; b.yaw = 0; b.mode = 'circle'; b.cd = 3;
+    b.trail.length = 0; for (let k = 120; k >= 0; k--) b.trail.push(V3(sx, y + 1.1 - k * 0.25, z - k * 0.04));
+    this.ctx.shake(1.2); playTone(40, 2.4, 'sawtooth', 0.2); playTone(80, 2.0, 'square', 0.06);
+    this.vis('shell', [sx, FLOOR, z, VOID, 18, 1.6, 0.4]);
+    this.say('The void beneath the throne splits open... something VAST is rising.');
+    setTimeout(() => this.say('NYXHAL, THE VOID WYRM, has awoken!'), 3200);
+    setTimeout(() => this.say('Hit it whenever it swoops low. When it coils around the arena, its armour is open!'), 7500);
+    return null;
+  }
+
   update(dt) {
     const world = this.ctx.world(); if (!world) return;
     const players = this.ctx.players();
     for (const b of [...this.list.values()]) {
       b.age += dt; b.hurtT = Math.max(0, b.hurtT - dt);
       for (const k in b.status) { b.status[k] -= dt; if (b.status[k] <= 0) delete b.status[k]; }
-      if (b.deadT >= 0) { b.deadT += dt; this.dying(b, dt); if (b.deadT > (b.type === 'doom' && b.domain ? 3.2 : 2.2)) this.remove(b); continue; }
+      if (b.deadT >= 0) { b.deadT += dt; this.dying(b, dt); if (b.deadT > (b.type === 'wyrm' ? 4.2 : b.type === 'doom' && b.domain ? 3.2 : 2.2)) this.remove(b); continue; }
       if (this.authority) {
         if (b.status.burn && Math.random() < dt) this.hurt(b, 1, null, 0);
         this.think(b, dt, world, players);
-        if (!b.info.still) this.physics(b, dt, world);
+        if (!b.info.still && !b.info.ghost) this.physics(b, dt, world);
         let far = true; for (const p of players) if (p.pos.distanceTo(b.pos) < 110) far = false;
         if (far) { this.remove(b); continue; }
       } else { b.pos.lerp(b.target, Math.min(1, dt * 10)); }
@@ -271,6 +313,11 @@ export class BossManager {
     if (b.type === 'pylon') return; // they just float there and feed DOOM
     let near = null, nd = 1e9;
     for (const p of players) { const d = p.pos.distanceTo(b.pos); if (d < nd) { nd = d; near = p; } }
+    if (b.type === 'wyrm') {
+      if (b.state === 'intro') { b.t -= dt; wyrmIntro(this, b, dt); if (b.t <= 0) { b.state = 'fight'; b.netAnim = 0; } return; }
+      if (near) wyrmThink(this, b, dt, near, players, world);
+      return;
+    }
     const frozen = b.status.freeze || b.status.web || b.status.stun;
     if (b.state === 'intro') {
       b.t -= dt;
@@ -357,13 +404,14 @@ export class BossManager {
   phaseUp(b, players) {
     const q = b.pos;
     b.atk = 'roar'; b.atkT = 0; b.atkDone = true; b.atkEnd = 1.4; b.netAnim = ANIM.roar; b.state = 'fight';
-    const col = b.type === 'doom' ? GREEN : b.type === 'queen' ? [0.75, 0.3, 1] : [1, 0.45, 0.15];
+    const col = b.type === 'doom' ? GREEN : b.type === 'wyrm' ? VOID : b.type === 'queen' ? [0.75, 0.3, 1] : [1, 0.45, 0.15];
     this.vis('shell', [q.x, q.y + b.h / 2, q.z, col, 12, 0.9, 0.5]); this.vis('ring', [q.x, q.y + 0.2, q.z, col, 12, 0.7]);
     this.ctx.shake(0.8); playTone(b.type === 'queen' ? 1400 : 50, 1.0, 'sawtooth', 0.16);
     for (const p of players) { const d = p.pos.distanceTo(q); if (d < 9) this.hurtPlayer(p, 2, q, 14); }
     const L = {
       golem: 'The Golem King roars! Molten cracks split his stone... he is ENRAGED!',
       queen: 'The Hive Queen shrieks! Her brood boils out of the walls... she is FRENZIED!',
+      wyrm: 'NYXHAL screams! Its runes blaze white-hot... the void itself rages with it!',
       doom2: b.domain ? 'DOOM: "Enough games! Feel the full might of my domain!"' : 'DOOM: "Enough! Now you face my true power!"',
       doom3: b.domain ? 'DOOM: "The void itself obeys DOOM! The sky will fall on you!"' : 'DOOM: "The storm itself obeys DOOM!"',
     };
@@ -611,6 +659,7 @@ export class BossManager {
       const q = b.pos; this.vis('shell', [q.x, q.y + 1.5, q.z, GREEN, 1.9, 0.25, 0.5]); playTone(1200, 0.06, 'square', 0.04);
       if ((this.shieldTipT -= 1) <= 0) { this.shieldTipT = 12; this.say('DOOM: "Ha! My pylons shield me. You cannot hurt DOOM!"'); }
     }
+    if (b.type === 'wyrm' && b.mode === 'perched') dmg *= 1.6; // coiled on the ground, its armour is open
     b.hp -= dmg; b.hurtT = 0.25;
     if (from && knock && !b.info.still) { const dx = b.pos.x - from.x, dz = b.pos.z - from.z, l = Math.hypot(dx, dz) || 1, k = b.boss ? 0.15 : 0.8; b.vel.x += dx / l * knock * k; b.vel.z += dz / l * knock * k; }
     if (Math.random() < 0.3) playTone(b.type === 'queen' ? 700 : b.type === 'pylon' ? 1600 : 110, 0.12, b.type === 'pylon' ? 'triangle' : 'sawtooth', 0.06);
@@ -634,6 +683,16 @@ export class BossManager {
       if (doom) this.vis('beam', [q.x, q.y + 1, q.z, doom.pos.x, doom.pos.y + 1.5, doom.pos.z, [1, 1, 1], 0.25, 0.4]);
       return;
     }
+    if (b.type === 'wyrm') {
+      const c = b.home || q, drop = (id, n) => this.ctx.drop(id, n, c.x, c.y + 1.5, c.z);
+      this.vis('shell', [q.x, q.y + 1.5, q.z, [1, 1, 1], 18, 1.4, 0.5]); this.vis('explode', [q.x, q.y + 1.5, q.z, VOID]);
+      this.ctx.shake(1.5); playTone(45, 2.5, 'sawtooth', 0.2); playTone(900, 1.2, 'triangle', 0.05);
+      this.say('NYXHAL lets out a final, world-shaking scream... and comes apart into the void!');
+      drop(230, 1); drop(B.DIAMOND_ORE, 14); drop(B.GOLD_BLOCK, 8);
+      for (let i = 0; i < 6; i++) setTimeout(() => this.vis('strike', [c.x + rnd(9), c.y, c.z + rnd(9), VOID]), 400 + i * 380);
+      this.ctx.bossDefeated('wyrm');
+      return;
+    }
     if (b.boss) {
       this.vis('shell', [q.x, q.y + 1.5, q.z, [1, 1, 1], 14, 1.2, 0.5]); this.vis('explode', [q.x, q.y + 1.5, q.z, b.type === 'doom' ? GREEN : [1, 0.6, 0.2]]);
       this.ctx.shake(1.2);
@@ -647,6 +706,7 @@ export class BossManager {
     } else this.vis('burst', [q.x, q.y + 0.5, q.z, b.type === 'doombot' ? [[0.6, 0.65, 0.7], GREEN] : [[0.3, 0.2, 0.35], [0.5, 0.1, 0.1]], 20, 4, { glow: false, grav: 9 }]);
   }
   dying(b, dt) {
+    if (b.type === 'wyrm') { wyrmDying(this, b, dt); return; }
     if (b.type === 'pylon') { b.root.scale.setScalar(Math.max(0.01, 1 - b.deadT * 3)); if (b.beam) b.beam.visible = false; return; }
     if (b.type === 'doom') {
       // DOOM doesn't topple: he hangs in the air, convulsing, cracking with light, then bursts.
@@ -717,6 +777,14 @@ export class BossManager {
       const click = Math.sin(t * (b.rage ? 14 : 8)) * 0.18;
       P.mandL.rotation.y = 0.15 + click; P.mandR.rotation.y = -0.15 - click;
       P.body.rotation.y = look * 0.3;
+      if (P.torso) { // the queen's upper body: breathing, watching you, hands that cast her brood and screech
+        P.torso.rotation.x = -0.1 + Math.sin(t * 1.2) * 0.04; P.qhead.rotation.y = look * 0.6; P.qhead.rotation.x = 0.05;
+        P.qarmL.rotation.set(-0.25 + Math.sin(t * 1.5) * 0.1, 0, 0.15); P.qarmR.rotation.set(-0.25 - Math.sin(t * 1.5) * 0.1, 0, -0.15);
+        if (code === 4 || code === 15) { P.qarmL.rotation.x = wind ? -2.4 : -1.5; P.torso.rotation.x = wind ? -0.3 : 0.15; }
+        if (code === 6 || code === 16 || code === 20) { P.qarmL.rotation.set(-2.7, 0, 0.45); P.qarmR.rotation.set(-2.7, 0, -0.45); P.qhead.rotation.x = -0.45; P.torso.rotation.x = 0.25; }
+        if (code === 5) { P.qarmL.rotation.x = P.qarmR.rotation.x = -1.6; P.torso.rotation.x = 0.35; }
+        if (code === 14) { P.torso.rotation.x = 0.7; P.qarmL.rotation.x = P.qarmR.rotation.x = -2.9; }
+      }
       if (code === 4 || code === 6) { P.body.rotation.x = wind ? -0.4 : 0.2; if (code === 6) { P.abdomen.rotation.x = 0.35; P.abdomen.scale.setScalar(1 + Math.sin(t * 12) * 0.05); } }
       if (code === 5) { P.body.rotation.x = wind ? 0.3 : -0.3; if (wind) b.inner.position.y = -0.15; }
       if (code === 14) { P.body.rotation.x = 0.55; P.abdomen.rotation.x = -0.35; b.inner.position.y = -0.3; P.mandL.rotation.y = 0.5; P.mandR.rotation.y = -0.5; }
@@ -727,6 +795,9 @@ export class BossManager {
         b.inner.position.y = 0.12;
       }
       if (b.type === 'queen') { const k = b.rage ? 0.6 + Math.sin(t * 8) * 0.4 : 0.8 + Math.sin(t * 2) * 0.2; b.glow.color.setRGB(1, k, 1); if (b.rage) emi = [0.08, 0, 0.1]; }
+    } else if (b.type === 'wyrm') {
+      wyrmAnimate(this, b, dt);
+      if (b.phase >= 2) emi = [0.08, 0.02, 0.14];
     } else if (b.type === 'pylon') {
       P.core.rotation.y = t * 1.6; P.core.position.y = P.core.userData.rest.y + Math.sin(t * 2 + b.pos.x) * 0.9;
       P.ring.rotation.y = -t * 0.9; P.ring.rotation.x = Math.sin(t * 0.7) * 0.35; P.ring2.rotation.y = t * 1.4; P.ring2.rotation.z = Math.cos(t * 0.8) * 0.4;
@@ -771,7 +842,7 @@ export class BossManager {
       }
     }
     b.mat.emissive.setRGB(b.hurtT > 0 ? 0.7 : frozen ? frozen[0] : emi[0], b.hurtT > 0 ? 0.1 : frozen ? frozen[1] : emi[1], b.hurtT > 0 ? 0.1 : frozen ? frozen[2] : emi[2]);
-    if (b.type === 'doom' && !b.skinned) dressDoom(b);
+    if (SKIN_FILES[b.type] && !b.skinned) dress(b);
     if (b.skinMats) for (const m of b.skinMats) m.emissive.copy(b.mat.emissive);
   }
 
@@ -788,10 +859,11 @@ export class BossManager {
         t0 = Math.max(t0, a); t1 = Math.min(t1, c); if (t0 > t1) { ok = false; break; }
       }
       if (ok && t0 < bd) { bd = t0; best = m; }
+      if (m.segs) { const t = wyrmRay(m, o, dir, bd); if (t != null && t < bd) { bd = t; best = m; } }
     }
     return best ? { mob: best, dist: bd } : null;
   }
-  near(x, y, z, r) { const out = []; for (const m of this.list.values()) if (m.deadT < 0 && m.state !== 'burrow' && Math.hypot(m.pos.x - x, m.pos.y + m.h / 2 - y, m.pos.z - z) < r + m.w / 2) out.push(m); return out; }
+  near(x, y, z, r) { const out = []; for (const m of this.list.values()) if (m.deadT < 0 && m.state !== 'burrow' && (Math.hypot(m.pos.x - x, m.pos.y + m.h / 2 - y, m.pos.z - z) < r + m.w / 2 || (m.segs && wyrmNear(m, x, y, z, r)))) out.push(m); return out; }
 
   // ---------- network ----------
   snapshot() {
