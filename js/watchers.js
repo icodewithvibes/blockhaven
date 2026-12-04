@@ -10,23 +10,31 @@ const LOGS = new Set([B.LOG, B.BIRCH_LOG, B.SPRUCE_LOG, B.JUNGLE_LOG, B.ACACIA_L
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 
 function figure() {
-  const black = new THREE.MeshBasicMaterial({ color: 0x050507 });
+  // Far too tall and far too thin: about 3.3 blocks high, stick limbs, arms that hang past its knees,
+  // long fingers, a narrow stretched head and two pale slits for eyes.
+  const black = new THREE.MeshBasicMaterial({ color: 0x040406 });
   const eye = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false });
   const g = new THREE.Group(), lean = new THREE.Group(); g.add(lean);
   const box = (w, h, d, x, y, z, m = black, parent = lean) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); parent.add(b); return b; };
-  box(0.13, 1.45, 0.13, 0.09, 0.725, 0); box(0.13, 1.45, 0.13, -0.09, 0.725, 0);       // long legs
-  box(0.42, 0.85, 0.22, 0, 1.87, 0);                                                    // narrow torso
-  const armL = new THREE.Group(); armL.position.set(0.27, 2.25, 0); lean.add(armL); box(0.11, 1.55, 0.11, 0, -0.75, 0, black, armL);
-  const armR = new THREE.Group(); armR.position.set(-0.27, 2.25, 0); lean.add(armR); box(0.11, 1.55, 0.11, 0, -0.75, 0, black, armR);
-  const head = new THREE.Group(); head.position.set(0, 2.34, 0); lean.add(head);
-  box(0.46, 0.5, 0.46, 0, 0.25, 0, black, head);
-  const eL = box(0.15, 0.075, 0.02, 0.11, 0.27, 0.235, eye, head), eR = box(0.15, 0.075, 0.02, -0.11, 0.27, 0.235, eye, head);
+  box(0.08, 1.95, 0.08, 0.07, 0.975, 0); box(0.08, 1.95, 0.08, -0.07, 0.975, 0);          // long stick legs
+  box(0.26, 0.95, 0.13, 0, 2.4, 0);                                                         // thin torso
+  box(0.08, 0.2, 0.08, 0, 2.95, 0);                                                         // neck
+  const arm = sx => {                                                                       // arms hang to the knees
+    const a = new THREE.Group(); a.position.set(sx * 0.17, 2.82, 0); lean.add(a);
+    box(0.06, 1.95, 0.06, 0, -0.97, 0, black, a);
+    for (let i = 0; i < 3; i++) box(0.022, 0.32, 0.022, (i - 1) * 0.035, -2.08, 0.01 * i, black, a);   // long fingers
+    return a;
+  };
+  const armL = arm(1), armR = arm(-1);
+  const head = new THREE.Group(); head.position.set(0, 3.03, 0); lean.add(head);
+  box(0.3, 0.58, 0.3, 0, 0.29, 0, black, head);
+  const eL = box(0.09, 0.035, 0.02, 0.075, 0.36, 0.155, eye, head), eR = box(0.09, 0.035, 0.02, -0.075, 0.36, 0.155, eye, head);
   // A faint pale glow around the eyes, so they catch your attention from far off in the dark.
-  const halo = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.5), new THREE.ShaderMaterial({
+  const halo = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.3), new THREE.ShaderMaterial({
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: 'varying vec2 vUv; void main(){ vec2 q = (vUv - 0.5) * vec2(1.8, 1.0); float a = 0.0; a += exp(-dot(q - vec2(0.2, 0.0), q - vec2(0.2, 0.0)) * 60.0); a += exp(-dot(q + vec2(0.2, 0.0), q + vec2(0.2, 0.0)) * 60.0); gl_FragColor = vec4(vec3(0.85, 0.9, 1.0) * a * 0.55, 1.0); }',
+    fragmentShader: 'varying vec2 vUv; void main(){ vec2 q = (vUv - 0.5) * vec2(2.0, 1.0); float a = 0.0; a += exp(-dot(q - vec2(0.25, 0.0), q - vec2(0.25, 0.0)) * 70.0); a += exp(-dot(q + vec2(0.25, 0.0), q + vec2(0.25, 0.0)) * 70.0); gl_FragColor = vec4(vec3(0.85, 0.9, 1.0) * a * 0.5, 1.0); }',
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
-  halo.position.set(0, 0.27, 0.25); head.add(halo);
+  halo.position.set(0, 0.36, 0.17); head.add(halo);
   g.userData = { lean, head, armL, armR, eyes: [eL, eR, halo], mats: [black, eye] };
   g.traverse(o => { if (o.isMesh) o.renderOrder = 1; });
   return g;
@@ -73,7 +81,7 @@ export class Watchers {
           for (const side of sides) {
             const hx = x + 0.5 + ax / al * 0.62 - az / al * side * 0.8, hz = z + 0.5 + az / al * 0.62 + ax / al * side * 0.8;
             if (world.isSolid(Math.floor(hx), y + 2, Math.floor(hz)) || world.isSolid(Math.floor(hx), y + 3, Math.floor(hz))) continue;
-            if (!this.clearView(world, p, hx, y + 2.6, hz)) continue;
+            if (!this.clearView(world, p, hx, y + 3.2, hz)) continue;
             return this.add({ kind: 'tree', tree: V3(x + 0.5, y, z + 0.5), side });
           }
         }
@@ -130,16 +138,21 @@ export class Watchers {
       // Stay on the far side of the trunk from the player, leaning out by `off`.
       const away = V3(w.tree.x - p.pos.x, 0, w.tree.z - p.pos.z).normalize(), side = V3(-away.z, 0, away.x).multiplyScalar(w.side);
       // Feet stay hidden behind the trunk; only the head and one shoulder lean out past the bark.
-      g.position.copy(w.tree).addScaledVector(away, 0.62).addScaledVector(side, Math.min(w.off, 0.8) * 0.3);
-      g.userData.lean.rotation.z = -w.side * w.off * 0.32;
+      g.position.copy(w.tree).addScaledVector(away, 0.62).addScaledVector(side, Math.min(w.off, 0.8) * 0.2);
+      g.userData.lean.rotation.z = -w.side * w.off * 0.24;
+      // The arm on the trunk side reaches up and curls its long fingers around the bark.
+      const grip = w.side > 0 ? g.userData.armR : g.userData.armL, free = w.side > 0 ? g.userData.armL : g.userData.armR;
+      grip.rotation.x = -w.off * 1.5; grip.rotation.z = -w.side * w.off * 0.6; free.rotation.x = 0; free.rotation.z = 0;
     } else g.position.copy(w.pos);
     // Body faces the player; the head tilts a little, curiously.
     const dx = p.pos.x - g.position.x, dz = p.pos.z - g.position.z;
     g.rotation.y = Math.atan2(dx, dz);
-    g.userData.head.rotation.z = Math.sin(performance.now() / 1700) * 0.12 + (w.kind === 'tree' ? -w.side * 0.25 : 0.15);
+    // Head cocked far over, with a slow sway and now and then a sudden twitch.
+    const tnow = performance.now() / 1000, tw = (Math.sin(tnow * 0.7 + w.life) > 0.985) ? Math.sin(tnow * 60) * 0.18 : 0;
+    g.userData.head.rotation.z = Math.sin(tnow / 1.7) * 0.1 + (w.kind === 'tree' ? -w.side * 0.45 : 0.25) + tw;
   }
   lookedAt(w, camera, look) {
-    const head = w.g.position.clone().add(V3(0, 2.5, 0)), to = head.sub(camera.position), d = to.length();
+    const head = w.g.position.clone().add(V3(0, 3.3, 0)), to = head.sub(camera.position), d = to.length();
     return to.normalize().dot(look) > Math.cos(d < 25 ? 0.16 : 0.1);
   }
   vanish(w, quiet) { if (w.state === 'gone') return; w.state = 'gone'; if (!quiet) playTone(1900, 0.05, 'sine', 0.012); }
@@ -153,7 +166,7 @@ export class Watchers {
       // it's already there, peeking. Stare too long, or start walking toward it, and it slips back behind the
       // trunk and is gone before you get close enough to check.
       // "On screen" is a wide cone: it never moves while it's anywhere in view, only when you've turned away.
-      const hp = w.g.position.clone(); hp.y += 2.5; const onScreen = hp.sub(camera.position).normalize().dot(look) > 0.72;
+      const hp = w.g.position.clone(); hp.y += 3.3; const onScreen = hp.sub(camera.position).normalize().dot(look) > 0.72;
       if (looked && w.off > 0.2 && w.seenAt === undefined) w.seenAt = dist;
       const approaching = w.seenAt !== undefined && dist < w.seenAt - 2.5;
       if ((approaching || dist < 11) && w.state !== 'snap') { w.state = 'snap'; w.t = 0.3; }
