@@ -18,6 +18,20 @@ const PEER_OPTS = { debug: 1, config: { iceServers: [
   { urls: 'stun:stun.cloudflare.com:3478' },
   { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
 ] } };
+// Relay (TURN) for players on different networks that block direct links (school Wi-Fi, mobile data).
+// Paste the credentials link from a free Metered.ca TURN app here, e.g.
+//   'https://YOURAPP.metered.live/api/v1/turn/credentials?apiKey=YOUR_KEY'
+// Leave empty to use only the defaults above. Fetched once per session; if it fails the game carries on without it.
+const TURN_API = '';
+let relayP = null;
+function peerOpts() {
+  if (!TURN_API) return Promise.resolve(PEER_OPTS);
+  relayP = relayP || fetch(TURN_API).then(r => r.ok ? r.json() : []).catch(() => []);
+  return Promise.race([relayP, new Promise(r => setTimeout(() => r([]), 4000))]).then(list => {
+    if (!Array.isArray(list) || !list.length) { relayP = null; return PEER_OPTS; }
+    return { ...PEER_OPTS, config: { iceServers: [...PEER_OPTS.config.iceServers.slice(0, 2), ...list] } };
+  });
+}
 const NAT_MSG = "Couldn't link up with the host: one of your networks blocks direct game connections (common on school Wi-Fi). Try both on the same Wi-Fi, or a phone hotspot.";
 
 export class Net {
@@ -31,11 +45,12 @@ export class Net {
   async host() {
     await loadLib();
     const Peer = PeerCls();
+    const opts = await peerOpts();
     for (let tries = 0; tries < 4; tries++) {
       const code = Array.from({ length: 5 }, () => ALPHA[Math.floor(Math.random() * ALPHA.length)]).join('');
       try {
         await new Promise((res, rej) => {
-          const p = new Peer(PREFIX + code, PEER_OPTS);
+          const p = new Peer(PREFIX + code, opts);
           const to = setTimeout(() => { p.destroy(); rej(new Error('Timed out reaching the matchmaking server')); }, 15000);
           p.on('open', () => { clearTimeout(to); this.peer = p; res(); });
           p.on('error', e => { clearTimeout(to); p.destroy(); rej(e); });
@@ -119,7 +134,7 @@ export class Net {
     await loadLib();
     const Peer = PeerCls();
     code = code.trim().toUpperCase();
-    this.peer = new Peer(PEER_OPTS);
+    this.peer = new Peer(await peerOpts());
     await new Promise((res, rej) => {
       let linking = false;
       const to = setTimeout(() => rej(new Error(linking ? NAT_MSG : 'Timed out reaching the matchmaking server. Check your internet and try again.')), 25000);
