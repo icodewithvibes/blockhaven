@@ -47,6 +47,59 @@ const CHATTER = {
   sleepy: ['*yawn*', 'zzz...', 'Five more minutes...'],
   braggart: ['Best villager in town, right here.', 'Admire away.', 'Want an autograph?'],
 };
+// ----- Cave folk and the advanced folk talk differently -----
+const CAVE_NAMES = ['Grok', 'Ug', 'Oog', 'Thak', 'Mog', 'Brak', 'Zug', 'Rrrh', 'Gub', 'Krom', 'Ung', 'Bonk', 'Dag', 'Hruk'];
+const CAVE_KIDS = ['Lil Ug', 'Pebble', 'Smol Grok', 'Bonklet'];
+const ADV_NAMES = ['Nova', 'Kai-7', 'Vex', 'Lumen', 'Zeta', 'Orion', 'Pixel', 'Juno-X', 'Sol', 'Cipher', 'Echo', 'Aria', 'Quill', 'Rho'];
+const ADV_KIDS = ['Bit', 'Byte', 'Nano', 'Glitch'];
+const CIV_PROF = [PROF_NAME,
+  { farmer: 'Gatherer', smith: 'Rock Basher', librarian: 'Wall Painter', cleric: 'Shaman', shepherd: 'Beast Herder', baker: 'Fire Keeper', fisher: 'Spear Fisher', kid: 'Cave Kid' },
+  { farmer: 'Agro-Tech', smith: 'Fabricator', librarian: 'Archivist', cleric: 'Medic', shepherd: 'Bio-Herder', baker: 'Synth-Chef', fisher: 'Hydro-Tech', kid: 'Cadet' }];
+const CAVE = {
+  hi: ['UGH! New face! Face very flat.', 'Oog? You not from cave. You smell like... soap. Weird.', 'ME SEE YOU. You see me? Good. We see.', 'Hrrm. You tall. Me taller. In heart.'],
+  story: 'Me find fire one time. Fire hot. Me touch fire. Now me know fire hot. Is called LEARNING.',
+  prof: { farmer: 'Me pick berry. Berry good. Red berry VERY good. Purple berry... no talk about purple berry.', smith: 'Me hit rock with rock. Make sharp rock. Sharp rock hit other rock. Is circle of life.', librarian: 'Me paint wall. This one is mammoth. This one also mammoth. That one? Mammoth. Me like mammoth.', cleric: 'Sky angry when loud. Me shake bone at sky. Sky stop. Me very powerful. Probably.', shepherd: 'Me herd beast. Beast no listen. Me no listen either. We friends.', baker: 'Fire need wood. Wood need tree. Tree need... me forget. Fire good though.', fisher: 'Me stab water. Sometimes fish. Sometimes foot. Mostly foot.', kid: 'Me find shiny rock! Is MINE. ...you want see? NO. ...okay you see.' },
+  bye: 'UGH. Go good. No touch fire.', chatter: ['UGH.', 'Oog oog.', 'Fire good.', 'Me hungry. Always.', 'Rock. Nice rock.', 'Grah!', 'Who you?', 'Me count to two. One... other one.'],
+};
+const ADV = {
+  hi: ['Greetings, primitive. Kidding. Mostly. Welcome to the sector.', 'Biometric scan complete. You are... a person. Probably. Hi.', 'Oh, a visitor from the block ages. How quaint. Hello!', 'Welcome, traveler. Please do not touch anything that glows.'],
+  story: 'Our ancestors punched trees for wood. Imagine. We just ask the fabricator nicely. Sometimes it says no. Sometimes it is right.',
+  prof: { farmer: 'Hydroponic wheat, ninety-nine percent yield. The last one percent? The chickens. Always the chickens.', smith: 'I print tools now. Still smelt ore for the vibes though. Furnaces are cozy.', librarian: 'I archive everything. Every block, every footstep. Including the time you fell in that hole. Saved forever.', cleric: 'Shades are just badly compressed shadows. Light kills them. Science!', shepherd: 'Our sheep are genetically perfect. They still look at me like I owe them money.', baker: 'Synth-bread: all the nutrients, none of the taste. I miss real bread. Do you have real bread?', fisher: 'The water readings say there are fish down there. The fish say otherwise.', kid: 'I built a robot! It does nothing. But it does nothing FAST.' },
+  bye: 'Logging off. Stay hydrated.', chatter: ['Scanning...', 'Recalibrating.', 'Fascinating.', 'Error 404: vibes not found.', 'Beep. That was me. I said beep.', 'Have you updated your firmware?', 'Mm, primitive footwear.'],
+};
+// ----- Roasts: they clown on you, playground-style, and they react to what they actually see -----
+const ROAST = {
+  look: ['Ugly ahh boi.', 'Bro lookin like a default skin ahh.', 'Nah cuz you built like a fridge with legs.', 'Who let blockhead in here?', 'Your hairline got a respawn timer fr.',
+    'Bro walk like he got lag in real life.', 'You smell like a wet yak, no cap.', 'Lookin like the tutorial guy ahh.', 'That fit came out the starter chest huh.',
+    'Bro face got corners. Like, more than usual.', 'You look like you lose arguments to chickens.', 'Square head ahh, square life ahh.', 'You got a face for the Nether, fam.',
+    'Bro look like he trade sticks for a living.', 'Even the Shades be like "nah not him".', 'Nah you lookin crusty today. Like, crustier.', 'Is that your face or did a creeper sneeze?'],
+  empty: ['Walkin round with no tools? Broke ahh.', 'Empty hands? Bro came to the village to window shop.', 'Bro really out here with no gear. Brave or broke?'],
+  wood: ['A WOODEN pickaxe? In this economy?', 'Wood tools? Lil bro still in the tutorial.'],
+  dirt: ['Holdin dirt like it\'s a family heirloom.', 'Why you got dirt in your hand, you plantin yourself?'],
+  sword: ['Put the sword down, Mr. Main Character.', 'Ooh scary sword. Anyway.'],
+  food: ['You gon share that or nah?', 'You hungry or you just like holdin snacks?'],
+  hurt: ['You lookin real crispy rn. Go eat somethin.', 'Bro got one heart and a dream.', 'Who beat you up? Spill.'],
+  hungry: ['I can hear your stomach from here, fam.', 'You look hungry. Like, starving ahh.'],
+  night: ['Out at night? Shades gon cook you, lil bro.', 'Go home. It\'s dark and you look snackable.'],
+  grudge: ['Oh it\'s the guy who hit me. Weak ahh punch btw.', 'You hit me and didn\'t even say sorry. Disrespectful ahh.', 'My grandma hit harder and she\'s ninety.', 'Keep walkin, Mr. Punchy.'],
+  liked: ['There go my favorite person. Still ugly tho.', 'Ayy it\'s the helper! Love you. Your face, no.', 'You a real one. Fit still mid though.'],
+  high: ['Why your eyes so red, bro?', 'You been hangin with the green guy, huh? I can tell.', 'Bro is SO cooked right now.', 'You smell like the green guy\'s campfire.'],
+  cave: ['YOU FACE FLAT. HA.', 'You ugly. Me uglier. We friend.', 'You smell like no-cave.', 'Ha! Tiny club. Is... no club. Ha!', 'UGH. You walk funny.'],
+  adv: ['Scanning... drip level: zero.', 'My toaster has more processing power than you.', 'Your fashion is four hundred years out of date.', 'Analysis complete: you are mid.', 'Did you dress in the dark? Our sensors say yes.'],
+};
+const ROASTY = { grumpy: 0.6, braggart: 0.55, gossip: 0.45, dramatic: 0.35, cheerful: 0.2, philosopher: 0.25, sleepy: 0.2, nervous: 0.1 };
+const WORKING = {
+  farmer: ['Can\'t talk, wheat ain\'t gonna grow itself. Actually it does. Still busy.'], smith: ['*CLANG* What? *CLANG*'], librarian: ['Shh! I\'m at the good part.'],
+  cleric: ['...and protect this village from Shades, and from whoever that is. Amen.'], shepherd: ['Counting sheep. Not for sleep. For work.'], baker: ['Kneadin dough, mind your business.'],
+  fisher: ['Shh, you\'ll scare the fish.'], kid: ['TAG! You\'re it!'],
+};
+const BANTER = [
+  ['You see the new one walkin round?', 'Ugly ahh. Yeah I saw.'], ['Did you eat my bread?', 'Define "eat".'], ['The Shades were loud last night.', 'That was your snoring.'],
+  ['I think the green guy\'s cool.', 'He called me "demon" for an hour.'], ['Nice hat.', 'It\'s my hair.'], ['I\'m gonna be a hero one day.', 'You tripped on a flower this morning.'],
+  ['Your sheep got out again.', 'They\'re free spirits.'], ['Who keeps diggin holes by the well?', '...not me.'], ['I had a dream I could fly.', 'Bro you can\'t even jump right.'],
+];
+const CAVE_BANTER = [['Fire?', 'FIRE.'], ['Me hungry.', 'Me also hungry. We hunt?'], ['Ugh.', 'Ugh ugh.'], ['Rock?', 'NICE rock.']];
+const ADV_BANTER = [['Did you push to main again?', 'Only on Fridays.'], ['My visor is lagging.', 'Have you tried turning your face off and on?'], ['The primitives are back.', 'Be nice, they invented the block.']];
 const DIRS = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'];
 const dirName = (dx, dz) => DIRS[((Math.round(Math.atan2(dz, dx) / (Math.PI / 4)) % 8) + 8) % 8];
 
@@ -85,11 +138,12 @@ export class Talk {
   profile(m) {
     if (m.type === 'alien') return this.ctx.alienProfile(m);
     const h = hashStr(m.vid || String(m.id)) >>> 0;
-    const kid = m.prof === 'kid';
-    const name = kid ? KID_NAMES[h % KID_NAMES.length] : NAMES[h % NAMES.length];
+    const kid = m.prof === 'kid', civ = m.civ || 0;
+    const names = civ === 1 ? (kid ? CAVE_KIDS : CAVE_NAMES) : civ === 2 ? (kid ? ADV_KIDS : ADV_NAMES) : kid ? KID_NAMES : NAMES;
+    const name = names[h % names.length];
     const traitKeys = Object.keys(TRAITS), trait = kid ? (h % 2 ? 'cheerful' : 'gossip') : traitKeys[(h >>> 5) % traitKeys.length];
     const qs = QUESTS[m.prof] || QUESTS.farmer, quest = qs[(h >>> 9) % qs.length];
-    return { name, trait, prof: m.prof, title: PROF_NAME[m.prof] || 'Villager', quest, h };
+    return { name, trait, prof: m.prof, civ, title: CIV_PROF[civ][m.prof] || 'Villager', quest, h };
   }
 
   // ----- quest bookkeeping -----
@@ -104,19 +158,27 @@ export class Talk {
     const pr = this.profile(m);
     this.mob = m; this.pr = pr; m.talkT = 1e9; m.state = 'talk';
     this.ctx.releasePointer(); this.open = true; this.el.classList.remove('hidden');
-    if (m.type === 'alien') { this.go(this.ctx.alienTree(m, pr, this)); return; }
-    const T = TRAITS[pr.trait], met = this.state.met[m.vid];
+    if (m.type === 'alien') { this.go(this.withBlunt(this.ctx.alienTree(m, pr, this))); return; }
+    const T = this.voice(pr), met = this.state.met[m.vid];
     this.state.met[m.vid] = (met || 0) + 1;
-    const hi = met ? T.hi[(met + pr.h) % T.hi.length] : `${T.hi[pr.h % T.hi.length]} I'm ${pr.name}, the ${pr.title.toLowerCase()} here.`;
+    let hi = met ? T.hi[(met + pr.h) % T.hi.length] : `${T.hi[pr.h % T.hi.length]} ${pr.civ === 1 ? `Me ${pr.name}. Me ${pr.title.toLowerCase()}.` : `I'm ${pr.name}, the ${pr.title.toLowerCase()} here.`}`;
+    if (m.hits && performance.now() - (m.hitAt || 0) < 300000) hi = this.pick(ROAST.grudge) + ' ' + hi;
     this.go(this.villagerHub(hi.replace('{prof}', pr.title.toLowerCase())));
   }
+  // Cave folk and advanced folk have their own voices; village folk talk by personality.
+  voice(pr) {
+    if (pr.civ === 1) return { hi: CAVE.hi, story: CAVE.story, bye: CAVE.bye, prof: CAVE.prof[pr.prof] };
+    if (pr.civ === 2) return { hi: ADV.hi, story: ADV.story, bye: ADV.bye, prof: ADV.prof[pr.prof] };
+    const T = TRAITS[pr.trait]; return { ...T, prof: PROF_LINE[pr.prof] };
+  }
   villagerHub(text) {
-    const pr = this.pr, T = TRAITS[pr.trait];
+    const pr = this.pr, T = this.voice(pr);
     const q = this.questOf(this.mob);
     const opts = [
-      { label: 'What\'s your story?', go: () => ({ text: T.story + ' ' + PROF_LINE[pr.prof], opts: [{ label: 'Back', go: () => this.villagerHub(this.pick(['Anything else?', 'What else?', 'Hm?'])) }] }) },
+      { label: 'What\'s your story?', go: () => ({ text: T.story + ' ' + T.prof, opts: [{ label: 'Back', go: () => this.villagerHub(this.pick(['Anything else?', 'What else?', 'Hm?'])) }] }) },
       { label: q && q.state === 'active' ? `About "${q.title}"…` : q && q.state === 'done' ? 'Need anything else?' : 'Need any help?', go: () => this.questNode() },
       { label: 'Heard any rumors?', go: () => ({ text: this.rumor(), opts: [{ label: 'Interesting…', go: () => this.villagerHub(this.pick(['Anything else?', 'So, yeah.', 'Mhm.'])) }] }) },
+      { label: 'Roast me.', go: () => ({ text: this.roast(this.mob, true), opts: [{ label: 'Damn. Okay.', go: () => this.villagerHub(this.pick(['Hey, you asked.', 'Love you though.', 'Don\'t cry, it\'s a joke. Mostly.'])) }, { label: 'Your face though.', go: () => this.villagerHub(this.pick(['...okay that one hurt.', 'Oh you got jokes now?', 'Wow. In front of my whole village?'])) }] }) },
       { label: 'Bye.', go: () => { this.ctx.say(this.mob, T.bye); return null; } },
     ];
     return { text, opts };
@@ -166,12 +228,70 @@ export class Talk {
     return R[this.rumorI];
   }
   pick(a) { return a[Math.floor(Math.random() * a.length)]; }
-  // A short line someone says as you walk past.
+  // What someone says as you walk past. Not random: it depends on who they are, what they're doing,
+  // how they feel about you (did you help them? hit them?) and what they can see (your gear, your health,
+  // the time of day). Lines rotate so the same person doesn't repeat themselves.
   chatter(m) {
-    if (m.type === 'alien') { const a = this.ctx.alienProfile(m); return this.pick(['*vibing*', 'ayy, demon!', 'stay chill', '*exhales a tiny smoke ring*', 'welcome to the lounge']); }
-    const pr = this.profile(m), q = this.questOf(m);
-    if (!q && this.state.met[m.vid] && Math.random() < 0.4) return this.pick(['Psst! I could use a hand.', 'Got a minute? I need help!', 'Hey! You! You look helpful.']);
-    return this.pick(CHATTER[pr.trait] || CHATTER.cheerful);
+    if (m.type === 'alien') return this.pick(['*vibing*', 'ayy, demon!', 'stay chill', '*exhales a tiny smoke ring*', 'welcome to the lounge', 'you want a hit? just ask, demon']);
+    const pr = this.profile(m), q = this.questOf(m), P = this.ctx.playerInfo ? this.ctx.playerInfo() : {};
+    const civ = pr.civ, now = performance.now();
+    m.said = m.said || {};
+    const once = (key, arr) => { const i = (m.said[key] = ((m.said[key] ?? pr.h) + 1)) % arr.length; return arr[i]; };
+    if (m.state === 'sleep') return this.pick(['zzz...', '*snore*', 'mmh... five more minutes...']);
+    if (m.hits && now - (m.hitAt || 0) < 300000) return once('grudge', civ === 1 ? ['YOU HIT ME. ME REMEMBER.', 'Bad face. Bad hand.'] : ROAST.grudge);
+    if (P.high > 0.25 && Math.random() < 0.7) return once('high', civ === 1 ? ['Why you eyes red? You eat purple berry?', 'Hehe. You walk funny-er.'] : ROAST.high);
+    if (m.state === 'work' && Math.random() < 0.5) return civ === 2 ? 'Busy. Running diagnostics.' : civ === 1 ? 'Me busy. Go.' : once('work', WORKING[pr.prof] || WORKING.farmer);
+    if (q && q.state === 'active') { const have = q.item ? this.ctx.count(q.item) : q.have || 0; if (have >= q.n) return 'You got it! Bring it here, bring it here!'; if (Math.random() < 0.5) return this.pick(['How\'s that favor comin along?', 'Still waitin on you, no pressure. Some pressure.']); }
+    if (q && q.state === 'done' && Math.random() < 0.5) return once('liked', ROAST.liked);
+    if (!q && this.state.met[m.vid] && Math.random() < 0.25) return civ === 1 ? 'You! Help Grok? ...me mean, help ME.' : this.pick(['Psst! I could use a hand.', 'Got a minute? I need help!', 'Hey! You! You look helpful.']);
+    const roasty = civ === 0 ? ROASTY[pr.trait] ?? 0.3 : 0.4;
+    if (Math.random() < roasty) return this.roast(m);
+    if (civ === 1) return once('cave', CAVE.chatter);
+    if (civ === 2) return once('adv', ADV.chatter);
+    if (P.night && Math.random() < 0.5) return once('night', ROAST.night);
+    return once('trait', CHATTER[pr.trait] || CHATTER.cheerful);
+  }
+  // A roast aimed at whatever they can actually see about you.
+  roast(m, asked) {
+    const pr = this.profile(m), P = this.ctx.playerInfo ? this.ctx.playerInfo() : {}, n = (P.heldName || '').toLowerCase();
+    if (pr.civ === 1) return this.pick(ROAST.cave);
+    if (pr.civ === 2) return this.pick(ROAST.adv);
+    const opts = [];
+    if (!P.held) opts.push(...ROAST.empty); else if (n.includes('wooden')) opts.push(...ROAST.wood); else if (n === 'dirt' || n.includes('dirt')) opts.push(...ROAST.dirt);
+    else if (n.includes('sword')) opts.push(...ROAST.sword); else if (P.food != null && P.isFood) opts.push(...ROAST.food);
+    if (P.hp != null && P.hp <= 6) opts.push(...ROAST.hurt);
+    if (P.food != null && P.food <= 6) opts.push(...ROAST.hungry);
+    if (P.high > 0.25) opts.push(...ROAST.high);
+    if (P.night) opts.push(...ROAST.night);
+    if (asked || !opts.length || Math.random() < 0.5) opts.push(...ROAST.look, ...ROAST.look);
+    return this.pick(opts);
+  }
+  // What they shout when you hit them.
+  hurtLine(m) {
+    const pr = this.profile(m);
+    if (pr.civ === 1) return this.pick(['OW! ME HIT BACK! ...later.', 'UGH! Why you hit Grok?!', 'Ow. Rock hit softer.']);
+    if (pr.civ === 2) return this.pick(['Assault detected. Filing a report.', 'Ow! My warranty!', 'Unacceptable. Also ow.']);
+    if (m.kid) return this.pick(['WAAAH! MOM!', 'Ow! I\'m telling!', 'You hit a KID? Weird ahh.']);
+    return this.pick(['Ow! Weak ahh punch though.', 'Hey! What was that for?!', 'Guards! ...we don\'t have guards.', 'You really just did that? Disrespectful ahh.', 'Rude!']);
+  }
+  // Two neighbours chatting in the square.
+  banter(a, b) {
+    const civ = a.civ || 0, L = civ === 1 ? CAVE_BANTER : civ === 2 ? ADV_BANTER : BANTER;
+    return L[((hashStr(String(a.id + b.id)) >>> 0) + Math.floor(performance.now() / 30000)) % L.length];
+  }
+  // Zorp shares: an extra option on his menu, and you get high for a while.
+  withBlunt(node) {
+    if (!node || !this.ctx.getHigh) return node;
+    const back = { label: 'Back', go: () => this.withBlunt(this.ctx.alienTree(this.mob, this.pr, this)) };
+    node.opts = [{ label: 'Puff puff pass?', go: () => {
+      const lvl = this.ctx.highLevel ? this.ctx.highLevel() : 0;
+      if (lvl > 0.7) return { text: this.pick(['nah demon, you\'re cooked already. look at your eyes. LOOK at them. ...oh you can\'t. trust me.', 'whoa whoa. one at a time, demon. let it ride.']), opts: [back] };
+      return { text: this.pick(['*takes a long drag, holds it, nods slowly, and passes it over* careful demon. this is moon-grown. hits different up here.', '*grins* finally, someone with taste. *passes it* small puffs, demon. small puffs.', 'ayyy, my demon. *passes it over* the cherry\'s fresh. don\'t hog it.']), opts: [
+        { label: '*take a hit*', go: () => { this.ctx.getHigh(); return { text: this.pick(['*watches you cough* hahaha. yeah. yeah it does that. welcome to the lounge, demon.', 'there it is. now look at the sky for a sec. ...see? SEE?', 'pass it back, demon. ...demon. DEMON. you\'re still holding it.']), opts: [{ label: '*pass it back*', go: () => { this.ctx.say(this.mob, 'stay chill, demon'); return null; } }] }; } },
+        { label: 'Nah, I\'m good.', go: () => ({ text: 'respect. more for me. *takes a huge hit*', opts: [back] }) },
+      ] };
+    } }, ...node.opts];
+    return node;
   }
 
   // ----- engine -----

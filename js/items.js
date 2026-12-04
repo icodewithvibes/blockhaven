@@ -20,6 +20,7 @@ const defs = [
   [116, 'Penguin Spawn Egg', 'spawn', 'penguin', ['#1e2230', '#f0a020']],
   [117, 'Fish Spawn Egg', 'spawn', 'fish', ['#e8803a', '#5a8ac8']],
   [118, 'Butterfly Spawn Egg', 'spawn', 'butterfly', ['#f08a20', '#5ab0f0']],
+  [119, 'Monkey Spawn Egg', 'spawn', 'monkey', ['#6a4428', '#d8b48a']],
   [110, 'Doom Shard', 'shard', null, ['#3dff6a', '#0b5a22']],
   [111, 'Golem Heart', 'trophy', null, ['#ff8a2a', '#6a6a70']],
   [112, 'Queen\x27s Fang', 'trophy', null, ['#f2efe0', '#7a1a6a']],

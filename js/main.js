@@ -12,7 +12,8 @@ import { playSound, playTone, setVolume, resumeAudio } from './audio.js';
 import { hashStr } from './noise.js';
 import { ITEMS, ITEM_LIST, EGG, isItem, nameOf, addItemIcons, IT, maxStack } from './items.js';
 import { Survival, HUD_ICONS, FOOD_MAX, AIR_MAX } from './survival.js';
-import { MobManager, MOB_INFO, CREATURES } from './mobs.js';
+import { MobManager, MOB_INFO, CREATURES, civOf } from './mobs.js';
+import { High } from './high.js';
 import { Journey } from './journey.js';
 import { FX, AfterImages } from './fx.js';
 import { Powers, PowerTrail, POWERS, KITS, ABILITIES, KEYS, kitId, skinColor, powerColor, playVis } from './powers.js';
@@ -191,6 +192,7 @@ const mobs = new MobManager(scene, {
   safeZone: (x, z) => inVillage(G.world, x, z),
   npcSpots: pl => npcSpots(pl),
   npcHurt: m => npcHurt(m),
+  banter: (a, b) => { if (G.state !== 'playing' || a.pos.distanceTo(G.player.pos) > 16) return; const [x, y] = talk.banter(a, b); say(a, x); setTimeout(() => { if (b.deadT < 0) say(b, y); }, 1800); },
   itemMesh: id => itemMesh(id),
   hurtPlayer: (p, n, from, knock) => {
     if (p.id === 'me') hurtLocal(n, from, knock);
@@ -1641,6 +1643,7 @@ function frame(now) {
   updateParticles(dt);
 
   if (shakeAmt > 0.001) { camera.position.x += (Math.random() - 0.5) * shakeAmt * 0.5; camera.position.y += (Math.random() - 0.5) * shakeAmt * 0.5; camera.rotation.z = (Math.random() - 0.5) * shakeAmt * 0.06; shakeAmt *= Math.pow(0.02, dt); }
+  high.update(dt, camera);
   renderer.info.reset();
   if (post) {
     const sd = mats.shared.uSunDir.value, under = p.headInWater;
@@ -1772,8 +1775,9 @@ function npcSpots(pl) {
     villagePlan(G.world, st).houses.forEach((h, i) => {
       const r = hash3(h.x, 77, h.z, G.seed), hw = h.w >> 1, hd = h.d >> 1;
       const dx = h.x + h.fx * (hw + 2), dz = h.z + h.fz * (hd + 2);
-      out.push({ type: 'villager', vid: 'v:' + h.x + ',' + h.z, prof: PROFS[Math.floor(r * PROFS.length)], skin: Math.floor(hash3(h.x, 78, h.z, G.seed) * 5), x: dx, z: dz, home: { x: dx, z: dz } });
-      if (hash3(h.x, 79, h.z, G.seed) < 0.35) out.push({ type: 'villager', vid: 'k:' + h.x + ',' + h.z, prof: 'kid', skin: Math.floor(r * 5), x: dx + 1, z: dz + 1, home: { x: st.x, z: st.z } });
+      const civ = civOf(G.seed, st.x, st.z), sq = { x: st.x, z: st.z };
+      out.push({ type: 'villager', vid: 'v:' + h.x + ',' + h.z, prof: PROFS[Math.floor(r * PROFS.length)], skin: Math.floor(hash3(h.x, 78, h.z, G.seed) * 5), civ, sq, x: dx, z: dz, home: { x: dx, z: dz } });
+      if (hash3(h.x, 79, h.z, G.seed) < 0.35) out.push({ type: 'villager', vid: 'k:' + h.x + ',' + h.z, prof: 'kid', skin: Math.floor(r * 5), civ, sq, x: dx + 1, z: dz + 1, home: { x: st.x, z: st.z } });
     });
   }
   for (const sp of extraNpcSpots(pl)) out.push(sp);
@@ -1804,7 +1808,10 @@ const talk = new Talk({
   relock: () => { if (G.state === 'playing') lockPointer(); },
   blip: (m, small) => { const al = m && m.type === 'alien'; playTone((al ? 520 : m && m.kid ? 640 : 260) + Math.random() * (al ? 260 : 90), small ? 0.035 : 0.07, al ? 'sine' : 'square', small ? 0.022 : 0.035); },
   click: () => playTone(880, 0.03, 'square', 0.03), playerPos: () => G.player.pos,
+  playerInfo: () => { const id = heldItemId(), it = ITEMS[id]; return { held: id, heldName: id ? nameOf(id) : '', isFood: !!(it && it.kind === 'food'), hp: G.mode === 'survival' ? G.player.health : null, food: G.mode === 'survival' ? surv.food : null, night: dayAmount() < 0.3, high: high.level() }; },
+  getHigh: () => high.start(), highLevel: () => high.level(),
 });
+const high = new High({ canvas: () => renderer.domElement, fx: () => fx, look: () => lookDir(new THREE.Vector3()), toast, tone: (f, d, t, v) => playTone(f, d, t, v) });
 const journey = new Journey({
   scene, world: () => G.world, dim: () => G.dim, pos: () => G.player.pos, look: () => lookDir(new THREE.Vector3()),
   playing: () => G.state === 'playing' && !!G.world, toast, sound: big => questSound(big), save: () => saveSoon(),
@@ -1824,7 +1831,7 @@ window.__minimap = minimap;
 function talkTo(m) { if (talk.open || G.state !== 'playing') return; G.mouseL = G.mouseR = false; talk.talk(m); }
 function npcHurt(m) {
   if (m.type === 'alien') say(m, pick(['ow. demon. rude.', 'whoa whoa whoa, chill', '*coughs* not cool, demon', 'violence is so not the word']));
-  else say(m, pick(m.kid ? ['WAAAH! MOM!', 'Ow! I\'m telling!'] : ['Ow! Help!', 'Hey! What was that for?!', 'Guards! ...we don\'t have guards.', 'Rude!']));
+  else say(m, talk.hurtLine(m));
 }
 const bubbles = [], tmpB = new THREE.Vector3();
 function say(m, text) {

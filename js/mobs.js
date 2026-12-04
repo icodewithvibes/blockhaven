@@ -9,8 +9,8 @@ import { playTone, playSound } from './audio.js';
 const PXM = 1 / 16;
 // New types go on the END: the network snapshot sends the index.
 export const MOB_TYPES = ['hen', 'boar', 'yak', 'sheep', 'bunny', 'shade', 'thornback', 'villager', 'alien',
-  'deer', 'fox', 'frog', 'turtle', 'camel', 'penguin', 'fish', 'butterfly'];
-const ANIMALS = ['hen', 'boar', 'yak', 'sheep', 'bunny', 'deer', 'fox', 'frog', 'turtle', 'camel', 'penguin', 'fish', 'butterfly'];
+  'deer', 'fox', 'frog', 'turtle', 'camel', 'penguin', 'fish', 'butterfly', 'monkey'];
+const ANIMALS = ['hen', 'boar', 'yak', 'sheep', 'bunny', 'deer', 'fox', 'frog', 'turtle', 'camel', 'penguin', 'fish', 'butterfly', 'monkey'];
 const LAND_ANIMALS = ['hen', 'boar', 'yak', 'sheep', 'bunny', 'deer', 'fox', 'frog', 'turtle', 'camel', 'penguin']; // mystery eggs
 const GRAZERS = new Set(['yak', 'sheep', 'bunny', 'deer', 'camel']);
 const SLEEPERS = new Set(['hen', 'boar', 'yak', 'sheep', 'bunny', 'deer', 'fox', 'camel']);
@@ -30,6 +30,7 @@ export const CREATURES = [
   ['Penguin', 'snowy taiga', 'Waddles in groups and belly-slides away when spooked. Swims well.'],
   ['Fish', 'any deep water', 'Swim in schools and scatter when you splash in.'],
   ['Butterfly', 'plains, forests, jungle', 'Flutters over the grass by day and rests at night.'],
+  ['Monkey', 'jungle', 'Lives up in the canopy: hangs from the leaves and swings from tree to tree, hooting. Comes down to scamper about, and climbs right back up if you chase it.'],
 ];
 // Villager looks: robe, trim, hat (by profession)
 export const VILLAGER_LOOKS = {
@@ -38,9 +39,13 @@ export const VILLAGER_LOOKS = {
   fisher: ['#3a6a8a', '#e0c070', '#e0c070'], kid: ['#4a8ac8', '#e85a5a', null],
 };
 const SKINS = ['#e8b898', '#c8946c', '#9a6a48', '#6a4630', '#f0c8a8'];
+const hashS = str => { let h = 2166136261; for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619); return h >>> 0; };
+// Each village belongs to one civilization: 0 village folk, 1 cave folk (still in the stone age), 2 advanced folk.
+export const CIV_NAMES = ['Village', 'Cave Tribe', 'Advanced'];
+export function civOf(seed, x, z) { const r = hashS(seed + ':civ:' + x + ',' + z) % 100; return r < 26 ? 1 : r < 74 ? 0 : 2; }
 const GRASSES = new Set([B.GRASS, B.DRY_GRASS, B.LUSH_GRASS, B.SWAMP_GRASS]);
 // How close a person can get before each animal starts to back off.
-const WARY = { hen: 3, boar: 2.5, yak: 3.5, sheep: 4, bunny: 6, deer: 9, fox: 5, frog: 2.5, turtle: 2.5, camel: 2.5, penguin: 3.5, fish: 4, butterfly: 2.5 };
+const WARY = { hen: 3, boar: 2.5, yak: 3.5, sheep: 4, bunny: 6, deer: 9, fox: 5, frog: 2.5, turtle: 2.5, camel: 2.5, penguin: 3.5, fish: 4, butterfly: 2.5, monkey: 4 };
 const FISH_COLS = [['#e8803a', '#fff4e8'], ['#5a8ac8', '#d8e8f8'], ['#b8c0a0', '#6a7a5a']];
 const FLY_COLS = [['#f08a20', '#2a1a10'], ['#5ab0f0', '#14224a'], ['#f4e860', '#3a3a1a'], ['#f070c0', '#4a1a3a']];
 const WOOL_COLORS = [['#efefea', B.WOOL_WHITE], ['#2a2a2e', B.WOOL_BLACK], ['#e8c440', B.WOOL_YELLOW], ['#b8463c', B.WOOL_RED]];
@@ -211,20 +216,86 @@ function defs(type, wool, idx = 0) {
         tail: { p: [0, 9, -8], b: [[-1, -1, -5, 2, 2, 5, c], [-0.6, 0, -7, 1.2, 1.2, 2.5, bone]] },
       };
     }
-    case 'villager': {
-      const [robe, trim, hat] = wool.look, skin = wool.skin;
-      const def = {
-        legL: { p: [2, 12, 0], b: [[-2, -12, -2, 4, 12, 4, '#3a3028'], [-2.2, -12, -2.4, 4.4, 2, 4.8, '#2a2018']] },
-        legR: { p: [-2, 12, 0], b: [[-2, -12, -2, 4, 12, 4, '#3a3028'], [-2.2, -12, -2.4, 4.4, 2, 4.8, '#2a2018']] },
-        body: { p: [0, 12, 0], b: [[-4, 0, -3, 8, 12, 6, robe], [-4.5, -7, -3.5, 9, 7, 7, robe], [-4.6, 0, -3.6, 9.2, 1.2, 7.2, trim], [-1, 2, 2.9, 2, 9, 0.3, trim]] },
-        head: { p: [0, 24, 0], b: [[-4, 0, -4, 8, 10, 8, skin], [-1, 1.5, 3.9, 2, 4, 2, skin], [-1, 1.4, 5.6, 2, 1, 0.3, '#b07a5a'],
-          [-3, 5, 3.95, 2, 1.2, 0.2, '#ffffff'], [-2.3, 5, 4.05, 1, 1.2, 0.2, '#2a5a2a'], [1, 5, 3.95, 2, 1.2, 0.2, '#ffffff'], [1.3, 5, 4.05, 1, 1.2, 0.2, '#2a5a2a'],
-          [-3.5, 6.6, 3.95, 3, 0.8, 0.2, '#4a3020'], [0.5, 6.6, 3.95, 3, 0.8, 0.2, '#4a3020']] },
-        armL: { p: [6, 22, 0], b: [[-2, -10, -2, 4, 12, 4, robe], [-2, -11, -2, 4, 2, 4, skin]] },
-        armR: { p: [-6, 22, 0], b: [[-2, -10, -2, 4, 12, 4, robe], [-2, -11, -2, 4, 2, 4, skin]] },
+    case 'monkey': {
+      const c = '#6a4428', d = '#4a2e1a', tan = '#d8b48a', palm = '#3a2416';
+      return {
+        body: { p: [0, 7, 0], b: [[-2.5, -2, -2, 5, 6.5, 4, c], [-1.8, -1.5, 1.95, 3.6, 4.6, 0.3, tan], [-2.6, 3.5, -2.1, 5.2, 1.2, 4.2, d]] },
+        head: { p: [0, 13, 0.3], b: [[-2.5, -0.5, -2.4, 5, 5, 4.8, c], [-2, 0, 2.3, 4, 3.8, 0.4, tan], [-1.5, -0.2, 2.6, 3, 1.7, 1.3, tan],
+          [-0.9, 0.9, 3.85, 0.5, 0.4, 0.1, palm], [0.4, 0.9, 3.85, 0.5, 0.4, 0.1, palm], [-1, 0.1, 3.85, 2, 0.3, 0.1, '#5a2a1a'],
+          [-1.7, 2.3, 2.75, 1.1, 0.9, 0.2, '#f4ead8'], [-1.4, 2.35, 2.9, 0.6, 0.7, 0.1, EYE], [0.6, 2.3, 2.75, 1.1, 0.9, 0.2, '#f4ead8'], [0.8, 2.35, 2.9, 0.6, 0.7, 0.1, EYE],
+          [-2.2, 3.3, 2.5, 4.4, 0.6, 0.5, d], [-3.4, 1.4, -0.6, 1, 1.8, 1.6, tan], [2.4, 1.4, -0.6, 1, 1.8, 1.6, tan], [-1.2, 4.4, -1.6, 2.4, 0.6, 2.6, d]] },
+        armL: { p: [3, 10.5, 0], b: [[-1, -9.5, -1, 2, 10, 2, c], [-1.15, -10.6, -1.15, 2.3, 1.4, 2.3, palm]] },
+        armR: { p: [-3, 10.5, 0], b: [[-1, -9.5, -1, 2, 10, 2, c], [-1.15, -10.6, -1.15, 2.3, 1.4, 2.3, palm]] },
+        legL: { p: [1.4, 5, 0], b: [[-1, -5, -1, 2, 5, 2, c], [-1.1, -5, -1, 2.2, 0.8, 3, palm]] },
+        legR: { p: [-1.4, 5, 0], b: [[-1, -5, -1, 2, 5, 2, c], [-1.1, -5, -1, 2.2, 0.8, 3, palm]] },
+        tail: { p: [0, 5.5, -2], b: [[-0.5, -0.5, -5, 1, 1, 5, c], [-0.5, -0.5, -6, 1, 4, 1, c], [-0.5, 2.5, -6, 1, 1, 2.5, c], [-0.5, 1.5, -4, 1, 2, 1, c]] },
       };
+    }
+    case 'villager': {
+      // Three kinds of people: village folk (civ 0), cave folk (civ 1) and the advanced folk (civ 2).
+      // Smooth skin and cloth (no fur grain); faces get eyes, brows, a mouth and hair.
+      const [robe, trim, hat] = wool.look, skin = wool.skin, civ = wool.civ || 0, v = wool.v || 0, kid = !!wool.kid;
+      const hair = ['#2a1a10', '#5a3a1a', '#c89a4a', '#1a1a1a', '#8a4a2a', '#b8b8b0', '#3a2418', '#6a2a1a'][v % 8];
+      const dark = '#' + [1, 3, 5].map(i => Math.round(parseInt(skin.slice(i, i + 2), 16) * 0.78).toString(16).padStart(2, '0')).join('');
+      const eyes = (iris, y = 5) => [[-3, y, 3.95, 2, 1.2, 0.2, '#f4f0ea'], [-2.2, y, 4.05, 1, 1.2, 0.2, iris], [-2.1, y + 0.3, 4.15, 0.5, 0.5, 0.1, '#101010'],
+        [1, y, 3.95, 2, 1.2, 0.2, '#f4f0ea'], [1.2, y, 4.05, 1, 1.2, 0.2, iris], [1.6, y + 0.3, 4.15, 0.5, 0.5, 0.1, '#101010']];
+      const iris = ['#2a5a2a', '#3a2a1a', '#2a4a7a', '#4a3a1a'][(v >> 1) % 4];
+      if (civ === 1) {
+        // Cave folk: fur pelts, bare arms and shins, a heavy brow, a unibrow, wild hair, a beard and a club.
+        const pelt = ['#7a5530', '#8a6a40', '#5a4028', '#9a7a50'][v % 4], spot = '#4a3018', fur = '#a08050', bone = '#e8e0c8';
+        const def = {
+          legL: { p: [2, 12, 0], b: [[-2, -12, -2, 4, 12, 4, skin], [-2.3, -9, -2.3, 4.6, 3, 4.6, pelt], [-2.2, -12, -2.4, 4.4, 1.5, 4.8, dark]] },
+          legR: { p: [-2, 12, 0], b: [[-2, -12, -2, 4, 12, 4, skin], [-2.3, -9, -2.3, 4.6, 3, 4.6, pelt], [-2.2, -12, -2.4, 4.4, 1.5, 4.8, dark]] },
+          body: { p: [0, 12, 0], b: [[-4, 0, -3, 8, 12, 6, skin], [-4.3, -5, -3.3, 8.6, 13, 6.6, pelt], [-4.6, -6, -3.6, 9.2, 2, 7.2, fur],
+            [-3, 3, 3.35, 2, 2, 0.2, spot], [1, 6, 3.35, 2.5, 1.5, 0.2, spot], [-2, -3, 3.35, 1.5, 1.5, 0.2, spot], [2, -2, -3.4, 2, 2, 0.2, spot],
+            [-4.4, 8, -3.4, 3, 4, 6.8, skin], // one bare shoulder
+            [-2.5, 10.4, 3.3, 5, 0.5, 0.4, '#5a3a20'], [-2, 9.2, 3.45, 1, 1.4, 0.4, bone], [-0.5, 8.8, 3.45, 1, 1.8, 0.4, bone], [1, 9.2, 3.45, 1, 1.4, 0.4, bone]] },
+          head: { p: [0, 24, 0], b: [[-4, 0, -4, 8, 10, 8, skin], [-4.2, 6.2, 3.7, 8.4, 1.6, 1.4, dark], [-3.4, 7.6, 4.6, 6.8, 0.8, 0.5, hair], // brow ridge + unibrow
+            [-1.5, 2.5, 3.9, 3, 3, 1.8, dark], [-2, 1.2, 4, 4, 0.7, 0.2, '#5a2a1a'], [0.6, 1.3, 4.15, 0.8, 0.7, 0.15, '#f0ead0'],
+            ...eyes('#2a1a10', 5).map(b => (b[1] = 5.1, b)),
+            [-4.6, 8.4, -4.6, 9.2, 2.6, 9.2, hair], [-3.6, 10.6, -3.4, 3, 1.6, 3, hair], [0.8, 10.8, -2, 3, 1.4, 3.2, hair], [-1.4, 11, 0.6, 2.6, 1.2, 2.8, hair],
+            [-4.8, 2, -4.4, 1, 7, 7.5, hair], [3.8, 2, -4.4, 1, 7, 7.5, hair], [-4.4, -1, -4.8, 8.8, 9.5, 1.2, hair],
+            ...(kid ? [] : [[-3.4, -2.4, 3.4, 6.8, 3.6, 1.4, hair], [-4.1, 0, 3, 1, 3, 1.4, hair], [3.1, 0, 3, 1, 3, 1.4, hair]])] },
+          armL: { p: [6, 22, 0], b: [[-2, -10, -2, 4, 12, 4, skin], [-2.2, -8, -2.2, 4.4, 1.4, 4.4, pelt], [-2, -11, -2, 4, 2, 4, dark]] },
+          armR: { p: [-6, 22, 0], b: [[-2, -10, -2, 4, 12, 4, skin], [-2.2, -8, -2.2, 4.4, 1.4, 4.4, pelt], [-2, -11, -2, 4, 2, 4, dark],
+            ...(kid ? [] : [[-0.9, -11.5, -1, 1.8, 1.8, 7, '#6a4a2a'], [-1.8, -12.4, 5, 3.6, 3.6, 4.4, '#7a5a34'], [-1.2, -9.8, 6, 0.8, 0.8, 1.6, bone]])] },
+        };
+        if (wool.prof === 'cleric') def.head.b.push([-3, 10.5, -3, 6, 3, 6, bone], [-2.2, 11, 2.9, 1.2, 1.2, 0.3, '#151515'], [1, 11, 2.9, 1.2, 1.2, 0.3, '#151515'], [-0.4, 13, -0.5, 0.8, 4, 0.8, '#c84030'], [1.2, 13, -1, 0.8, 3, 0.8, '#3a8a40']);
+        return def;
+      }
+      if (civ === 2) {
+        // Advanced folk: sleek two-tone suits, glowing trim and a visor, an earpiece, a holo-pad on the wrist.
+        const glow = { farmer: '#5aff8a', smith: '#ff9a3a', librarian: '#5ac8ff', cleric: '#ff6ad0', shepherd: '#b0ff5a', baker: '#ffe05a', fisher: '#40f0e0', kid: '#b070ff' }[wool.prof] || '#5ac8ff';
+        const suit = v % 2 ? '#e8ecf0' : '#d8dee8', core = '#262c3a', sleek = ['#1a1a20', '#e8e8f0', '#3a2a5a', '#2a3a4a'][v % 4];
+        return {
+          legL: { p: [2, 12, 0], b: [[-2, -12, -2, 4, 12, 4, core], [1.6, -11, -0.4, 0.5, 10, 0.8, glow, 1], [-2.2, -12, -2.5, 4.4, 2.6, 5, suit]] },
+          legR: { p: [-2, 12, 0], b: [[-2, -12, -2, 4, 12, 4, core], [-2.1, -11, -0.4, 0.5, 10, 0.8, glow, 1], [-2.2, -12, -2.5, 4.4, 2.6, 5, suit]] },
+          body: { p: [0, 12, 0], b: [[-4, 0, -2.8, 8, 12, 5.6, core], [-4.2, 3, -3, 8.4, 9, 6, suit], [-4.25, -0.2, -3.05, 8.5, 1, 6.1, glow, 1],
+            [-1, 6, 3.05, 2, 2, 0.15, glow, 1], [-3.4, 4, 3.05, 0.4, 7, 0.1, glow, 1], [3, 4, 3.05, 0.4, 7, 0.1, glow, 1],
+            [-4.6, 10, -3.2, 2.4, 2.4, 6.4, suit], [2.2, 10, -3.2, 2.4, 2.4, 6.4, suit], [-2.5, 11, 2.95, 5, 1, 0.2, core]] },
+          head: { p: [0, 24, 0], b: [[-4, 0, -4, 8, 10, 8, skin], [-1, 2.5, 3.9, 2, 2.5, 1.3, skin], [-1.4, 1.5, 4, 2.8, 0.5, 0.15, '#6a3a3a'],
+            ...eyes('#4ae0ff'), [-4.2, 4.6, 3.95, 8.4, 2, 0.4, glow, 1], [-4.25, 4.6, -1, 0.3, 2, 5, core], [3.95, 4.6, -1, 0.3, 2, 5, core],
+            [-4.2, 8.6, -4.2, 8.4, 1.4, 8.4, sleek], [-4.25, 4, -4.3, 8.5, 6, 1, sleek], [-4.2, 8.3, 3.6, 5, 1, 0.8, sleek],
+            [4, 3, 0, 0.8, 2, 1.6, core], [4.3, 5, 0.5, 0.3, 4, 0.3, core], [4.2, 9, 0.4, 0.5, 0.5, 0.5, glow, 1]] },
+          armL: { p: [6, 22, 0], b: [[-2, -10, -2, 4, 12, 4, suit], [-2.1, -8.5, -2.1, 4.2, 1, 4.2, glow, 1], [-2, -11, -2, 4, 2.5, 4, core], [-0.5, -9, 2.05, 2.5, 1.6, 0.4, '#101820'], [-0.3, -8.8, 2.4, 2.1, 1.2, 0.1, glow, 1]] },
+          armR: { p: [-6, 22, 0], b: [[-2, -10, -2, 4, 12, 4, suit], [-2.1, -8.5, -2.1, 4.2, 1, 4.2, glow, 1], [-2, -11, -2, 4, 2.5, 4, core]] },
+        };
+      }
+      const shoe = '#2a2018', pants = ['#3a3028', '#4a4038', '#2e3440'][v % 3];
+      const def = {
+        legL: { p: [2, 12, 0], b: [[-2, -12, -2, 4, 12, 4, pants], [-2.2, -12, -2.4, 4.4, 2, 4.8, shoe]] },
+        legR: { p: [-2, 12, 0], b: [[-2, -12, -2, 4, 12, 4, pants], [-2.2, -12, -2.4, 4.4, 2, 4.8, shoe]] },
+        body: { p: [0, 12, 0], b: [[-4, 0, -3, 8, 12, 6, robe], [-4.5, -7, -3.5, 9, 7, 7, robe], [-4.6, 0, -3.6, 9.2, 1.2, 7.2, trim], [-1, 2, 2.9, 2, 9, 0.3, trim],
+          [-0.7, 0.1, 3.65, 1.4, 1, 0.2, '#d8c070'], [-2.5, 11, 2.9, 5, 1, 0.4, trim], [-4.55, -7, 3.4, 9.1, 0.8, 0.2, trim]] },
+        head: { p: [0, 24, 0], b: [[-4, 0, -4, 8, 10, 8, skin], [-1, 2.5, 3.9, 2, 3, 1.6, skin], [-1, 2.4, 5.4, 2, 1, 0.2, dark], [-1.5, 1.3, 4, 3, 0.55, 0.15, '#7a3a2a'],
+          ...eyes(iris), [-3.2, 6.5, 4.0, 2.4, 0.6, 0.2, hair], [0.8, 6.5, 4.0, 2.4, 0.6, 0.2, hair],
+          [-4.25, 8.5, -4.25, 8.5, 1.8, 8.5, hair], [-4.25, v % 3 === 0 ? -1 : 3, -4.3, 8.5, v % 3 === 0 ? 11 : 7, 1.2, hair],
+          [-4.3, 5, -4.2, 0.6, 4.5, 6, hair], [3.7, 5, -4.2, 0.6, 4.5, 6, hair], [-4.2, 8, 3.7, 6, 1, 0.6, hair]] },
+        armL: { p: [6, 22, 0], b: [[-2, -10, -2, 4, 12, 4, robe], [-2.1, -9, -2.1, 4.2, 1, 4.2, trim], [-2, -11, -2, 4, 2, 4, skin]] },
+        armR: { p: [-6, 22, 0], b: [[-2, -10, -2, 4, 12, 4, robe], [-2.1, -9, -2.1, 4.2, 1, 4.2, trim], [-2, -11, -2, 4, 2, 4, skin]] },
+      };
+      if (!kid && v % 4 === 1) def.head.b.push([-2, 1.9, 4, 4, 0.7, 0.3, hair], [-2.5, -0.3, 3.6, 5, 2.2, 0.8, hair]); // moustache + beard
       if (hat) def.head.b.push([-4.6, 9, -4.6, 9.2, 2, 9.2, hat], [-3, 11, -3, 6, 1.5, 6, hat]);
-      if (wool.kid) { for (const k of Object.keys(def)) def[k].p = def[k].p.slice(); }
       return def;
     }
     case 'alien': {
@@ -312,6 +383,7 @@ export const MOB_INFO = {
   penguin: { hp: 6, speed: 1.2, w: 0.45, h: 0.85, swims: true, sound: [620, 0.12, 'square'] },
   fish: { hp: 2, speed: 1.8, w: 0.3, h: 0.35, swim: true, sound: null },
   butterfly: { hp: 1, speed: 1.6, w: 0.35, h: 0.25, fly: true, sound: null },
+  monkey: { hp: 8, speed: 2.4, w: 0.5, h: 0.95, sound: [780, 0.07, 'square'] },
 };
 const MEAT = { hen: [1, 1], boar: [1, 3], yak: [2, 3], sheep: [1, 2], bunny: [1, 1], thornback: [1, 2], deer: [1, 3], camel: [2, 3], penguin: [1, 1], fish: [1, 1] };
 
@@ -372,7 +444,7 @@ const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true });
 function buildModel(type, woolIdx, look) {
   const wool = look || (WOOL_COLORS[woolIdx || 0] || WOOL_COLORS[0])[0];
   const d = defs(type, wool, woolIdx || 0);
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, map: type === 'alien' ? null : furTex }); // alien skin is smooth
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, map: type === 'alien' || type === 'villager' ? null : furTex }); // people have smooth skin and cloth
   const root = new THREE.Group(), inner = new THREE.Group();
   inner.scale.setScalar(PXM); root.add(inner);
   const parts = {};
@@ -417,10 +489,13 @@ export class Mob {
     let look = null;
     if (type === 'villager') {
       const PROFS = Object.keys(VILLAGER_LOOKS);
-      if (o.prof) this.woolIdx = PROFS.indexOf(o.prof) * 8 + (o.skin ?? 0);
-      this.prof = PROFS[Math.floor(this.woolIdx / 8)] || 'farmer'; o.skin = this.woolIdx % 8; this.vid = o.vid || null; this.kid = this.prof === 'kid';
-      this.home = o.home || null;
-      look = { look: VILLAGER_LOOKS[this.prof] || VILLAGER_LOOKS.farmer, skin: SKINS[o.skin ?? 0], kid: this.kid };
+      // woolIdx packs civ*64 + profession*8 + skin, so other players see the same person.
+      if (o.prof) this.woolIdx = (o.civ || 0) * 64 + PROFS.indexOf(o.prof) * 8 + (o.skin ?? 0);
+      this.civ = Math.floor(this.woolIdx / 64) % 3; const rem = this.woolIdx % 64;
+      this.prof = PROFS[Math.floor(rem / 8)] || 'farmer'; const sk = rem % 8; this.vid = o.vid || null; this.kid = this.prof === 'kid';
+      this.home = o.home || null; this.sq = o.sq || null;
+      const v = (hashS(this.vid || String(this.id)) >>> 3) % 8;
+      look = { look: VILLAGER_LOOKS[this.prof] || VILLAGER_LOOKS.farmer, skin: SKINS[sk % SKINS.length], kid: this.kid, civ: this.civ, prof: this.prof, v };
     }
     if (type === 'alien') { this.vid = o.vid || 'alien'; look = { alienCol: this.woolIdx % 5 }; }
     const m = buildModel(type, this.woolIdx, look);
@@ -564,11 +639,11 @@ export class MobManager {
     else pool = {
       forest: ['deer', 'deer', 'hen', 'boar', 'butterfly', 'fox', 'sheep'], birch: ['deer', 'deer', 'sheep', 'butterfly', 'bunny'],
       taiga: ['deer', 'fox', 'fox', 'yak', 'bunny'], snowy: ['penguin', 'fox', 'yak'], swamp: ['frog', 'frog', 'frog', 'boar', 'hen'],
-      jungle: ['boar', 'hen', 'frog', 'butterfly', 'butterfly'], savanna: ['yak', 'boar', 'bunny', 'camel'], mesa: ['camel'], desert: ['camel'],
+      jungle: ['monkey', 'monkey', 'monkey', 'boar', 'hen', 'frog', 'butterfly'], savanna: ['yak', 'boar', 'bunny', 'camel'], mesa: ['camel'], desert: ['camel'],
     }[biome] || (top === B.DRY_GRASS ? ['yak', 'boar', 'bunny'] : ['hen', 'boar', 'sheep', 'bunny', 'hen', 'sheep', 'yak', 'sheep', 'butterfly', 'butterfly', 'deer']);
     const type = pool[Math.floor(Math.random() * pool.length)];
     const R = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
-    const n = { bunny: R(1, 2), sheep: R(3, 5), deer: R(2, 4), fox: 1, frog: R(2, 3), turtle: R(1, 2), camel: R(1, 2), penguin: R(3, 5), fish: R(4, 7), butterfly: R(2, 3) }[type] ?? R(2, 4);
+    const n = { bunny: R(1, 2), sheep: R(3, 5), deer: R(2, 4), fox: 1, frog: R(2, 3), turtle: R(1, 2), camel: R(1, 2), penguin: R(3, 5), fish: R(4, 7), butterfly: R(2, 3), monkey: R(2, 4) }[type] ?? R(2, 4);
     const herd = type === 'bunny' || type === 'butterfly' || type === 'fox' ? 0 : HERD_ID++;
     const o = { herd };
     if (type === 'fish') o.woolIdx = Math.floor(Math.random() * FISH_COLS.length); // a school shares its colours
@@ -630,6 +705,7 @@ export class MobManager {
     if (m.type === 'alien') return this.thinkAlien(m, dt, world, players);
     if (info.swim) return this.thinkFish(m, dt, world, players);
     if (info.fly) return this.thinkFlier(m, dt, world, players);
+    if (m.type === 'monkey') return this.thinkMonkey(m, dt, world, players);
     m.timer -= dt; m.loveCD = Math.max(0, m.loveCD - dt);
     if (m.love > 0) m.love -= dt;
     if (m.baby) { m.growT -= dt; if (m.growT <= 0) { m.baby = false; m.applyLook(); } }
@@ -934,39 +1010,154 @@ export class MobManager {
     return { wantX: dx / l + Math.sin(m.age * 3.1 + m.id) * 0.5, wantY: dy / l + Math.sin(m.age * 7.3 + m.id * 2) * 0.9, wantZ: dz / l + Math.cos(m.age * 2.7 + m.id) * 0.5, speed, fly: true };
   }
 
-  // ----- villagers: potter around their house and the square, gather to chat, stop and look at you -----
+  // ----- monkeys: life in the canopy -----
+  // A monkey hangs from the underside of the leaves, then swings arm over arm to the next hold in a
+  // pendulum arc. Now and then it drops down to scamper about on the ground, and scrambles back up a tree
+  // when you come close. Movement in the trees is kinematic (no physics): it follows the arcs exactly.
+  findHang(world, x, y, z, rMin, rMax) {
+    for (let i = 0; i < 28; i++) {
+      const a = Math.random() * Math.PI * 2, r = rMin + Math.random() * (rMax - rMin);
+      const lx = Math.floor(x + Math.cos(a) * r), lz = Math.floor(z + Math.sin(a) * r);
+      for (let ly = Math.floor(y) + 5; ly >= Math.floor(y) - 2; ly--) {
+        if (IS_LEAVES(world.getBlock(lx, ly, lz)) && !world.isSolid(lx, ly - 1, lz) && !world.isSolid(lx, ly - 2, lz)) return { x: lx + 0.5, y: ly - 1.55, z: lz + 0.5, ly };
+      }
+    }
+    return null;
+  }
+  thinkMonkey(m, dt, world, players) {
+    m.timer -= dt;
+    let near = null, nd = 1e9;
+    for (const p of players) { const d = p.pos.distanceTo(m.pos); if (d < nd) { nd = d; near = p; } }
+    m.lookAt = near && nd < 8 ? near : null;
+    const hoot = () => { if (this._cam && this._cam.distanceTo(m.pos) < 20) this.mobSound(m); };
+    const st = m.state;
+    if (st === 'hang') {
+      m.pos.set(m.hold.x, m.hold.y + Math.sin(m.age * 2) * 0.03, m.hold.z);
+      if (!IS_LEAVES(world.getBlock(Math.floor(m.hold.x), m.hold.ly, Math.floor(m.hold.z)))) { m.state = 'idle'; m.timer = 2; return { wantX: 0, wantZ: 0, speed: 0 }; } // branch gone: fall
+      if (near && nd < 3) m.timer = Math.min(m.timer, 0.3); // too close: move on
+      if (m.timer <= 0) {
+        const next = Math.random() < 0.88 || (near && nd < 6) ? this.findHang(world, m.pos.x, m.pos.y + 1.55, m.pos.z, 2.2, 6) : null;
+        if (next) { m.from = m.pos.clone(); m.to = next; m.swingT = 0; m.swingDur = 0.45 + Math.hypot(next.x - m.pos.x, next.z - m.pos.z) * 0.14; m.state = 'swing'; if (Math.random() < 0.35) hoot(); }
+        else { m.state = 'idle'; m.timer = 4 + Math.random() * 6; return { wantX: 0, wantZ: 0, speed: 0 }; } // let go and drop
+      }
+      return { kine: true };
+    }
+    if (st === 'swing' || st === 'climb') {
+      m.swingT += dt / m.swingDur; const t = Math.min(1, m.swingT), A = m.from, Bp = m.to;
+      const e = st === 'swing' ? t : t * t * (3 - 2 * t), dip = st === 'swing' ? Math.min(1.8, 0.35 + Math.hypot(Bp.x - A.x, Bp.z - A.z) * 0.3) : 0;
+      m.pos.set(A.x + (Bp.x - A.x) * e, A.y + (Bp.y - A.y) * e - Math.sin(t * Math.PI) * dip, A.z + (Bp.z - A.z) * e);
+      m.yaw += wrap(Math.atan2(Bp.x - A.x, Bp.z - A.z) - m.yaw) * Math.min(1, dt * 10);
+      if (t >= 1) { m.hold = Bp; m.state = 'hang'; m.timer = 1 + Math.random() * 4; }
+      return { kine: true };
+    }
+    // On the ground: scamper and forage; climb back into the trees when spooked or bored.
+    let wantX = 0, wantZ = 0, speed = m.info.speed;
+    if ((near && nd < 5) || m.timer <= 0) {
+      const up = this.findHang(world, m.pos.x, m.pos.y + 2, m.pos.z, 0.5, 5);
+      if (up) { m.from = m.pos.clone(); m.to = up; m.swingT = 0; m.swingDur = 0.5 + m.pos.distanceTo(new THREE.Vector3(up.x, up.y, up.z)) * 0.25; m.state = 'climb'; hoot(); return { kine: true }; }
+      if (near && nd < 5) { m.yaw += wrap(Math.atan2(m.pos.x - near.pos.x, m.pos.z - near.pos.z) - m.yaw) * Math.min(1, dt * 6); wantX = Math.sin(m.yaw); wantZ = Math.cos(m.yaw); speed *= 1.6; m.state = 'flee'; return { wantX, wantZ, speed }; }
+      m.timer = 3 + Math.random() * 5; m.goal = Math.random() < 0.6 ? [m.pos.x + (Math.random() - 0.5) * 10, m.pos.z + (Math.random() - 0.5) * 10] : null; m.state = 'idle';
+    }
+    if (m.goal) {
+      const dx = m.goal[0] - m.pos.x, dz = m.goal[1] - m.pos.z;
+      if (Math.hypot(dx, dz) < 0.8 || (m.stuckT || 0) > 0.6) { m.goal = null; m.stuckT = 0; }
+      else { m.yaw += wrap(Math.atan2(dx, dz) - m.yaw) * Math.min(1, dt * 6); if (m.safeAt(world, m.pos.x + Math.sin(m.yaw) * 0.8, m.pos.z + Math.cos(m.yaw) * 0.8)) { wantX = Math.sin(m.yaw); wantZ = Math.cos(m.yaw); } else m.goal = null; }
+    }
+    if (Math.random() < dt * 0.05) hoot();
+    return { wantX, wantZ, speed };
+  }
+  animMonkey(m, P, s, a, dt) {
+    const t = m.age, st = m.state;
+    P.tail.rotation.x = 0.3 + Math.sin(t * 1.7) * 0.25; P.tail.rotation.y = Math.sin(t * 1.1) * 0.4;
+    if (st === 'hang') {
+      // one arm up holding the leaves, the other dangling and swinging, legs kicking lazily
+      P.armR.rotation.x = Math.PI; P.armL.rotation.x = -0.3 + Math.sin(t * 1.5) * 0.4; P.armL.rotation.z = 0.3;
+      P.legL.rotation.x = Math.sin(t * 2) * 0.3; P.legR.rotation.x = -Math.sin(t * 2) * 0.3; P.tail.rotation.x = -0.6 + Math.sin(t * 1.4) * 0.3;
+      m.inner.rotation.z = Math.sin(t * 1.2) * 0.12; m.inner.rotation.x = 0;
+    } else if (st === 'swing') {
+      const k = Math.min(1, m.swingT || 0), lead = Math.sin(k * Math.PI);
+      P.armR.rotation.x = Math.PI - 0.4 * (1 - k); P.armL.rotation.x = -Math.PI * 0.55 - lead * 1.4; // reaching for the next hold
+      P.legL.rotation.x = P.legR.rotation.x = -0.7 * lead; P.tail.rotation.x = -0.9;
+      m.inner.rotation.x = -0.35 * Math.cos(k * Math.PI); m.inner.rotation.z = 0;
+    } else if (st === 'climb') {
+      const c = Math.sin(t * 14);
+      P.armL.rotation.x = -2.6 + c * 0.5; P.armR.rotation.x = -2.6 - c * 0.5; P.legL.rotation.x = -0.6 - c * 0.4; P.legR.rotation.x = -0.6 + c * 0.4;
+      m.inner.rotation.x = 0; m.inner.rotation.z = 0;
+    } else {
+      // four-limbed knuckle-walk: arms work like front legs
+      m.inner.rotation.x = 0.55 * Math.min(1, a * 2); m.inner.rotation.z = 0;
+      const g = Math.sin(s * 1.3) * 0.8 * a;
+      P.armL.rotation.x = -0.55 * Math.min(1, a * 2) + g; P.armR.rotation.x = -0.55 * Math.min(1, a * 2) - g;
+      P.legL.rotation.x = -g; P.legR.rotation.x = g; P.head.rotation.x -= 0.45 * Math.min(1, a * 2);
+      if (a < 0.1 && Math.sin(t * 0.9 + m.id) > 0.6) { P.armR.rotation.x = -1.9 + Math.sin(t * 9) * 0.15; P.head.rotation.x = 0.2; } // scratching / eating
+      m.inner.position.y = Math.abs(Math.sin(s * 1.3)) * 0.05 * a;
+    }
+  }
+
+  // ----- villagers -----
+  // Villagers keep a routine instead of drifting at random: by day they work their trade by their house,
+  // now and then gather in the square to chat with neighbours, and at night they go home and sleep.
+  // Kids play tag around the square. Everyone stops to look at you when you come close.
   thinkVillager(m, dt, world, players) {
     m.timer -= dt; m.talkT = Math.max(0, (m.talkT || 0) - dt);
     let near = null, nd = 1e9;
     for (const p of players) { const d = p.pos.distanceTo(m.pos); if (d < nd) { nd = d; near = p; } }
-    let wantX = 0, wantZ = 0, speed = m.info.speed * (m.kid ? 1.5 : 1);
+    let wantX = 0, wantZ = 0, speed = m.info.speed * (m.kid ? 1.5 : 1) * (m.civ === 2 ? 1.15 : m.civ === 1 ? 0.9 : 1);
     m.lookAt = near && nd < 6 ? near : null;
     if (m.talkT > 0 || m.state === 'talk') { if (near) m.lookAt = near; if (m.talkT <= 0) m.state = 'idle'; return { wantX, wantZ, speed: 0 }; }
     if (m.state === 'flee' && m.fleeFrom) {
-      const ax = m.pos.x - m.fleeFrom.x, az = m.pos.z - m.fleeFrom.z, l = Math.hypot(ax, az) || 1;
+      const ax = m.pos.x - m.fleeFrom.x, az = m.pos.z - m.fleeFrom.z;
       m.yaw += wrap(Math.atan2(ax, az) - m.yaw) * Math.min(1, dt * 8); wantX = Math.sin(m.yaw); wantZ = Math.cos(m.yaw); speed *= 2.2;
-      if (m.timer <= 0) { m.state = 'idle'; m.timer = 1; }
+      if (m.timer <= 0) { m.state = 'idle'; m.timer = 1; m.plan = null; }
       return { wantX, wantZ, speed };
     }
-    if (nd < 3.2 && m.state !== 'flee') { m.state = 'idle'; return { wantX: 0, wantZ: 0, speed: 0 }; }
-    if (m.timer <= 0 || !m.goal) {
-      m.timer = 3 + Math.random() * 6;
-      const h = m.home || { x: m.pos.x, z: m.pos.z };
-      const r = m.kid ? 10 : 7;
-      m.goal = Math.random() < 0.3 ? null : [h.x + (Math.random() - 0.5) * r * 2, h.z + (Math.random() - 0.5) * r * 2];
+    const night = this.ctx.night ? this.ctx.night() : false;
+    const h = m.home || (m.home = { x: m.pos.x, z: m.pos.z }), sq = m.sq || h;
+    const goTo = (tx, tz, arrive = 0.8, k = 1) => {
+      const dx = tx - m.pos.x, dz = tz - m.pos.z;
+      if (Math.hypot(dx, dz) < arrive) return true;
+      m.yaw += wrap(Math.atan2(dx, dz) - m.yaw) * Math.min(1, dt * 5);
+      if (m.safeAt(world, m.pos.x + Math.sin(m.yaw) * 0.9, m.pos.z + Math.cos(m.yaw) * 0.9)) { wantX = Math.sin(m.yaw); wantZ = Math.cos(m.yaw); speed *= k; }
+      if ((m.stuckT || 0) > 0.8) { m.stuckT = 0; return true; } // close enough
+      return false;
+    };
+    const face = (tx, tz) => { m.yaw += wrap(Math.atan2(tx - m.pos.x, tz - m.pos.z) - m.yaw) * Math.min(1, dt * 4); };
+    const R = r => (Math.random() - 0.5) * 2 * r;
+    if (m.timer <= 0 || !m.plan || (night && m.plan !== 'home' && !m.kid) || (!night && m.plan === 'home')) {
+      // The day is split into shifts (offset per person, so not everyone moves at once).
+      const shift = Math.floor((performance.now() / 1000 + (m.id * 17.3) % 50) / 50) % 4;
+      m.timer = 6 + Math.random() * 6; m.partner = null; m.state = 'idle';
+      if (night && (!m.kid || Math.random() < 0.85)) { m.plan = 'home'; m.goal = [h.x + R(0.6), h.z + R(0.6)]; m.timer = 20; }
+      else if (m.kid) { m.plan = 'play'; m.goal = [sq.x + R(6), sq.z + R(6)]; }
+      else if (shift < 2) { m.plan = 'work'; m.goal = [h.x + R(3), h.z + R(3)]; m.timer = 10 + Math.random() * 10; }
+      else if (shift === 2) { m.plan = 'gather'; m.goal = [sq.x + R(2.5), sq.z + R(2.5)]; m.timer = 14 + Math.random() * 8; }
+      else { m.plan = 'stroll'; m.goal = [h.x + R(8), h.z + R(8)]; }
     }
-    if (m.goal) {
-      const dx = m.goal[0] - m.pos.x, dz = m.goal[1] - m.pos.z;
-      if (Math.hypot(dx, dz) < 0.8) m.goal = null;
-      else {
-        m.yaw += wrap(Math.atan2(dx, dz) - m.yaw) * Math.min(1, dt * 5);
-        if (m.safeAt(world, m.pos.x + Math.sin(m.yaw) * 0.9, m.pos.z + Math.cos(m.yaw) * 0.9)) { wantX = Math.sin(m.yaw); wantZ = Math.cos(m.yaw); }
-        else m.goal = null;
-        if ((m.stuckT || 0) > 0.5) { m.goal = null; m.stuckT = 0; }
+    // Someone walks up: they stop what they're doing and look (unless they're asleep or busy hammering).
+    if (nd < 3.2 && m.state !== 'sleep' && m.state !== 'work') { m.state = 'idle'; face(near.pos.x, near.pos.z); return { wantX: 0, wantZ: 0, speed: 0 }; }
+    if (m.plan === 'home') {
+      if (m.state === 'sleep' || goTo(m.goal[0], m.goal[1], 0.7)) { m.state = 'sleep'; m.lookAt = null; }
+    } else if (m.plan === 'work') {
+      if (m.state === 'work' || goTo(m.goal[0], m.goal[1])) { m.state = 'work'; if (nd < 3.2) m.lookAt = null; }
+    } else if (m.plan === 'gather') {
+      if (m.state === 'chat' || goTo(m.goal[0], m.goal[1], 1)) {
+        // Find a neighbour in the square and chat.
+        if (!m.partner || m.partner.deadT >= 0) for (const o of this.mobs.values()) if (o !== m && o.type === 'villager' && !o.kid && o.deadT < 0 && o.pos.distanceTo(m.pos) < 5) { m.partner = o; break; }
+        if (m.partner) {
+          m.state = 'chat'; face(m.partner.pos.x, m.partner.pos.z); m.lookAt = m.partner;
+          if (m.partner.plan === 'gather' && !m.partner.partner) m.partner.partner = m;
+          m.banterT = (m.banterT ?? 3 + Math.random() * 6) - dt;
+          if (m.banterT <= 0) { m.banterT = 14 + Math.random() * 12; if (m.partner.state === 'chat' && this.ctx.banter) this.ctx.banter(m, m.partner); }
+        } else m.state = 'idle';
       }
-    }
+    } else if (m.plan === 'play') {
+      // Tag: chase the nearest other kid, or run laps of the square.
+      if (!m.partner) for (const o of this.mobs.values()) if (o !== m && o.kid && o.deadT < 0 && o.pos.distanceTo(m.pos) < 14) { m.partner = o; break; }
+      if (m.partner && m.id % 2) { if (goTo(m.partner.pos.x, m.partner.pos.z, 1.1, 1.3)) { m.timer = 0; m.squash = 0.4; } }
+      else if (goTo(m.goal[0], m.goal[1], 0.8, 1.2)) m.goal = [sq.x + R(6), sq.z + R(6)];
+    } else if (m.goal && goTo(m.goal[0], m.goal[1])) m.goal = null;
     m.soundT -= dt;
-    if (m.soundT <= 0) { m.soundT = 10 + Math.random() * 20; if (nd < 12) this.mobSound(m); }
+    if (m.soundT <= 0) { m.soundT = 10 + Math.random() * 20; if (nd < 12 && m.state !== 'sleep') this.mobSound(m); }
     return { wantX, wantZ, speed };
   }
 
@@ -1009,6 +1200,7 @@ export class MobManager {
   mobSound(m) {
     if (!m.info.sound) return;
     const [f, d, t] = m.info.sound, k = (m.baby ? 1.6 : 1) * (0.9 + Math.random() * 0.2);
+    if (m.type === 'monkey') { [0, 1, 2, 3].forEach(i => setTimeout(() => playTone((i < 2 ? 520 : 820) * k + i * 30, i < 3 ? 0.08 : 0.2, 'square', 0.03), i * 130)); return; } // ooh ooh ooh AAH
     if (m.type === 'frog') { m.croakT = 0.6; playTone(f * k, d, t, 0.045); setTimeout(() => playTone(f * k * 1.35, d * 1.4, t, 0.045), 110); return; } // rib-bit
     if (m.type === 'fox') { playTone(f * k, d, t, 0.04); setTimeout(() => playTone(f * k * 1.5, d * 0.7, t, 0.035), 90); return; } // yip-yip
     if (m.type === 'penguin') { playTone(f * k, d, t, 0.035); setTimeout(() => playTone(f * k * 0.8, d * 1.6, t, 0.035), 120); return; } // squawk
@@ -1029,7 +1221,8 @@ export class MobManager {
           if (m.status.burn && Math.random() < dt) this.hurt(m, 1, null, 0);
           const held = m.status.freeze || m.status.web || m.status.stun;
           const ai = held ? { wantX: 0, wantZ: 0, speed: 0, swim: m.info.swim && !m.flopT, fly: m.info.fly } : this.think(m, dt, world, players);
-          if (ai.swim || ai.fly) m.move3(dt, world, ai, !!ai.swim);
+          if (ai.kine) { m.vel.set(0, 0, 0); m.onGround = false; }
+          else if (ai.swim || ai.fly) m.move3(dt, world, ai, !!ai.swim);
           else m.physics(dt, world, ai.wantX, ai.wantZ, ai.speed);
         }
         // despawn far away
@@ -1119,6 +1312,8 @@ export class MobManager {
       m.wingFlap += ((flap ? 1 : 0) - m.wingFlap) * Math.min(1, dt * 8);
       const wf = Math.sin(m.age * 28) * 0.9 * m.wingFlap + 0.05;
       P.wingL.rotation.z = -wf; P.wingR.rotation.z = wf;
+    } else if (m.type === 'monkey') {
+      this.animMonkey(m, P, s, a, dt);
     } else if (info.humanoid) {
       this.animHumanoid(m, P, s, a, dt);
     } else if (m.type === 'bunny') {
@@ -1251,14 +1446,42 @@ export class MobManager {
       m.inner.position.y = Math.sin(m.age * 2) * 0.03;
       if (Math.random() < dt * 6) this.ctx.fx().emit({ x: m.pos.x + (Math.random() - 0.5) * 0.5, y: m.pos.y + Math.random() * 0.6, z: m.pos.z + (Math.random() - 0.5) * 0.5, vx: 0, vy: 0.3, vz: 0, life: 0.9, color: [0.1, 0.08, 0.14], grav: -0.3, drag: 1, glow: false, size: 0.16 });
     } else if (m.type === 'villager') {
-      // Talking: hands move as they speak; otherwise arms rest folded-ish.
-      if (m.talkT > 0 || m.state === 'talk') { P.armL.rotation.x = -0.6 + Math.sin(m.age * 5) * 0.35; P.armR.rotation.x = -0.4 + Math.sin(m.age * 4 + 2) * 0.45; P.head.rotation.z = Math.sin(m.age * 3) * 0.08; }
-      else if (a < 0.1) { P.armL.rotation.x = -0.35; P.armR.rotation.x = -0.35; P.armL.rotation.z = -0.35; P.armR.rotation.z = 0.35; }
-      if (m.state === 'flee') { P.armL.rotation.x = -2.8; P.armR.rotation.x = -2.8; }
+      this.animVillager(m, P, s, a, dt);
     } else if (m.type === 'alien') {
       this.animSmoker(m, P, dt);
       if (m.talkT > 0) P.head.rotation.x += Math.sin(m.age * 6) * 0.05;
     }
+  }
+
+  // ----- villager body language: their trade, chatting, sleeping, and how each civilization carries itself -----
+  animVillager(m, P, s, a, dt) {
+    const t = m.age, still = a < 0.1, near = this._cam ? this._cam.distanceTo(m.pos) < 14 : false;
+    if (m.civ === 1) { // cave folk: knuckle-dragging swagger, big arm swings, a bobbing head
+      P.armL.rotation.x *= 1.6; P.armR.rotation.x *= 1.6; P.armL.rotation.z = 0.25; P.armR.rotation.z = -0.25;
+      P.head.position.z += 0.6; P.head.rotation.x += 0.12 + Math.abs(Math.sin(s * 0.9)) * 0.15 * a; P.body.rotation.x = 0.1;
+      if (!a) m.inner.position.y = 0;
+    } else if (m.civ === 2 && still) { P.armL.rotation.x = 0.15; P.armR.rotation.x = 0.15; P.armL.rotation.z = -0.12; P.armR.rotation.z = 0.12; } // hands behind back
+    if (m.talkT > 0 || m.state === 'talk' || m.state === 'chat') {
+      P.armL.rotation.x = -0.6 + Math.sin(t * 5) * 0.35; P.armR.rotation.x = -0.4 + Math.sin(t * 4 + 2) * 0.45; P.head.rotation.z = Math.sin(t * 3) * 0.08;
+      if (m.state === 'chat' && Math.sin(t * 0.7 + m.id) > 0.85) { P.head.rotation.x -= 0.25; P.body.rotation.x = -0.08; } // a laugh
+    } else if (m.state === 'sleep') {
+      P.head.rotation.x = 0.45 + Math.sin(t * 0.8) * 0.05; P.armL.rotation.x = P.armR.rotation.x = 0; m.inner.position.y = Math.sin(t * 0.8) * 0.01;
+      if (near && Math.random() < dt * 0.4) this.ctx.fx().emit({ x: m.pos.x, y: m.pos.y + m.h + 0.1, z: m.pos.z, vx: 0.1, vy: 0.35, vz: 0, life: 1.8, color: [0.85, 0.9, 1], grav: -0.1, drag: 1, glow: false, size: 0.14 });
+    } else if (m.state === 'work') {
+      const w = m.civ === 2 ? 'scan' : m.prof, k = Math.abs(Math.sin(t * 4.5));
+      if (w === 'scan') { P.armL.rotation.x = -1.35; P.armL.rotation.z = -0.4; P.head.rotation.x = 0.35; P.head.rotation.y = -0.3; P.armR.rotation.x = -0.9 + Math.sin(t * 6) * 0.15; }
+      else if (w === 'smith') { P.armR.rotation.x = -2.2 + k * 1.6; P.armL.rotation.x = -0.6; P.head.rotation.x = 0.35;
+        if (near && k < 0.08 && !m._clank) { m._clank = true; playTone(m.civ === 1 ? 140 : 900, 0.06, m.civ === 1 ? 'square' : 'triangle', 0.025); this.ctx.fx().burst(m.pos.x + Math.sin(m.yaw) * 0.6, m.pos.y + 0.6, m.pos.z + Math.cos(m.yaw) * 0.6, [1, 0.7, 0.3], 3, 2, { life: 0.3 }); }
+        if (k > 0.3) m._clank = false; }
+      else if (w === 'farmer' || w === 'shepherd') { P.armL.rotation.x = P.armR.rotation.x = -0.6 - k * 0.7; P.body.rotation.x = 0.15 * k; P.head.rotation.x = 0.4; }
+      else if (w === 'librarian') { P.armL.rotation.x = P.armR.rotation.x = -1.1; P.armL.rotation.z = -0.3; P.armR.rotation.z = 0.3; P.head.rotation.x = 0.45; P.head.rotation.y = Math.sin(t * 0.6) * 0.2; }
+      else if (w === 'cleric') { P.armL.rotation.x = P.armR.rotation.x = -1.2; P.armL.rotation.z = -0.5; P.armR.rotation.z = 0.5; P.head.rotation.x = 0.3 + Math.sin(t) * 0.05; }
+      else if (w === 'baker') { P.armL.rotation.x = -0.9 - Math.max(0, Math.sin(t * 5)) * 0.5; P.armR.rotation.x = -0.9 - Math.max(0, -Math.sin(t * 5)) * 0.5; P.head.rotation.x = 0.35; }
+      else if (w === 'fisher') { const c = (t * 0.35) % 1; P.armR.rotation.x = c < 0.15 ? -2.6 + c * 10 : -1.0 + Math.sin(t * 3) * 0.05; P.armL.rotation.x = -0.8; }
+      else { P.armR.rotation.x = -1 - k * 0.6; }
+    } else if (still && m.civ === 0) { P.armL.rotation.x = -0.35; P.armR.rotation.x = -0.35; P.armL.rotation.z = -0.35; P.armR.rotation.z = 0.35; }
+    if (m.kid && a > 0.5) m.inner.position.y = Math.abs(Math.sin(s * 0.9)) * 0.12; // skipping
+    if (m.state === 'flee') { P.armL.rotation.x = -2.8; P.armR.rotation.x = -2.8; }
   }
 
   // ----- Zorp's smoke routine -----
@@ -1353,7 +1576,7 @@ export class MobManager {
     if (from) { const dx = m.pos.x - from.x, dz = m.pos.z - from.z, l = Math.hypot(dx, dz) || 1; const kk = m.info.hostile ? knock * 0.7 : knock; m.vel.x += dx / l * kk; m.vel.z += dz / l * kk; m.vel.y = Math.min(8, 4 + kk * 0.4); }
     if (m.info.hostile || m.type === 'villager') {
       if (m.info.hostile && m.state !== 'charge') m.state = m.type === 'shade' ? 'chase' : 'stalk';
-      if (m.type === 'villager') { m.state = 'flee'; m.timer = 3; m.fleeFrom = from ? from.clone() : null; this.ctx.npcHurt && this.ctx.npcHurt(m); }
+      if (m.type === 'villager') { m.hits = (m.hits || 0) + 1; m.hitAt = performance.now(); m.plan = null; m.state = 'flee'; m.timer = 3; m.fleeFrom = from ? from.clone() : null; this.ctx.npcHurt && this.ctx.npcHurt(m); }
       this.mobSound(m);
       if (m.hp <= 0) { m.deadT = 0; this.deathDrops(m); }
       return;
@@ -1468,7 +1691,7 @@ export class MobManager {
   }
 
   // ----- network snapshot -----
-  stateCode(m) { return m.deadT >= 0 ? 5 : m.state === 'chase' || m.state === 'charge' ? 10 : m.state === 'graze' ? 2 : m.state === 'flee' ? 3 : m.love > 0 ? 4 : m.state === 'sleep' || m.state === 'sit' || m.state === 'gaze' ? 6 : m.state === 'root' || m.state === 'scratch' ? 7 : m.state === 'freeze' || m.state === 'hide' ? 8 : m.state === 'dust' ? 9 : 0; }
+  stateCode(m) { return m.deadT >= 0 ? 5 : m.state === 'chase' || m.state === 'charge' ? 10 : m.state === 'graze' ? 2 : m.state === 'flee' ? 3 : m.love > 0 ? 4 : m.state === 'sleep' || m.state === 'sit' || m.state === 'gaze' ? 6 : m.state === 'root' || m.state === 'scratch' ? 7 : m.state === 'freeze' || m.state === 'hide' ? 8 : m.state === 'dust' ? 9 : m.state === 'work' ? 11 : m.state === 'chat' ? 12 : m.state === 'hang' ? 13 : m.state === 'swing' ? 14 : m.state === 'climb' ? 15 : 0; }
   snapshot() {
     const out = [];
     for (const m of this.mobs.values()) out.push([m.id, MOB_TYPES.indexOf(m.type), +m.pos.x.toFixed(2), +m.pos.y.toFixed(2), +m.pos.z.toFixed(2), +m.yaw.toFixed(2), this.stateCode(m), (m.baby ? 1 : 0) | (m.sheared ? 2 : 0) | (m.hurtT > 0 ? 4 : 0) | (m.status.freeze ? 8 : 0) | (m.status.web ? 16 : 0) | (m.status.burn ? 32 : 0) | (m.status.stun ? 64 : 0), m.woolIdx, m.rider || 0]);
@@ -1483,7 +1706,7 @@ export class MobManager {
       if (m.riderLocal) continue;
       m.target.set(x, y, z);
       if (Math.abs(wrap(yaw - m.yaw)) > 0.01 && m.speedVis < 0.3) m.yaw += wrap(yaw - m.yaw) * 0.5;
-      m.netState = st; m.state = ['idle', 'idle', 'graze', 'flee', 'idle', 'idle', 'sleep', m.type === 'boar' ? 'root' : 'scratch', 'freeze', 'dust', m.type === 'shade' ? 'chase' : 'charge'][st] || 'idle';
+      m.netState = st; m.state = ['idle', 'idle', 'graze', 'flee', 'idle', 'idle', 'sleep', m.type === 'boar' ? 'root' : 'scratch', 'freeze', 'dust', m.type === 'shade' ? 'chase' : 'charge', 'work', 'chat', 'hang', 'swing', 'climb'][st] || 'idle';
       if (st === 5 && m.deadT < 0) m.deadT = 0;
       if ((fl & 4) && m.hurtT <= 0) m.hurtT = 0.3;
       m.status = {}; if (fl & 8) m.status.freeze = 1; if (fl & 16) m.status.web = 1; if (fl & 32) m.status.burn = 1; if (fl & 64) m.status.stun = 1;
