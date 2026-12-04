@@ -809,10 +809,14 @@ let lastW = 0, lastSpace = 0, wheelAcc = 0;
 function lockPointer() {
   if (G.state !== 'playing') return;
   resumeAudio();
+  // Ask for raw mouse input (no Windows pointer acceleration, and none of the sudden jumps accelerated
+  // input gets in Chrome). Browsers that can't do raw input fall back to a normal lock.
+  const fail = () => $('clickToPlay').classList.remove('hidden');
+  const plain = () => { try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(fail); } catch { fail(); } };
   try {
-    const r = canvas.requestPointerLock({ unadjustedMovement: false });
-    if (r && r.catch) r.catch(() => $('clickToPlay').classList.remove('hidden'));
-  } catch { $('clickToPlay').classList.remove('hidden'); }
+    const r = canvas.requestPointerLock({ unadjustedMovement: true });
+    if (r && r.catch) r.catch(plain); else if (!r) plain();
+  } catch { plain(); }
 }
 $('clickToPlay').addEventListener('click', () => { $('clickToPlay').classList.add('hidden'); lockPointer(); });
 canvas.addEventListener('click', () => { if (G.state === 'playing' && !document.pointerLockElement && isNoScreen() && !talk.open) lockPointer(); });
@@ -826,11 +830,22 @@ document.addEventListener('pointerlockchange', () => {
 });
 document.addEventListener('pointerlockerror', () => { if (G.state === 'playing') $('clickToPlay').classList.remove('hidden'); });
 
+// Some browsers (Chrome on Windows especially) now and then report one huge bogus mouse jump: just after
+// the pointer locks, or when the hidden cursor would hit the window edge. Real mice move smoothly, so a
+// single event far bigger than the recent average is thrown away instead of spinning the camera.
+let mouseAvg = 0, lockedAt = 0, mouseOdd = false;
+document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement === canvas) { lockedAt = performance.now(); mouseAvg = 0; } });
 document.addEventListener('mousemove', e => {
   if (document.pointerLockElement !== canvas) return;
+  const dx = e.movementX, dy = e.movementY, m = Math.hypot(dx, dy);
+  if (performance.now() - lockedAt < 120) return;
+  const odd = m > 200 && m > mouseAvg * 10 + 120;
+  if (odd && !mouseOdd) { mouseOdd = true; return; } // a lone spike: skip it (a real fast flick keeps going and gets through)
+  mouseOdd = odd;
+  mouseAvg += (m - mouseAvg) * 0.2;
   const s = 0.0022 * settings.sens, p = G.player;
-  p.yaw -= e.movementX * s;
-  p.pitch -= e.movementY * s * (settings.invertY ? -1 : 1);
+  p.yaw -= dx * s;
+  p.pitch -= dy * s * (settings.invertY ? -1 : 1);
   p.pitch = Math.max(-1.55, Math.min(1.55, p.pitch));
 });
 document.addEventListener('mousedown', e => {
