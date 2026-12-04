@@ -3,12 +3,34 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { ALIEN_COLORS } from './space.js';
 import { B, SOLID, BLOCKS, IS_LEAVES } from './blocks.js';
-import { ITEMS, EGG, isItem, IT } from './items.js';
+import { ITEMS, EGG, isItem, IT, MEAT_OF } from './items.js';
 import { playTone, playSound } from './audio.js';
 
 const PXM = 1 / 16;
-export const MOB_TYPES = ['hen', 'boar', 'yak', 'sheep', 'bunny', 'shade', 'thornback', 'villager', 'alien'];
-const ANIMALS = ['hen', 'boar', 'yak', 'sheep', 'bunny'];
+// New types go on the END: the network snapshot sends the index.
+export const MOB_TYPES = ['hen', 'boar', 'yak', 'sheep', 'bunny', 'shade', 'thornback', 'villager', 'alien',
+  'deer', 'fox', 'frog', 'turtle', 'camel', 'penguin', 'fish', 'butterfly'];
+const ANIMALS = ['hen', 'boar', 'yak', 'sheep', 'bunny', 'deer', 'fox', 'frog', 'turtle', 'camel', 'penguin', 'fish', 'butterfly'];
+const LAND_ANIMALS = ['hen', 'boar', 'yak', 'sheep', 'bunny', 'deer', 'fox', 'frog', 'turtle', 'camel', 'penguin']; // mystery eggs
+const GRAZERS = new Set(['yak', 'sheep', 'bunny', 'deer', 'camel']);
+const SLEEPERS = new Set(['hen', 'boar', 'yak', 'sheep', 'bunny', 'deer', 'fox', 'camel']);
+const SEA_LEVEL = 28;
+// A field guide for the Guide screen: where each creature lives and what it does.
+export const CREATURES = [
+  ['Hen', 'plains, forest, jungle', 'Pecks, scratches and dust-bathes. Lays eggs; feed two to hatch chicks.'],
+  ['Boar', 'most grassy places', 'Roots in the soil. Rideable.'],
+  ['Yak', 'snow and dry hills', 'Big, slow and shaggy. Rideable.'],
+  ['Sheep', 'plains', 'Flocks together. Shear with an empty hand for wool; it regrows as they graze.'],
+  ['Bunny', 'everywhere', 'Freezes, then bolts in zigzags.'],
+  ['Deer', 'forest, birch woods, taiga', 'Very shy: they flag their white tails and bound away long before you get close. Bucks have antlers.'],
+  ['Fox', 'taiga and snow', 'Stalks hens, bunnies and frogs, then pounces. Arctic foxes are white.'],
+  ['Frog', 'swamps and jungle', 'Hops about and croaks. Fine swimmers.'],
+  ['Turtle', 'sandy beaches', 'Slow and steady. Pulls into its shell when you come close.'],
+  ['Camel', 'desert and badlands', 'Two humps, long legs, patient. Rideable, and fast when you sprint.'],
+  ['Penguin', 'snowy taiga', 'Waddles in groups and belly-slides away when spooked. Swims well.'],
+  ['Fish', 'any deep water', 'Swim in schools and scatter when you splash in.'],
+  ['Butterfly', 'plains, forests, jungle', 'Flutters over the grass by day and rests at night.'],
+];
 // Villager looks: robe, trim, hat (by profession)
 export const VILLAGER_LOOKS = {
   farmer: ['#8a6a3a', '#c8a050', '#d8c070'], smith: ['#3a3a40', '#8a8a90', '#2a2a2a'], librarian: ['#e8e4d8', '#7a2a2a', '#7a2a2a'],
@@ -18,13 +40,114 @@ export const VILLAGER_LOOKS = {
 const SKINS = ['#e8b898', '#c8946c', '#9a6a48', '#6a4630', '#f0c8a8'];
 const GRASSES = new Set([B.GRASS, B.DRY_GRASS, B.LUSH_GRASS, B.SWAMP_GRASS]);
 // How close a person can get before each animal starts to back off.
-const WARY = { hen: 3, boar: 2.5, yak: 3.5, sheep: 4, bunny: 6 };
+const WARY = { hen: 3, boar: 2.5, yak: 3.5, sheep: 4, bunny: 6, deer: 9, fox: 5, frog: 2.5, turtle: 2.5, camel: 2.5, penguin: 3.5, fish: 4, butterfly: 2.5 };
+const FISH_COLS = [['#e8803a', '#fff4e8'], ['#5a8ac8', '#d8e8f8'], ['#b8c0a0', '#6a7a5a']];
+const FLY_COLS = [['#f08a20', '#2a1a10'], ['#5ab0f0', '#14224a'], ['#f4e860', '#3a3a1a'], ['#f070c0', '#4a1a3a']];
 const WOOL_COLORS = [['#efefea', B.WOOL_WHITE], ['#2a2a2e', B.WOOL_BLACK], ['#e8c440', B.WOOL_YELLOW], ['#b8463c', B.WOOL_RED]];
 
 // ---------- Model definitions (px units, facing +Z, origin at feet) ----------
 const EYE = '#151515';
-function defs(type, wool) {
+function defs(type, wool, idx = 0) {
   switch (type) {
+    case 'deer': {
+      const c = '#9a6a42', d = '#6e4a2c', belly = '#eadfcc', white = '#f4f0e8';
+      const leg = { b: [[-1, -9, -1, 2, 9, 2, '#86603e'], [-1.1, -9.1, -1.1, 2.2, 1.2, 2.2, '#2a2018']] };
+      const def = {
+        body: { p: [0, 12, 0], b: [[-3.5, -3, -7, 7, 7, 14, c], [-3, -3.3, -5, 6, 1, 10, belly], [-2.5, 0, -7.4, 5, 3.5, 1, white]] },
+        head: { p: [0, 15, 6], b: [[-1.5, -1, -0.5, 3, 7, 3, c], [-2.5, 5, -0.5, 5, 4, 6, c], [-1.5, 5, 5, 3, 2.6, 2.5, d], [-0.8, 6.6, 7.4, 1.6, 1, 0.3, '#151515'],
+          [-2.6, 7, 2.2, 0.3, 1, 1, EYE], [2.3, 7, 2.2, 0.3, 1, 1, EYE], [-1, 4.6, 5.5, 2, 0.6, 1.8, white]] },
+        earL: { p: [2.5, 23.5, 7], parent: 'head', rel: true, b: [[0, -0.5, -0.5, 3, 1.5, 1, c], [0.3, -0.3, 0.45, 2.4, 1, 0.2, '#e8c8b8']] },
+        earR: { p: [-2.5, 23.5, 7], parent: 'head', rel: true, b: [[-3, -0.5, -0.5, 3, 1.5, 1, c], [-2.7, -0.3, 0.45, 2.4, 1, 0.2, '#e8c8b8']] },
+        legFL: { p: [2, 9, 5], ...leg }, legFR: { p: [-2, 9, 5], ...leg }, legBL: { p: [2, 9, -5], ...leg }, legBR: { p: [-2, 9, -5], ...leg },
+        tail: { p: [0, 14.5, -7], b: [[-1, -2.5, -1, 2, 3, 1.2, white], [-1, 0, -1.1, 2, 0.6, 0.3, c]] },
+      };
+      if (idx === 1) { // buck: antlers
+        const a = '#d8c8a0';
+        def.head.b.push([1, 9, 1.5, 0.8, 4, 0.8, a], [1, 12, -0.5, 0.8, 0.8, 2.5, a], [1.6, 11, 1.5, 2.5, 0.8, 0.8, a], [3.6, 11, 1.5, 0.8, 3, 0.8, a],
+          [-1.8, 9, 1.5, 0.8, 4, 0.8, a], [-1.8, 12, -0.5, 0.8, 0.8, 2.5, a], [-4.1, 11, 1.5, 2.5, 0.8, 0.8, a], [-4.4, 11, 1.5, 0.8, 3, 0.8, a]);
+      }
+      return def;
+    }
+    case 'fox': {
+      const arctic = idx === 1;
+      const c = arctic ? '#f2f2f0' : '#d8692a', w = arctic ? '#ffffff' : '#f6f0e4', k = arctic ? '#a8a8b0' : '#2a1e18';
+      const leg = { b: [[-1, -4, -1, 2, 4, 2, k]] };
+      return {
+        body: { p: [0, 6, 0], b: [[-2.5, -2, -5, 5, 4.5, 10, c], [-2, -2.2, -2, 4, 1, 6, w], [-2.2, -1.5, 2.5, 4.4, 3.5, 2.6, w]] },
+        head: { p: [0, 7.5, 5], b: [[-2.5, -1.5, 0, 5, 4, 4, c], [-1.5, -1.5, 3.5, 3, 2, 3, w], [-0.6, -0.4, 6.3, 1.2, 1, 0.4, '#151515'],
+          [-2.6, 1, 2.2, 0.3, 1, 1, EYE], [2.3, 1, 2.2, 0.3, 1, 1, EYE], [-2.9, -1.4, 0.5, 0.6, 2.4, 3, w], [2.3, -1.4, 0.5, 0.6, 2.4, 3, w]] },
+        earL: { p: [1.6, 10, 5.8], parent: 'head', rel: true, b: [[-1, 0, -0.5, 2, 2.5, 1, c], [-0.6, 0.4, 0.45, 1.2, 1.6, 0.2, k]] },
+        earR: { p: [-1.6, 10, 5.8], parent: 'head', rel: true, b: [[-1, 0, -0.5, 2, 2.5, 1, c], [-0.6, 0.4, 0.45, 1.2, 1.6, 0.2, k]] },
+        legFL: { p: [1.5, 4, 3], ...leg }, legFR: { p: [-1.5, 4, 3], ...leg }, legBL: { p: [1.5, 4, -3.5], ...leg }, legBR: { p: [-1.5, 4, -3.5], ...leg },
+        tail: { p: [0, 7.5, -5], b: [[-1.5, -1.5, -6, 3, 3, 6, c], [-1.6, -1.6, -7.6, 3.2, 3.2, 1.8, w]] },
+      };
+    }
+    case 'frog': {
+      const c = '#5a9a3a', d = '#3e7a2a', belly = '#d8e0a0', eyeY = '#e8e070';
+      return {
+        body: { p: [0, 1.5, 0], b: [[-2.5, 0, -2.5, 5, 3, 5, c], [-2, -0.1, -2, 4, 0.5, 4, belly], [-1.5, 3, -1.5, 1, 0.3, 1, d], [0.8, 3, 0, 1, 0.3, 1, d]] },
+        head: { p: [0, 2.5, 2.2], b: [[-2.5, 0, 0, 5, 2.5, 3, c], [-2.8, 2, 0.3, 1.8, 1.6, 1.8, eyeY], [1, 2, 0.3, 1.8, 1.6, 1.8, eyeY],
+          [-2.5, 2.5, 1.7, 0.9, 0.9, 0.6, EYE], [1.6, 2.5, 1.7, 0.9, 0.9, 0.6, EYE], [-2, 0.4, 2.9, 4, 0.4, 0.2, d]] },
+        sac: { p: [0, 2.5, 4.4], b: [[-1.3, -0.6, -0.6, 2.6, 1.3, 1.3, '#eef0c0']] },
+        legBL: { p: [2.3, 1.5, -1.5], b: [[0, -1.5, -1.5, 1.8, 1.6, 4, d], [0, -1.5, 2.3, 2.4, 0.4, 1.4, d]] },
+        legBR: { p: [-2.3, 1.5, -1.5], b: [[-1.8, -1.5, -1.5, 1.8, 1.6, 4, d], [-2.4, -1.5, 2.3, 2.4, 0.4, 1.4, d]] },
+        legFL: { p: [1.8, 1.8, 2], b: [[-0.5, -1.8, -0.5, 1, 1.8, 1, d], [-0.8, -1.8, -0.2, 1.6, 0.4, 1.4, d]] },
+        legFR: { p: [-1.8, 1.8, 2], b: [[-0.5, -1.8, -0.5, 1, 1.8, 1, d], [-0.8, -1.8, -0.2, 1.6, 0.4, 1.4, d]] },
+      };
+    }
+    case 'turtle': {
+      const shell = '#4a6a3a', shell2 = '#6a8a4a', skin = '#8aa86a', rim = '#c8b878';
+      const leg = { b: [[-1.5, -2, -1.5, 3, 2.5, 3, skin]] };
+      return {
+        body: { p: [0, 2.5, 0], b: [[-5.2, -0.5, -5.2, 10.4, 1, 10.4, rim], [-5, 0, -5, 10, 3.5, 10, shell], [-4, 3.5, -4, 8, 1.5, 8, shell2], [-2, 5, -2, 4, 0.8, 4, shell],
+          [-4.2, 3.6, -1, 1, 1.5, 2, '#3a5a2a'], [3.2, 3.6, -1, 1, 1.5, 2, '#3a5a2a'], [-1, 3.6, 3.2, 2, 1.5, 1, '#3a5a2a']] },
+        head: { p: [0, 3, 4.5], b: [[-1.5, -1, 0, 3, 3, 3.5, skin], [-1.6, 0.6, 2, 0.3, 0.8, 0.8, EYE], [1.3, 0.6, 2, 0.3, 0.8, 0.8, EYE], [-1, -1, 3.4, 2, 0.5, 0.2, '#5a7a4a']] },
+        legFL: { p: [3.5, 2, 3.5], ...leg }, legFR: { p: [-3.5, 2, 3.5], ...leg }, legBL: { p: [3.5, 2, -3.5], ...leg }, legBR: { p: [-3.5, 2, -3.5], ...leg },
+        tail: { p: [0, 2.5, -5], b: [[-0.5, -0.5, -1.5, 1, 1, 1.5, skin]] },
+      };
+    }
+    case 'camel': {
+      const c = '#c89a5a', d = '#a87a42', pale = '#e0c090';
+      const leg = { b: [[-1.5, -14, -1.5, 3, 14, 3, c], [-1.6, -7, -1.6, 3.2, 2, 3.2, d], [-2, -14.1, -2, 4, 1.2, 4, '#6a5030']] };
+      return {
+        body: { p: [0, 18, 0], b: [[-5, -4, -9, 10, 8, 18, c], [-4.5, -4.3, -7, 9, 1, 14, pale],
+          [-4, 4, -7, 8, 4, 5, d], [-3, 8, -6, 6, 1.5, 3, d], [-4, 4, 2, 8, 4, 5, d], [-3, 8, 3, 6, 1.5, 3, d]] },
+        head: { p: [0, 20, 8], b: [[-1.5, -3, -1, 3, 12, 3.5, c], [-2.5, 7, -0.5, 5, 4, 7, c], [-2, 6.6, 6, 4, 3, 2, d], [-1.2, 8.6, 7.9, 0.8, 0.6, 0.3, '#2a1a10'], [0.4, 8.6, 7.9, 0.8, 0.6, 0.3, '#2a1a10'],
+          [-2.6, 9.5, 2, 0.3, 1, 1, EYE], [2.3, 9.5, 2, 0.3, 1, 1, EYE], [-2.6, 10.3, 1.8, 0.3, 0.4, 1.4, '#5a4020'], [2.3, 10.3, 1.8, 0.3, 0.4, 1.4, '#5a4020']] },
+        earL: { p: [2, 31, 8.5], parent: 'head', rel: true, b: [[-0.5, 0, -0.5, 1.2, 1.5, 1, d]] },
+        earR: { p: [-2, 31, 8.5], parent: 'head', rel: true, b: [[-0.7, 0, -0.5, 1.2, 1.5, 1, d]] },
+        legFL: { p: [3, 14, 6], ...leg }, legFR: { p: [-3, 14, 6], ...leg }, legBL: { p: [3, 14, -6], ...leg }, legBR: { p: [-3, 14, -6], ...leg },
+        tail: { p: [0, 19, -9], b: [[-0.5, -6, -1, 1, 6, 1, d], [-0.8, -7, -1.3, 1.6, 1.5, 1.6, '#5a4020']] },
+      };
+    }
+    case 'penguin': {
+      const k = '#1e2230', w = '#f4f4f0', o = '#f0a020';
+      return {
+        body: { p: [0, 2, 0], b: [[-3, 0, -2.5, 6, 9, 5, k], [-2.5, 0.5, 1.8, 5, 7.5, 1, w], [-1, 0, -3.5, 2, 1.5, 1.2, k]] },
+        head: { p: [0, 11, 0], b: [[-2.5, 0, -2.5, 5, 4, 5, k], [-1.8, 0.3, 2.3, 3.6, 2.4, 0.4, w], [-0.75, 1, 2.5, 1.5, 1, 2, o],
+          [-2.6, 2.2, 1.2, 0.3, 0.8, 0.8, EYE], [2.3, 2.2, 1.2, 0.3, 0.8, 0.8, EYE], [-2.6, 2.0, 0.2, 0.3, 1.4, 0.8, w], [2.3, 2.0, 0.2, 0.3, 1.4, 0.8, w]] },
+        wingL: { p: [3, 10, 0], b: [[0, -6.5, -1.5, 0.8, 6.5, 3, k]] },
+        wingR: { p: [-3, 10, 0], b: [[-0.8, -6.5, -1.5, 0.8, 6.5, 3, k]] },
+        legL: { p: [1.2, 2, 0.5], b: [[-0.5, -2, -0.5, 1, 2, 1, o], [-1, -2, -0.5, 2, 0.5, 3, o]] },
+        legR: { p: [-1.2, 2, 0.5], b: [[-0.5, -2, -0.5, 1, 2, 1, o], [-1, -2, -0.5, 2, 0.5, 3, o]] },
+      };
+    }
+    case 'fish': {
+      const [c, c2] = FISH_COLS[idx % FISH_COLS.length];
+      return {
+        body: { p: [0, 2.5, 0], b: [[-1, -1.8, -3, 2, 3.8, 6, c], [-1.1, -1.2, 0.8, 2.2, 2.6, 1, c2], [-1.1, 0.4, 1.6, 0.3, 0.9, 0.9, EYE], [0.8, 0.4, 1.6, 0.3, 0.9, 0.9, EYE],
+          [-0.3, 2, -2, 0.6, 1.4, 3, c2], [-1, -1.9, -1, 2, 0.4, 3, c2]] },
+        tail: { p: [0, 2.5, -3], b: [[-0.3, -2.2, -3, 0.6, 4.4, 3, c2], [-0.4, -0.6, -0.5, 0.8, 1.2, 0.6, c]] },
+      };
+    }
+    case 'butterfly': {
+      const [c, c2] = FLY_COLS[idx % FLY_COLS.length], b = '#2a2018';
+      return {
+        body: { p: [0, 2, 0], b: [[-0.5, -0.5, -2.5, 1, 1, 5, b], [-0.6, -0.4, 2, 1.2, 1.2, 1.2, b], [-0.6, 0.6, 2.8, 0.25, 2, 0.25, b], [0.35, 0.6, 2.8, 0.25, 2, 0.25, b]] },
+        wingL: { p: [0.5, 2.2, 0], b: [[0, 0, -0.5, 5, 0.25, 4.5, c], [0, 0.02, -3.8, 4, 0.25, 3.3, c], [3.4, 0.3, 1.2, 1.3, 0.05, 1.3, c2], [0.4, 0.3, -3.2, 1.4, 0.05, 1.4, c2]] },
+        wingR: { p: [-0.5, 2.2, 0], b: [[-5, 0, -0.5, 5, 0.25, 4.5, c], [-4, 0.02, -3.8, 4, 0.25, 3.3, c], [-4.7, 0.3, 1.2, 1.3, 0.05, 1.3, c2], [-1.8, 0.3, -3.2, 1.4, 0.05, 1.4, c2]] },
+      };
+    }
     case 'hen': return {
       body: { p: [0, 5, 0], b: [[-3, 0, -4, 6, 5, 8, '#f2f0ea'], [-2, 2, -6, 4, 4, 2, '#e6e2d8']] },
       head: { p: [0, 8, 3], b: [[-2, 0, -1, 4, 5, 3, '#f6f4ee'], [-1, 2, 2, 2, 1, 2, '#f0a020'], [-0.5, 0.8, 2, 1, 1.2, 1, '#d0302a'], [-0.5, 5, -0.5, 1, 1.5, 2.5, '#d8302a'], [-2.1, 3, 0.4, 0.3, 1, 1, EYE], [1.8, 3, 0.4, 0.3, 1, 1, EYE]] },
@@ -141,8 +264,16 @@ export const MOB_INFO = {
   thornback: { hp: 22, speed: 1.9, w: 0.95, h: 1.0, hostile: true, dmg: 5, sound: [55, 0.45, 'square'] },
   villager: { hp: 20, speed: 1.4, w: 0.6, h: 1.95, humanoid: true, npc: true, sound: [230, 0.16, 'triangle'] },
   alien: { hp: 60, speed: 1.0, w: 0.6, h: 1.75, humanoid: true, npc: true, sound: [700, 0.18, 'sine'] },
+  deer: { hp: 10, speed: 2.4, w: 0.7, h: 1.45, sound: [520, 0.14, 'triangle'] },
+  fox: { hp: 8, speed: 2.6, w: 0.5, h: 0.7, sound: [1100, 0.1, 'triangle'] },
+  frog: { hp: 3, speed: 2.0, w: 0.4, h: 0.35, hop: true, swims: true, sound: [180, 0.08, 'square'] },
+  turtle: { hp: 12, speed: 0.7, w: 0.75, h: 0.45, swims: true, sound: [140, 0.1, 'sine'] },
+  camel: { hp: 16, speed: 1.5, w: 1.1, h: 1.95, ride: true, seat: 1.75, sound: [95, 0.55, 'sawtooth'] },
+  penguin: { hp: 6, speed: 1.2, w: 0.45, h: 0.85, swims: true, sound: [620, 0.12, 'square'] },
+  fish: { hp: 2, speed: 1.8, w: 0.3, h: 0.35, swim: true, sound: null },
+  butterfly: { hp: 1, speed: 1.6, w: 0.35, h: 0.25, fly: true, sound: null },
 };
-const MEAT = { hen: [1, 1], boar: [1, 3], yak: [2, 3], sheep: [1, 2], bunny: [1, 1], thornback: [1, 2] };
+const MEAT = { hen: [1, 1], boar: [1, 3], yak: [2, 3], sheep: [1, 2], bunny: [1, 1], thornback: [1, 2], deer: [1, 3], camel: [2, 3], penguin: [1, 1], fish: [1, 1] };
 
 const FACES = [
   [[1, 0, 0], [[1, 1, 1], [1, 0, 1], [1, 0, 0], [1, 1, 0]]], [[-1, 0, 0], [[0, 1, 0], [0, 0, 0], [0, 0, 1], [0, 1, 1]]],
@@ -150,13 +281,40 @@ const FACES = [
   [[0, 0, 1], [[0, 1, 1], [0, 0, 1], [1, 0, 1], [1, 1, 1]]], [[0, 0, -1], [[1, 1, 0], [1, 0, 0], [0, 0, 0], [0, 1, 0]]],
 ];
 const _col = new THREE.Color();
+// A shared 16x16 pixel "fur" texture (1 texel = 1 model pixel) that multiplies each box's colour,
+// so hides, feathers and shells get grain and flecks instead of flat fills.
+const furTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 16;
+  const g = c.getContext('2d'); let seed = 1337;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const strand = Array.from({ length: 16 }, () => rnd() * 0.08);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    let v = 0.9 + (rnd() - 0.5) * 0.12 - strand[x] + ((x + y * 3) % 7 === 0 ? 0.06 : 0);
+    if (rnd() < 0.06) v -= 0.12; // dark flecks
+    if (rnd() < 0.04) v += 0.08; // light hairs
+    const k = Math.round(Math.max(0.6, Math.min(1, v)) * 255);
+    g.fillStyle = `rgb(${k},${k},${k})`; g.fillRect(x, y, 1, 1);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+})();
 function partGeometry(boxes) {
-  const pos = [], nor = [], col = [], idx = [];
+  const pos = [], nor = [], col = [], uv = [], idx = [];
   for (const [x, y, z, w, h, d, c] of boxes) {
     _col.set(c);
+    const ox = (x * 7.3 + z * 3.1) % 16, oy = (y * 5.7 + z * 2.3) % 16; // vary the grain per box
     for (const [n, corners] of FACES) {
       const b = pos.length / 3;
-      for (const [cx, cy, cz] of corners) { pos.push(x + cx * w, y + cy * h, z + cz * d); nor.push(...n); col.push(_col.r, _col.g, _col.b); }
+      for (const [cx, cy, cz] of corners) {
+        const px = x + cx * w, py = y + cy * h, pz = z + cz * d;
+        pos.push(px, py, pz); nor.push(...n);
+        // Fake ambient occlusion: undersides and the lower edges of sides are darker, tops a touch brighter.
+        const sh = n[1] < 0 ? 0.68 : n[1] > 0 ? 1.06 : (h > 1.2 ? 0.8 + 0.22 * cy : 0.92 + 0.08 * cy);
+        col.push(Math.min(1, _col.r * sh), Math.min(1, _col.g * sh), Math.min(1, _col.b * sh));
+        const [u, v] = n[0] ? [pz, py] : n[1] ? [px, pz] : [px, py];
+        uv.push((u + ox) / 16, (v + oy) / 16);
+      }
       idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
     }
   }
@@ -164,6 +322,7 @@ function partGeometry(boxes) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setIndex(idx);
   return g;
 }
@@ -171,14 +330,14 @@ function partGeometry(boxes) {
 const geoCache = new Map();
 const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true });
 function buildModel(type, woolIdx, look) {
-  const wool = look || WOOL_COLORS[woolIdx || 0][0];
-  const d = defs(type, wool);
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const wool = look || (WOOL_COLORS[woolIdx || 0] || WOOL_COLORS[0])[0];
+  const d = defs(type, wool, woolIdx || 0);
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, map: furTex });
   const root = new THREE.Group(), inner = new THREE.Group();
   inner.scale.setScalar(PXM); root.add(inner);
   const parts = {};
   for (const [name, def] of Object.entries(d)) {
-    const key = type + name + (look ? JSON.stringify(look) : (name === 'wool' || name === 'head' || name === 'tail' ? woolIdx : ''));
+    const key = type + name + (look ? JSON.stringify(look) : ':' + (woolIdx || 0));
     let geo = geoCache.get(key), geoG = geoCache.get(key + '#g');
     if (!geo) {
       geo = partGeometry(def.b.filter(b => !b[7])); geoCache.set(key, geo);
@@ -211,7 +370,9 @@ export class Mob {
     this.id = o.id ?? NEXT_ID++;
     if (this.id >= NEXT_ID) NEXT_ID = this.id + 1;
     this.type = type; this.info = MOB_INFO[type];
-    this.woolIdx = o.woolIdx ?? (type === 'sheep' ? (Math.random() < 0.8 ? 0 : 1 + Math.floor(Math.random() * 3)) : 0);
+    this.woolIdx = o.woolIdx ?? (type === 'sheep' ? (Math.random() < 0.8 ? 0 : 1 + Math.floor(Math.random() * 3))
+      : type === 'deer' ? (Math.random() < 0.35 ? 1 : 0) : type === 'fish' ? Math.floor(Math.random() * FISH_COLS.length)
+      : type === 'butterfly' ? Math.floor(Math.random() * FLY_COLS.length) : 0);
     // Villagers get a deterministic look from their id (profession, skin); kids are small.
     let look = null;
     if (type === 'villager') {
@@ -291,13 +452,25 @@ export class Mob {
     if (p.y < -30) this.deadT = 0.9;
     return blocked;
   }
+  // Free 3D movement for swimmers (kept inside water) and fliers.
+  move3(dt, world, ai, inWater) {
+    const v = this.vel, p = this.pos, k = Math.min(1, dt * 3);
+    v.x += (ai.wantX * ai.speed - v.x) * k; v.y += ((ai.wantY || 0) * ai.speed - v.y) * k; v.z += (ai.wantZ * ai.speed - v.z) * k;
+    const ok = () => !this.collides(world, p.x, p.y, p.z) && (!inWater || world.getBlock(Math.floor(p.x), Math.floor(p.y + this.h * 0.5), Math.floor(p.z)) === B.WATER);
+    let blocked = false;
+    for (const ax of ['x', 'y', 'z']) { const o = p[ax]; p[ax] += v[ax] * dt; if (!ok()) { p[ax] = o; v[ax] *= -0.3; blocked = true; } }
+    this.onGround = false;
+    this.stuckT = blocked ? (this.stuckT || 0) + dt : 0;
+    if (blocked && this.stuckT > 0.5) { this.goal = null; this.stuckT = 0; }
+    if (p.y < -30) this.deadT = 0.9;
+  }
   // Is it safe to walk toward (x,z)? Avoid water and big drops.
   safeAt(world, x, z) {
     const bx = Math.floor(x), bz = Math.floor(z);
     let y = Math.floor(this.pos.y);
     for (let d = 0; d < 4; d++) {
       const id = world.getBlock(bx, y - 1 - d, bz);
-      if (id === B.WATER) return false;
+      if (id === B.WATER) return !!this.info.swims;
       if (SOLID[id]) return true;
     }
     return false;
@@ -308,14 +481,14 @@ export class Mob {
 export class MobManager {
   constructor(scene, ctx) {
     this.scene = scene; this.ctx = ctx; this.mobs = new Map(); this.drops = new Map(); this.hatching = [];
-    this.spawnT = 2; this.netT = 0; this.authority = true; this.cap = 18; this.dropId = 1;
+    this.spawnT = 2; this.netT = 0; this.authority = true; this.cap = 24; this.dropId = 1;
     this.eggGeo = new THREE.IcosahedronGeometry(0.22, 1).scale(1, 1.28, 1);
   }
   clear() { for (const m of this.mobs.values()) this.remove(m); for (const d of [...this.drops.values()]) this.removeDrop(d.id); for (const h of this.hatching) this.scene.remove(h.mesh); this.hatching = []; }
 
   add(m) { this.mobs.set(m.id, m); this.scene.add(m.root); return m; }
   remove(m) { this.scene.remove(m.root); m.dispose(); this.mobs.delete(m.id); }
-  spawn(type, x, y, z, o = {}) { if (type === 'random') type = ANIMALS[Math.floor(Math.random() * ANIMALS.length)]; return this.add(new Mob(type, x, y, z, o)); }
+  spawn(type, x, y, z, o = {}) { if (type === 'random') type = LAND_ANIMALS[Math.floor(Math.random() * LAND_ANIMALS.length)]; return this.add(new Mob(type, x, y, z, o)); }
 
   // ----- natural spawning (authority only) -----
   naturalSpawn(dt) {
@@ -335,15 +508,37 @@ export class MobManager {
     const x = Math.floor(p.x + Math.cos(a) * r), z = Math.floor(p.z + Math.sin(a) * r);
     if (!world.isLoaded(x, z)) return;
     let y = 79; while (y > 1 && !world.getBlock(x, y, z)) y--;
-    const top = world.getBlock(x, y, z);
-    if (!GRASSES.has(top) && top !== B.SNOW && top !== B.SNOW_BLOCK) return;
-    const pool = top === B.SNOW || top === B.SNOW_BLOCK ? ['yak', 'bunny', 'yak'] : top === B.DRY_GRASS ? ['yak', 'boar', 'bunny'] : top === B.LUSH_GRASS ? ['boar', 'hen', 'bunny'] : top === B.SWAMP_GRASS ? ['boar', 'hen'] : ['hen', 'boar', 'sheep', 'bunny', 'hen', 'sheep', 'yak', 'sheep'];
+    const top = world.getBlock(x, y, z), biome = world.biomeAt ? world.biomeAt(x, z) : 'plains';
+    const snow = top === B.SNOW || top === B.SNOW_BLOCK;
+    let pool, sy = y + 1.2;
+    if (top === B.WATER) { // fish schools need water at least 2 deep
+      let d = 0; while (d < 8 && world.getBlock(x, y - d, z) === B.WATER) d++;
+      if (d < 2) return;
+      pool = ['fish']; sy = y - Math.min(d - 1, 3) + 0.15;
+    } else if (top === B.SAND || top === B.RED_SAND) {
+      if (biome === 'desert' || biome === 'mesa') pool = ['camel', 'camel', 'bunny'];
+      else if (y <= SEA_LEVEL + 3) pool = ['turtle'];
+      else return;
+    } else if (snow) pool = biome === 'snowy' ? ['penguin', 'penguin', 'fox', 'yak', 'bunny'] : ['yak', 'bunny', 'yak', 'fox'];
+    else if (!GRASSES.has(top)) return;
+    else pool = {
+      forest: ['deer', 'deer', 'hen', 'boar', 'butterfly', 'fox', 'sheep'], birch: ['deer', 'deer', 'sheep', 'butterfly', 'bunny'],
+      taiga: ['deer', 'fox', 'fox', 'yak', 'bunny'], snowy: ['penguin', 'fox', 'yak'], swamp: ['frog', 'frog', 'frog', 'boar', 'hen'],
+      jungle: ['boar', 'hen', 'frog', 'butterfly', 'butterfly'], savanna: ['yak', 'boar', 'bunny', 'camel'], mesa: ['camel'], desert: ['camel'],
+    }[biome] || (top === B.DRY_GRASS ? ['yak', 'boar', 'bunny'] : ['hen', 'boar', 'sheep', 'bunny', 'hen', 'sheep', 'yak', 'sheep', 'butterfly', 'butterfly', 'deer']);
     const type = pool[Math.floor(Math.random() * pool.length)];
-    const n = type === 'bunny' ? 1 + Math.floor(Math.random() * 2) : type === 'sheep' ? 3 + Math.floor(Math.random() * 3) : 2 + Math.floor(Math.random() * 3);
-    const herd = type === 'bunny' ? 0 : HERD_ID++;
+    const R = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+    const n = { bunny: R(1, 2), sheep: R(3, 5), deer: R(2, 4), fox: 1, frog: R(2, 3), turtle: R(1, 2), camel: R(1, 2), penguin: R(3, 5), fish: R(4, 7), butterfly: R(2, 3) }[type] ?? R(2, 4);
+    const herd = type === 'bunny' || type === 'butterfly' || type === 'fox' ? 0 : HERD_ID++;
+    const o = { herd };
+    if (type === 'fish') o.woolIdx = Math.floor(Math.random() * FISH_COLS.length); // a school shares its colours
+    if (type === 'fox' && (snow || biome === 'snowy')) o.woolIdx = 1; // arctic fox
     for (let i = 0; i < n; i++) {
       const sx = x + 0.5 + (Math.random() - 0.5) * 3, sz = z + 0.5 + (Math.random() - 0.5) * 3;
-      this.spawn(type, sx, y + 1.2, sz, { baby: Math.random() < 0.2, herd });
+      let yy = sy;
+      if (type === 'fish') { if (world.getBlock(Math.floor(sx), Math.floor(sy), Math.floor(sz)) !== B.WATER) continue; }
+      else if (type === 'butterfly') yy = y + 1.6 + Math.random() * 1.5;
+      this.spawn(type, sx, yy, sz, { ...o, baby: type !== 'fish' && type !== 'butterfly' && Math.random() < 0.2 });
     }
   }
 
@@ -382,6 +577,8 @@ export class MobManager {
     if (info.hostile) return this.thinkHostile(m, dt, world, players);
     if (m.type === 'villager') return this.thinkVillager(m, dt, world, players);
     if (m.type === 'alien') return this.thinkAlien(m, dt, world, players);
+    if (info.swim) return this.thinkFish(m, dt, world, players);
+    if (info.fly) return this.thinkFlier(m, dt, world, players);
     m.timer -= dt; m.loveCD = Math.max(0, m.loveCD - dt);
     if (m.love > 0) m.love -= dt;
     if (m.baby) { m.growT -= dt; if (m.growT <= 0) { m.baby = false; m.applyLook(); } }
@@ -412,19 +609,51 @@ export class MobManager {
     // People make prey nervous: a sprinting or close player who isn't offering food.
     const sprinting = near && near.speed > 5;
     const wary = WARY[m.type] * (sprinting ? 1.8 : 1);
-    if (near && !food && nd < wary && m.state !== 'flee' && m.state !== 'love' && m.state !== 'follow' && m.state !== 'freeze' && !m.baby && !m.tame) {
-      if (m.type === 'bunny') { m.state = 'freeze'; m.timer = 0.8 + Math.random() * 1.2; m.fleeFrom = near.pos.clone(); }
+    if (near && !food && nd < wary && m.state !== 'flee' && m.state !== 'love' && m.state !== 'follow' && m.state !== 'freeze' && m.state !== 'hide' && !m.baby && !m.tame) {
+      if (m.type === 'turtle') { m.state = 'hide'; m.timer = 2.5 + Math.random() * 2; }
+      else if (m.type === 'deer') { m.state = 'flee'; m.timer = 3 + Math.random() * 2; m.fleeFrom = near.pos.clone(); if (Math.random() < 0.5) this.mobSound(m); // the whole herd bolts
+        for (const o of this.mobs.values()) if (o !== m && o.type === 'deer' && o.deadT < 0 && o.pos.distanceTo(m.pos) < 14) { o.state = 'flee'; o.timer = m.timer; o.fleeFrom = m.fleeFrom; } }
+      else if (m.type === 'bunny') { m.state = 'freeze'; m.timer = 0.8 + Math.random() * 1.2; m.fleeFrom = near.pos.clone(); }
       else if (m.state === 'sleep') { if (nd < 2.5) { m.state = 'wary'; m.timer = 2; m.fleeFrom = near.pos.clone(); } }
       else { m.state = 'wary'; m.timer = 1.5 + Math.random(); m.fleeFrom = near.pos.clone(); }
     }
     if (food && nd < 8 && m.state !== 'flee' && m.state !== 'love') { m.state = 'follow'; m.tame = true; }
+    // Foxes hunt small animals: stalk low and slow, then pounce.
+    if (m.type === 'fox' && !m.baby) {
+      m.huntCD = Math.max(0, (m.huntCD ?? 5) - dt);
+      if (m.huntCD <= 0 && (m.state === 'idle' || m.state === 'wander')) {
+        let prey = null, pd = 12;
+        for (const o of this.mobs.values()) if ((o.type === 'hen' || o.type === 'bunny' || o.type === 'frog') && o.deadT < 0) { const d = o.pos.distanceTo(m.pos); if (d < pd) { pd = d; prey = o; } }
+        if (prey) { m.prey = prey; m.state = 'stalk'; m.timer = 12; }
+        else m.huntCD = 3;
+      }
+    }
     switch (m.state) {
+      case 'stalk': case 'pounce': {
+        const pr = m.prey;
+        if (!pr || pr.deadT >= 0 || m.timer <= 0 || pr.pos.distanceTo(m.pos) > 18) { m.state = 'idle'; m.timer = 1; m.huntCD = 10; m.prey = null; break; }
+        const dx = pr.pos.x - m.pos.x, dz = pr.pos.z - m.pos.z, d = Math.hypot(dx, dz) || 1;
+        m.lookAt = { pos: pr.pos };
+        if (m.state === 'stalk') {
+          if (d > 3.2) goTo(pr.pos.x, pr.pos.z, info.speed * 0.45);
+          else if (m.onGround) { m.state = 'pounce'; m.timer = 1.2; m.yaw = Math.atan2(dx, dz); m.vel.y = 6.8; m.squash = 0.7; playTone(1300, 0.06, 'triangle', 0.04); }
+        } else {
+          m.yaw += wrap(Math.atan2(dx, dz) - m.yaw) * Math.min(1, dt * 8);
+          wantX = dx / d; wantZ = dz / d; speed = info.speed * 2.6;
+          if (d < 1.1 + pr.w / 2) { this.hurt(pr, 20, m.pos, 2); m.state = 'idle'; m.timer = 2; m.huntCD = 45; m.prey = null; m.squash = 0.6; }
+          else if (m.timer <= 0.2 && m.onGround) { m.state = 'idle'; m.timer = 1; m.huntCD = 8; m.prey = null; }
+        }
+        break;
+      }
+      case 'hide': // turtle: tucked into its shell until things calm down
+        if (m.timer <= 0) { if (near && nd < wary) m.timer = 1.5; else { m.state = 'idle'; m.timer = 1; } }
+        break;
       case 'idle':
         if (near && nd < 7) m.lookAt = near;
         if (m.timer <= 0) {
           const r = Math.random();
           if (m.love > 0) { m.state = 'love'; m.timer = 10; }
-          else if (night && r < 0.6) { m.state = 'sleep'; m.timer = 20 + Math.random() * 30; }
+          else if (night && r < 0.6 && SLEEPERS.has(m.type)) { m.state = 'sleep'; m.timer = 20 + Math.random() * 30; }
           else if (herdFar) { m.goal = [hx + (Math.random() - 0.5) * 3, hz + (Math.random() - 0.5) * 3]; m.state = 'wander'; m.timer = 8; }
           else if (r < 0.35) {
             const a = Math.random() * Math.PI * 2, d = 3 + Math.random() * 7;
@@ -433,7 +662,7 @@ export class MobManager {
             if (hn) { gx = gx * 0.6 + hx * 0.4; gz = gz * 0.6 + hz * 0.4; }
             m.goal = [gx, gz]; m.state = 'wander'; m.timer = 8;
           }
-          else if (r < 0.7 && grassy && m.type !== 'hen' && m.type !== 'boar') { m.state = 'graze'; m.timer = 2.5 + Math.random() * 4; }
+          else if (r < 0.7 && grassy && GRAZERS.has(m.type)) { m.state = 'graze'; m.timer = 2.5 + Math.random() * 4; }
           else if (r < 0.75 && m.type === 'boar') { m.state = 'root'; m.timer = 3 + Math.random() * 3; }
           else if (r < 0.72 && m.type === 'hen') { m.state = (ground === B.SAND || ground === B.DIRT || Math.random() < 0.25) ? 'dust' : 'scratch'; m.timer = 2 + Math.random() * 3; }
           else { m.state = 'idle'; m.timer = 1.5 + Math.random() * 4; if (m.type === 'hen') m.peckT = 1.2; }
@@ -482,11 +711,11 @@ export class MobManager {
       case 'flee': {
         const f = m.fleeFrom || m.pos;
         let ax = m.pos.x - f.x, az = m.pos.z - f.z; const l = Math.hypot(ax, az) || 1; ax /= l; az /= l;
-        if (m.type === 'bunny' || m.type === 'hen') { // zigzag escape
+        if (m.type === 'bunny' || m.type === 'hen' || m.type === 'frog') { // zigzag escape
           m.zig = (m.zig || 0) + dt * 5; const s = Math.sign(Math.sin(m.zig)) * 0.8;
           const px = -az, pz = ax; ax += px * s; az += pz * s;
         } else if (hn) { ax = ax * 0.7 + (hx - m.pos.x) * 0.05; az = az * 0.7 + (hz - m.pos.z) * 0.05; } // stampede together
-        goTo(m.pos.x + ax * 5, m.pos.z + az * 5, info.speed * 2.3);
+        goTo(m.pos.x + ax * 5, m.pos.z + az * 5, info.speed * (m.type === 'penguin' ? 2.6 : 2.3));
         if (m.timer <= 0) { m.state = 'wary'; m.timer = 2; }
         break;
       }
@@ -585,6 +814,75 @@ export class MobManager {
     return { wantX, wantZ, speed };
   }
 
+  // ----- fish: schools that drift together, scatter from splashes, flop on land -----
+  thinkFish(m, dt, world, players) {
+    m.timer -= dt;
+    const water = (x, y, z) => world.getBlock(Math.floor(x), Math.floor(y), Math.floor(z)) === B.WATER;
+    if (!water(m.pos.x, m.pos.y + m.h / 2, m.pos.z)) { // stranded
+      m.flopT = (m.flopT || 0) + dt;
+      if (m.onGround && Math.random() < dt * 3) { m.vel.y = 3.5; m.vel.x = (Math.random() - 0.5) * 2; m.vel.z = (Math.random() - 0.5) * 2; m.yaw += (Math.random() - 0.5) * 3; m.squash = 1; }
+      if (m.flopT > 2) { m.flopT = 0; this.hurt(m, 1, null, 0); }
+      return { wantX: 0, wantZ: 0, speed: 0 };
+    }
+    m.flopT = 0;
+    let near = null, nd = 1e9;
+    for (const p of players) { const d = p.pos.distanceTo(m.pos); if (d < nd) { nd = d; near = p; } }
+    if (near && nd < WARY.fish + (near.speed > 3 ? 2 : 0) && m.state !== 'flee') { m.state = 'flee'; m.timer = 1.2 + Math.random(); m.fleeFrom = near.pos.clone().add(new THREE.Vector3(0, 1, 0)); }
+    let cx = 0, cy = 0, cz = 0, cn = 0;
+    if (m.herd) for (const o of this.mobs.values()) if (o !== m && o.herd === m.herd && o.deadT < 0) { cx += o.pos.x; cy += o.pos.y; cz += o.pos.z; cn++; }
+    if (cn) { cx /= cn; cy /= cn; cz /= cn; }
+    let dx = 0, dy = 0, dz = 0, speed = m.info.speed;
+    if (m.state === 'flee' && m.fleeFrom) {
+      dx = m.pos.x - m.fleeFrom.x; dy = (m.pos.y - m.fleeFrom.y) * 0.3; dz = m.pos.z - m.fleeFrom.z; speed *= 2.6;
+      if (m.timer <= 0) { m.state = 'idle'; m.goal = null; }
+    } else {
+      if (!m.goal || m.timer <= 0 || Math.hypot(m.goal[0] - m.pos.x, m.goal[2] - m.pos.z) < 0.7) {
+        const bx = cn ? cx : m.pos.x, by = cn ? cy : m.pos.y, bz = cn ? cz : m.pos.z;
+        for (let i = 0; i < 4; i++) {
+          const g = [bx + (Math.random() - 0.5) * 10, by + (Math.random() - 0.5) * 2, bz + (Math.random() - 0.5) * 10];
+          if (water(g[0], g[1], g[2]) && water(g[0], g[1] + 0.4, g[2])) { m.goal = g; break; }
+        }
+        m.timer = 3 + Math.random() * 4;
+      }
+      if (m.goal) { dx = m.goal[0] - m.pos.x; dy = m.goal[1] - m.pos.y; dz = m.goal[2] - m.pos.z; }
+      if (cn && Math.hypot(cx - m.pos.x, cz - m.pos.z) > 3) { dx += (cx - m.pos.x) * 0.5; dz += (cz - m.pos.z) * 0.5; dy += (cy - m.pos.y) * 0.5; }
+      speed *= 0.6 + 0.4 * Math.sin(m.age * 0.7 + m.id);
+    }
+    const l = Math.hypot(dx, dy, dz) || 1;
+    if (l > 0.3) m.yaw += wrap(Math.atan2(dx, dz) - m.yaw) * Math.min(1, dt * 4);
+    return { wantX: dx / l, wantY: dy / l, wantZ: dz / l, speed: l > 0.3 ? speed : 0, swim: true };
+  }
+
+  // ----- butterflies: flutter about over the grass by day, settle down at night -----
+  thinkFlier(m, dt, world, players) {
+    m.timer -= dt;
+    if (!m.home) m.home = m.pos.clone();
+    const groundAt = (x, z, y0) => { for (let y = Math.floor(y0) + 4; y > y0 - 12; y--) if (world.isSolid(Math.floor(x), y, Math.floor(z)) || world.getBlock(Math.floor(x), y, Math.floor(z)) === B.WATER) return y + 1; return y0 - 3; };
+    let near = null, nd = 1e9;
+    for (const p of players) { const d = p.pos.distanceTo(m.pos); if (d < nd) { nd = d; near = p; } }
+    const night = this.ctx.night ? this.ctx.night() : false;
+    let dx = 0, dy = 0, dz = 0, speed = m.info.speed;
+    if (night && !(near && nd < 2)) { // drift down and rest
+      m.state = 'sleep';
+      if (!world.isSolid(Math.floor(m.pos.x), Math.floor(m.pos.y - 0.1), Math.floor(m.pos.z))) { dy = -1; speed = 0.6; }
+      return { wantX: 0, wantY: dy, wantZ: 0, speed, fly: true };
+    }
+    if (m.state === 'sleep') m.state = 'idle';
+    if (near && nd < WARY.butterfly) { dx = m.pos.x - near.pos.x; dz = m.pos.z - near.pos.z; dy = 1; speed *= 2; m.goal = null; }
+    else {
+      if (!m.goal || m.timer <= 0 || Math.hypot(m.goal[0] - m.pos.x, m.goal[1] - m.pos.y, m.goal[2] - m.pos.z) < 0.6) {
+        const far = m.pos.distanceTo(m.home) > 10;
+        const gx = (far ? m.home.x : m.pos.x) + (Math.random() - 0.5) * 8, gz = (far ? m.home.z : m.pos.z) + (Math.random() - 0.5) * 8;
+        m.goal = [gx, groundAt(gx, gz, m.pos.y) + 0.8 + Math.random() * 2.4, gz]; m.timer = 2 + Math.random() * 3;
+      }
+      dx = m.goal[0] - m.pos.x; dy = m.goal[1] - m.pos.y; dz = m.goal[2] - m.pos.z;
+    }
+    const l = Math.hypot(dx, dy, dz) || 1;
+    m.yaw += wrap(Math.atan2(dx, dz) - m.yaw) * Math.min(1, dt * 6);
+    // Erratic flutter on top of the path.
+    return { wantX: dx / l + Math.sin(m.age * 3.1 + m.id) * 0.5, wantY: dy / l + Math.sin(m.age * 7.3 + m.id * 2) * 0.9, wantZ: dz / l + Math.cos(m.age * 2.7 + m.id) * 0.5, speed, fly: true };
+  }
+
   // ----- villagers: potter around their house and the square, gather to chat, stop and look at you -----
   thinkVillager(m, dt, world, players) {
     m.timer -= dt; m.talkT = Math.max(0, (m.talkT || 0) - dt);
@@ -634,7 +932,15 @@ export class MobManager {
     return { wantX: 0, wantZ: 0, speed: 0 };
   }
 
-  mobSound(m) { const [f, d, t] = m.info.sound; playTone(f * (m.baby ? 1.6 : 1) * (0.9 + Math.random() * 0.2), d, t, 0.05); }
+  mobSound(m) {
+    if (!m.info.sound) return;
+    const [f, d, t] = m.info.sound, k = (m.baby ? 1.6 : 1) * (0.9 + Math.random() * 0.2);
+    if (m.type === 'frog') { m.croakT = 0.6; playTone(f * k, d, t, 0.045); setTimeout(() => playTone(f * k * 1.35, d * 1.4, t, 0.045), 110); return; } // rib-bit
+    if (m.type === 'fox') { playTone(f * k, d, t, 0.04); setTimeout(() => playTone(f * k * 1.5, d * 0.7, t, 0.035), 90); return; } // yip-yip
+    if (m.type === 'penguin') { playTone(f * k, d, t, 0.035); setTimeout(() => playTone(f * k * 0.8, d * 1.6, t, 0.035), 120); return; } // squawk
+    if (m.type === 'deer') { playTone(f * k, d, t, 0.03); setTimeout(() => playTone(f * k * 0.6, d * 2, 'sine', 0.03), 80); return; } // alarm snort
+    playTone(f * k, d, t, 0.05);
+  }
 
   update(dt, camPos) {
     const world = this.ctx.world(); if (!world) return;
@@ -648,8 +954,9 @@ export class MobManager {
           for (const k in m.status) { m.status[k] -= dt; if (m.status[k] <= 0) delete m.status[k]; }
           if (m.status.burn && Math.random() < dt) this.hurt(m, 1, null, 0);
           const held = m.status.freeze || m.status.web || m.status.stun;
-          const ai = held ? { wantX: 0, wantZ: 0, speed: 0 } : this.think(m, dt, world, players);
-          m.physics(dt, world, ai.wantX, ai.wantZ, ai.speed);
+          const ai = held ? { wantX: 0, wantZ: 0, speed: 0, swim: m.info.swim && !m.flopT, fly: m.info.fly } : this.think(m, dt, world, players);
+          if (ai.swim || ai.fly) m.move3(dt, world, ai, !!ai.swim);
+          else m.physics(dt, world, ai.wantX, ai.wantZ, ai.speed);
         }
         // despawn far away
         let far = true; for (const p of players) if (p.pos.distanceTo(m.pos) < (m.info.hostile ? 64 : 110)) far = false;
@@ -754,9 +1061,41 @@ export class MobManager {
       P.earL.rotation.z = -0.12 - tw(m.earL) * 0.4; P.earR.rotation.z = 0.12 + tw(m.earR) * 0.4;
       P.head.position.y += Math.sin(m.age * 18) * 0.08 * (moving || m.state === 'freeze' || m.state === 'sleep' ? 0 : 1);  // nose wiggle
       P.tail.rotation.x = Math.sin(m.age * 6) * 0.1;
+    } else if (m.type === 'fish') {
+      const out = !!m.flopT && m.flopT > 0;
+      const w = Math.sin(m.age * (7 + m.speedVis * 5)) * (0.35 + Math.min(1, m.speedVis) * 0.3);
+      P.tail.rotation.y = w; P.body.rotation.y = -w * 0.25;
+      P.body.rotation.x = -Math.max(-0.6, Math.min(0.6, m.vel.y * 0.4));
+      if (out) { m.root.rotation.z = Math.PI / 2; P.tail.rotation.y = Math.sin(m.age * 25) * 0.7; }
+      m.inner.position.y = out ? 0.1 : Math.sin(m.age * 2 + m.id) * 0.02;
+    } else if (m.type === 'butterfly') {
+      const rest = m.state === 'sleep';
+      const f = rest ? 1.25 + Math.sin(m.age * 1.2) * 0.1 : 0.45 + Math.sin(m.age * 24 + m.id) * 0.85;
+      P.wingL.rotation.z = f; P.wingR.rotation.z = -f;
+      P.body.rotation.x = rest ? 0 : -0.25 + Math.sin(m.age * 24 + m.id) * 0.08;
+      m.inner.position.y = rest ? 0 : Math.sin(m.age * 12 + m.id) * 0.03;
+    } else if (m.type === 'frog') {
+      const moving = a > 0.15, hp = (s * 0.45) % 1, lift = moving ? Math.sin(hp * Math.PI) : 0;
+      m.inner.position.y = lift * 0.35 * m.scale;
+      P.body.rotation.x = -0.35 * lift; P.head.rotation.x -= 0.2 * lift;
+      P.legBL.rotation.x = P.legBR.rotation.x = 1.0 * lift; P.legFL.rotation.x = P.legFR.rotation.x = -0.7 * lift;
+      if (moving && hp > 0.92 && !m._landed) { m.squash = 0.5; m._landed = true; } if (hp < 0.5) m._landed = false;
+      m.croakT = Math.max(0, (m.croakT || 0) - dt);
+      P.sac.scale.setScalar(1 + Math.sin(Math.min(1, m.croakT / 0.6) * Math.PI * 2) ** 2 * 1.1);
+      P.head.position.y += Math.sin(m.age * 3) * 0.05; // throat breathing
+    } else if (m.type === 'penguin') {
+      m.slide = (m.slide || 0) + (((m.state === 'flee') ? 1 : 0) - (m.slide || 0)) * Math.min(1, dt * 6);
+      const w = Math.sin(s * 1.6) * a * (1 - m.slide);
+      P.legL.rotation.x = w * 0.7; P.legR.rotation.x = -w * 0.7;
+      P.body.rotation.z = w * 0.22; P.head.rotation.z = -w * 0.12;                     // waddle
+      const flap = m.hurtT > 0 || m.slide > 0.5 ? Math.sin(m.age * 20) * 0.5 : 0;
+      P.wingL.rotation.z = 0.12 + Math.abs(w) * 0.25 + flap; P.wingR.rotation.z = -0.12 - Math.abs(w) * 0.25 - flap;
+      m.inner.rotation.x = m.slide * Math.PI / 2;                                        // belly slide
+      m.inner.position.y = m.slide * 0.18 * m.scale;
+      if (m.slide > 0.5) { P.legL.rotation.x = P.legR.rotation.x = 1.2; P.wingL.rotation.z = 0.9; P.wingR.rotation.z = -0.9; if (Math.random() < dt * 10) this.ctx.fx().burst(m.pos.x, m.pos.y + 0.05, m.pos.z, [0.92, 0.95, 1], 2, 1, { glow: false, grav: 6, life: 0.35 }); }
     } else {
       // Quadruped diagonal gait.
-      const legAmp = (m.type === 'yak' ? 0.6 : 0.75) * a;
+      const legAmp = ({ yak: 0.6, camel: 0.5, turtle: 0.45, deer: 0.85, fox: 0.85 }[m.type] || 0.75) * a;
       P.legFL.rotation.x = Math.sin(s) * legAmp; P.legBR.rotation.x = Math.sin(s) * legAmp;
       P.legFR.rotation.x = -Math.sin(s) * legAmp; P.legBL.rotation.x = -Math.sin(s) * legAmp;
       P.body.position.y += Math.abs(Math.sin(s)) * 0.45 * a;
@@ -767,13 +1106,32 @@ export class MobManager {
       if (P.tail) { P.tail.rotation.z = Math.sin(m.tailT) * (m.type === 'yak' ? 0.25 : 0.4); P.tail.rotation.x = m.type === 'boar' ? 0.3 : 0.1; }
       if (P.earL) { P.earL.rotation.z = tw(m.earL) * 0.6; P.earR.rotation.z = -tw(m.earR) * 0.6; }
       if (m.rider) { P.legFL.rotation.x *= 1.3; P.legBR.rotation.x *= 1.3; P.legFR.rotation.x *= 1.3; P.legBL.rotation.x *= 1.3; }
+      if (m.type === 'camel') { P.head.rotation.x += Math.sin(s) * 0.08 * a; P.body.rotation.z = Math.sin(s) * 0.06 * a; } // pacing sway
+      if (m.type === 'deer' && (m.state === 'flee' || m.netState === 3)) { // bounding gait, white tail up
+        const b = Math.abs(Math.sin(s * 0.5));
+        m.inner.position.y = b * 0.3 * m.scale; P.body.rotation.x = Math.cos(s * 0.5) * 0.18;
+        P.legFL.rotation.x = P.legFR.rotation.x = -0.9 * b; P.legBL.rotation.x = P.legBR.rotation.x = 0.9 * b;
+        P.tail.rotation.x = -1.3; P.head.rotation.x = -0.25;
+      }
+      if (m.type === 'fox') {
+        P.tail.rotation.x = 0.35 - a * 0.25; P.tail.rotation.y = Math.sin(m.age * 2) * 0.25;
+        if (m.state === 'stalk') { m.inner.position.y = -0.1 * m.scale; P.head.rotation.x = 0.35; P.tail.rotation.x = 0.1; P.earL.rotation.x = P.earR.rotation.x = -0.3; }
+        if (m.state === 'pounce') { P.legFL.rotation.x = P.legFR.rotation.x = -1.2; P.legBL.rotation.x = P.legBR.rotation.x = 1.1; P.body.rotation.x = -0.3; }
+      }
+      if (m.type === 'turtle') {
+        m.hideAmt = (m.hideAmt || 0) + (((m.state === 'hide' || m.state === 'freeze') ? 1 : 0) - (m.hideAmt || 0)) * Math.min(1, dt * 8);
+        const h = m.hideAmt;
+        P.head.position.z -= 3.8 * h; P.head.scale.setScalar((m.baby ? 1.45 : 1) * (1 - 0.4 * h)); P.tail.scale.setScalar(1 - h * 0.9);
+        for (const n of ['legFL', 'legFR', 'legBL', 'legBR']) { P[n].position.y += 1.6 * h; P[n].scale.setScalar(1 - 0.5 * h); }
+        m.inner.position.y = -0.1 * h * m.scale;
+      }
     }
     // Behaviour poses: sleeping, rooting, freezing, scratching, dust-bathing.
     const st = m.state;
-    m.sleepAmt += ((st === 'sleep' && !info.humanoid ? 1 : 0) - m.sleepAmt) * Math.min(1, dt * 2);
+    m.sleepAmt += ((st === 'sleep' && SLEEPERS.has(m.type) ? 1 : 0) - m.sleepAmt) * Math.min(1, dt * 2);
     if (m.sleepAmt > 0.01) {
       const k = m.sleepAmt;
-      m.inner.position.y = -({ yak: 0.5, boar: 0.32, sheep: 0.4, hen: 0.22, bunny: 0.1 }[m.type]) * k * m.scale;
+      m.inner.position.y = -({ yak: 0.5, boar: 0.32, sheep: 0.4, hen: 0.22, bunny: 0.1, deer: 0.5, fox: 0.2, camel: 0.8 }[m.type] || 0) * k * m.scale;
       for (const n of ['legFL', 'legFR', 'legL', 'legR']) if (P[n]) P[n].rotation.x = 1.45 * k;
       for (const n of ['legBL', 'legBR']) if (P[n]) P[n].rotation.x = (m.type === 'bunny' ? 0 : -1.45) * k;
       if (P.head) { P.head.rotation.x = 0.55 * k + Math.sin(m.age * 1.1) * 0.03; P.head.rotation.y = 0.5 * k * (m.id % 2 ? 1 : -1); }
@@ -783,7 +1141,7 @@ export class MobManager {
       if (Math.random() < dt * 0.25) this.ctx.fx().emit({ x: m.pos.x, y: m.pos.y + m.h + 0.1, z: m.pos.z, vx: 0.1, vy: 0.35, vz: 0, life: 1.6, color: [0.85, 0.9, 1], grav: 0, drag: 0, glow: false, size: 0.08 });
     }
     if (st === 'root' && P.head) { P.head.rotation.x = 0.85 + Math.sin(m.age * 15) * 0.12; P.head.rotation.y = Math.sin(m.age * 2.3) * 0.35; if (Math.random() < dt * 4) this.ctx.fx().burst(m.pos.x + Math.sin(m.yaw) * 0.8, m.pos.y + 0.1, m.pos.z + Math.cos(m.yaw) * 0.8, [0.45, 0.32, 0.2], 2, 1.2, { glow: false, grav: 9, life: 0.4 }); }
-    if (st === 'freeze') { if (P.earL) { P.earL.rotation.x = P.earR.rotation.x = -0.12; P.earL.rotation.z = -0.05; P.earR.rotation.z = 0.05; } m.inner.position.y = 0.03; if (P.body) P.body.rotation.x = -0.25; }
+    if (st === 'freeze' && m.type !== 'turtle') { if (P.earL) { P.earL.rotation.x = P.earR.rotation.x = -0.12; P.earL.rotation.z = -0.05; P.earR.rotation.z = 0.05; } m.inner.position.y = 0.03; if (P.body) P.body.rotation.x = -0.25; }
     if (st === 'scratch' && P.legL) { const k = Math.max(0, Math.sin(m.age * 11)); P.legL.rotation.x = -k * 1.1; P.legR.rotation.x = -Math.max(0, Math.sin(m.age * 11 + Math.PI)) * 1.1; if (k > 0.95 && Math.random() < 0.3) this.ctx.fx().burst(m.pos.x - Math.sin(m.yaw) * 0.3, m.pos.y + 0.05, m.pos.z - Math.cos(m.yaw) * 0.3, [0.5, 0.38, 0.25], 2, 1, { glow: false, grav: 9, life: 0.35 }); }
     if (st === 'dust' && P.body) {
       m.inner.position.y = -0.2 * m.scale; P.legL.rotation.x = P.legR.rotation.x = 1.4;
@@ -877,7 +1235,12 @@ export class MobManager {
     this.ctx.onKill && this.ctx.onKill(m);
     if (m.noDrop || m.baby) return;
     const mt = MEAT[m.type];
-    if (mt) { const n = mt[0] + Math.floor(Math.random() * (mt[1] - mt[0] + 1)); this.dropItem(m.status.burn ? IT.COOKED_MEAT : IT.RAW_MEAT, n, m.pos.x, m.pos.y + 0.5, m.pos.z, true); }
+    if (mt) {
+      // Each animal drops its own meat (already cooked if it died burning).
+      const raw = MEAT_OF[m.type] || IT.RAW_MEAT, cooked = raw === IT.RAW_MEAT ? IT.COOKED_MEAT : raw + 1;
+      const n = mt[0] + Math.floor(Math.random() * (mt[1] - mt[0] + 1));
+      this.dropItem(m.status.burn ? cooked : raw, n, m.pos.x, m.pos.y + 0.5, m.pos.z, true);
+    }
     if (m.type === 'shade') { this.dropItem(IT.GLOOM_DUST, 1 + Math.floor(Math.random() * 2), m.pos.x, m.pos.y + 0.8, m.pos.z, true); if (Math.random() < 0.3) this.dropItem(IT.COAL, 1, m.pos.x, m.pos.y + 0.8, m.pos.z, true); }
     if (m.type === 'thornback' && Math.random() < 0.5) this.dropItem(IT.STRING, 1 + Math.floor(Math.random() * 2), m.pos.x, m.pos.y + 0.6, m.pos.z, true);
   }
@@ -901,7 +1264,7 @@ export class MobManager {
 
   // ----- eggs -----
   hatchAt(x, y, z, type, baby = true, colors) {
-    if (type === 'random') type = ANIMALS[Math.floor(Math.random() * ANIMALS.length)];
+    if (type === 'random') type = LAND_ANIMALS[Math.floor(Math.random() * LAND_ANIMALS.length)];
     const it = colors || (ITEMS[Object.keys(ITEMS).find(k => ITEMS[k].mob === type)] || ITEMS[EGG]).colors;
     const mat = new THREE.MeshLambertMaterial({ color: it[0], emissive: new THREE.Color(it[1]).multiplyScalar(0.25) });
     const mesh = new THREE.Mesh(this.eggGeo, mat);
@@ -966,7 +1329,7 @@ export class MobManager {
   }
 
   // ----- network snapshot -----
-  stateCode(m) { return m.deadT >= 0 ? 5 : m.state === 'chase' || m.state === 'charge' ? 10 : m.state === 'graze' ? 2 : m.state === 'flee' ? 3 : m.love > 0 ? 4 : m.state === 'sleep' ? 6 : m.state === 'root' || m.state === 'scratch' ? 7 : m.state === 'freeze' ? 8 : m.state === 'dust' ? 9 : 0; }
+  stateCode(m) { return m.deadT >= 0 ? 5 : m.state === 'chase' || m.state === 'charge' ? 10 : m.state === 'graze' ? 2 : m.state === 'flee' ? 3 : m.love > 0 ? 4 : m.state === 'sleep' ? 6 : m.state === 'root' || m.state === 'scratch' ? 7 : m.state === 'freeze' || m.state === 'hide' ? 8 : m.state === 'dust' ? 9 : 0; }
   snapshot() {
     const out = [];
     for (const m of this.mobs.values()) out.push([m.id, MOB_TYPES.indexOf(m.type), +m.pos.x.toFixed(2), +m.pos.y.toFixed(2), +m.pos.z.toFixed(2), +m.yaw.toFixed(2), this.stateCode(m), (m.baby ? 1 : 0) | (m.sheared ? 2 : 0) | (m.hurtT > 0 ? 4 : 0) | (m.status.freeze ? 8 : 0) | (m.status.web ? 16 : 0) | (m.status.burn ? 32 : 0) | (m.status.stun ? 64 : 0), m.woolIdx, m.rider || 0]);

@@ -165,7 +165,7 @@ export class Net {
   update(dt) {
     if (!this.online) return;
     this.sendT += dt; this.timeT += dt;
-    if (this.sendT >= 1 / 15) {
+    if (this.sendT >= 1 / 20) {
       this.sendT = 0;
       const s = this.h.getState();
       if (this.role === 'host') this.broadcast({ t: 'state', id: 'host', s });

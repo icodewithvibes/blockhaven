@@ -21,6 +21,7 @@ A light, online voxel sandbox built to run well on Chromebooks (ARM Mali GPUs, W
 - Standard 64×64 and legacy 64×32 skins: upload, paste, drag-and-drop, or load from a URL.
 - Creative and survival modes, inventory and crafting, chat.
 - Online play, peer-to-peer over WebRTC (PeerJS). One player opens the world to friends and shares the 5-letter code.
+- Hero battles online: every punch, beam, projectile, shockwave and construct can hit other players. Health bars over heads, damage numbers, hit markers, a damage-direction ring, front-only blocking, stun/freeze/burn/web effects (stuns have a short immunity after), knockouts with a kill feed and streaks, and a 3-second respawn with a spawn shield. The host can turn it off with /pvp off.
 
 ## Controls
 WASD move · Space jump / fly up · Shift sneak / fly down · R or double-tap W sprint · F G C X hero abilities · E inventory, crafting, block index · click a villager to talk · T chat · V camera · Esc menu.

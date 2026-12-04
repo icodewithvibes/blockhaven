@@ -12,7 +12,8 @@ import { playSound, playTone, setVolume, resumeAudio } from './audio.js';
 import { hashStr } from './noise.js';
 import { ITEMS, ITEM_LIST, EGG, isItem, nameOf, addItemIcons, IT, maxStack } from './items.js';
 import { Survival, HUD_ICONS, FOOD_MAX, AIR_MAX } from './survival.js';
-import { MobManager, MOB_INFO } from './mobs.js';
+import { MobManager, MOB_INFO, CREATURES } from './mobs.js';
+import { Journey } from './journey.js';
 import { FX, AfterImages } from './fx.js';
 import { Powers, PowerTrail, POWERS, KITS, ABILITIES, KEYS, kitId, skinColor, powerColor, playVis } from './powers.js';
 import { Sky } from './sky.js';
@@ -22,6 +23,7 @@ import { Watchers } from './watchers.js';
 import { chestLoot, doomPos, ITEM_DOOM_SHARD, structuresIn, villagePlan, inVillage } from './structures.js';
 import { hash3 } from './noise.js';
 import { Talk } from './talk.js';
+import { Arena } from './pvp.js';
 import { SpaceView, PLANETS, SPACE_Y, GRAVITY, DIM_NAMES, alienPos, alienSpots, alienProfile, alienTree } from './space.js';
 
 THREE.ColorManagement.enabled = false;
@@ -127,15 +129,16 @@ const powerCtx = {
   toast: m => toast(m),
   ghost: () => afterImages.spawn(localModel, myColor()),
   scene,
-  mobRay: (o, d, max) => { const a = mobs.raycast(o, d, max), b = bosses.raycast(o, d, max); return !a ? b : !b ? a : a.dist < b.dist ? a : b; },
+  mobRay: (o, d, max) => { let best = null; for (const h of [mobs.raycast(o, d, max), bosses.raycast(o, d, max), arena.ray(o, d, max)]) if (h && (!best || h.dist < best.dist)) best = h; return best; },
   mobsNear: (x, y, z, r) => {
     const out = [];
     for (const m of mobs.mobs.values()) if (m.deadT < 0 && Math.hypot(m.pos.x - x, m.pos.y + (m.h || 1) / 2 - y, m.pos.z - z) < r + 0.4) out.push(m);
-    return out.concat(bosses.near(x, y, z, r));
+    return out.concat(bosses.near(x, y, z, r), arena.near(x, y, z, r));
   },
-  hitMob: (m, dmg, knock, from) => (m.isBoss ? bossAct : mobAct)(m, 'hit', { dmg, knock, from }),
-  statusMob: (m, st, t) => (m.isBoss ? bossAct : mobAct)(m, 'status', { s: st, t }),
-  pullMob: (m, to) => { if (!m.isBoss) mobAct(m, 'pull', { to: [to.x, to.y, to.z] }); },
+  hitMob: (m, dmg, knock, from) => m.isPlayer ? arena.hit(m, dmg, knock, from) : (m.isBoss ? bossAct : mobAct)(m, 'hit', { dmg, knock, from }),
+  statusMob: (m, st, t) => m.isPlayer ? arena.status(m, st, t) : (m.isBoss ? bossAct : mobAct)(m, 'status', { s: st, t }),
+  pullMob: (m, to) => { if (m.isPlayer) arena.pull(m, to); else if (!m.isBoss) mobAct(m, 'pull', { to: [to.x, to.y, to.z] }); },
+  canAct: () => arena.canAct(),
   hurtMobsNear: (x, y, z, r, dmg, knock) => { for (const m of powerCtx.mobsNear(x, y, z, r)) powerCtx.hitMob(m, dmg, knock, [x, y, z]); },
   timeScale: v => { G.timeScale = v; },
   setModelScale: v => { localModel.root.scale.setScalar(v); },
@@ -160,6 +163,16 @@ function setOverlay(name, on) {
 }
 function clearOverlays() { for (const el of Object.values(ovEls)) el.classList.remove('on', 'pulse'); }
 const powers = new Powers(powerCtx);
+const arena = new Arena({
+  net: { get online() { return net.online; }, get role() { return net.role; }, get myId() { return net.myId; }, sendCustom: m => net.sendCustom(m) },
+  me: () => G.player, myName: () => settings.name || 'Player', remotes: () => G.remotes, scene, fx, camera, powers,
+  mode: () => G.mode, state: () => G.state,
+  hurtSurvival: (n, why) => { G.deathWhy = why; damage(n); },
+  knockLocal: (from, knock) => { const p = G.player, dx = p.pos.x - from.x, dz = p.pos.z - from.z, l = Math.hypot(dx, dz) || 1; p.vel.x += dx / l * knock; p.vel.z += dz / l * knock; p.vel.y = Math.max(p.vel.y, Math.min(12, knock * 0.45)); const h = Math.hypot(p.vel.x, p.vel.z); if (h > 20) { p.vel.x *= 20 / h; p.vel.z *= 20 / h; } p.ballistic = true; },
+  shake: a => powerCtx.shake(a), toast: m => toast(m), chat: t => addChat(null, t),
+  spawnPoint: () => { const s = G.world.findSpawn(); return new THREE.Vector3(s.x + (Math.random() - 0.5) * 16, s.y + 1, s.z + (Math.random() - 0.5) * 16); },
+});
+window.__arena = arena;
 const mobs = new MobManager(scene, {
   world: () => G.world, fx: () => fx,
   players: () => {
@@ -216,6 +229,7 @@ const bosses = new BossManager(scene, {
 const watchers = new Watchers(scene, { world: () => G.world, player: () => G.player });
 function bossSay(text) { addChat(null, text); toast(text); }
 function onBossDown(type) {
+  journey.bossDown(type);
   playTone(392, 0.25, 'square', 0.07); setTimeout(() => playTone(523, 0.25, 'square', 0.07), 220); setTimeout(() => playTone(784, 0.6, 'square', 0.07), 440);
   if (type === 'doom') setTimeout(() => bossSay('★ You defeated DOOM! Latveria is free. Grab his mask — you earned it. ★'), 2500);
 }
@@ -346,7 +360,7 @@ const net = new Net({
   getState: () => {
     const p = G.player;
     const s = { p: [+p.pos.x.toFixed(2), +p.pos.y.toFixed(2), +p.pos.z.toFixed(2)], y: +p.yaw.toFixed(3), pi: +p.pitch.toFixed(3), sn: p.sneak ? 1 : 0, sw: G.swingCount,
-      tk: powers.trailKind(p), po: G.riding ? 'sit' : powers.pose(p), pr: powers.prop(), mk: G.mask ? 1 : 0, c: myColor().map(v => +v.toFixed(2)), h: heldItemId(), sz: +(p.sizeMul || 1).toFixed(2) };
+      tk: powers.trailKind(p), po: G.riding ? 'sit' : powers.pose(p), pr: powers.prop(), ar: arena.netState(), mk: G.mask ? 1 : 0, c: myColor().map(v => +v.toFixed(2)), h: heldItemId(), sz: +(p.sizeMul || 1).toFixed(2) };
     if (G.riding) { const m = G.riding; s.rd = [m.id, +m.pos.x.toFixed(2), +m.pos.y.toFixed(2), +m.pos.z.toFixed(2), +m.yaw.toFixed(2)]; }
     return s;
   },
@@ -359,7 +373,8 @@ const net = new Net({
     r.t.set(s.p[0], s.p[1], s.p[2]); r.yaw = s.y; r.pitch = s.pi; r.sneak = !!s.sn;
     if (s.sw !== r.sw) { r.sw = s.sw; r.swingNow = true; }
     if (!r.seen) { r.pos.copy(r.t); r.seen = true; }
-    r.tk = s.tk || null; r.pose = s.po || null; r.prop = s.pr || null; r.mask = !!s.mk; r.col = Array.isArray(s.c) ? s.c : [1, 1, 1]; r.holding = s.h || 0;
+    r.tk = s.tk || null; r.pose = s.po || null; r.prop = s.pr || null; r.ar = s.ar && typeof s.ar === 'object' ? s.ar : null;
+    const now = performance.now(); if (r.lastT) { const dtr = Math.max(0.03, (now - r.lastT) / 1000); r.tv = (r.tv || new THREE.Vector3()).set((s.p[0] - r.prevP[0]) / dtr, (s.p[1] - r.prevP[1]) / dtr, (s.p[2] - r.prevP[2]) / dtr); if (r.tv.length() > 60) r.tv.set(0, 0, 0); } r.lastT = now; r.prevP = s.p.slice(); r.mask = !!s.mk; r.col = Array.isArray(s.c) ? s.c : [1, 1, 1]; r.holding = s.h || 0;
     const sz = Math.max(0.1, Math.min(4, +s.sz || 1)); if (r.model.root.scale.x !== sz) r.model.root.scale.setScalar(sz);
     // Remote rider drives the animal they're on (host is authoritative for everything else).
     if (s.rd && mobs.authority) { const m = mobs.mobs.get(s.rd[0]); if (m) { m.rider = id; m.pos.set(s.rd[1], s.rd[2], s.rd[3]); m.yaw = s.rd[4]; } }
@@ -393,12 +408,13 @@ function addRemote(id, name, skin, slim) {
   G.remotes.set(id, r);
   if (skin) applyRemoteSkin(r, skin, slim);
 }
-function removeRemote(id) { const r = G.remotes.get(id); if (!r) return; scene.remove(r.model.root); afterImages.disposeFor(r.model); if (r.trail) r.trail.dispose(); r.model.dispose(); G.remotes.delete(id); }
+function removeRemote(id) { const r = G.remotes.get(id); if (!r) return; arena.removeRemote(id); scene.remove(r.model.root); afterImages.disposeFor(r.model); if (r.trail) r.trail.dispose(); r.model.dispose(); G.remotes.delete(id); }
 
 // Messages for effects, animals and item drops.
 function onCustom(m, from) {
   switch (m.t) {
     case 'fx': playRemoteFx(m); return true;
+    case 'pvp': return arena.onMsg(m, from);
     case 'drop': { const d = m.d; if (d && !mobs.drops.has(d.id)) mobs.createDrop(d.id, d.item, d.count, d.x, d.y, d.z, d.v, d.extra); return true; }
     case 'pickup': mobs.removeDrop(m.id); return true;
     case 'mobs': if (!mobs.authority) mobs.applySnapshot(m.l); return false;
@@ -406,7 +422,7 @@ function onCustom(m, from) {
     case 'mobspawn': if (mobs.authority) mobs.hatchAt(m.x, m.y, m.z, m.type, !!m.baby); return false;
     case 'boss': if (!bosses.authority && Array.isArray(m.l)) bosses.applySnapshot(m.l); return false;
     case 'bossact': { const b = bosses.list.get(m.id); if (b && bosses.authority) bossAct(b, m.act, m.o || {}); return false; }
-    case 'phurt': if (net.online && m.to === net.myId) hurtLocal(+m.n || 1, Array.isArray(m.f) ? new THREE.Vector3(...m.f) : null, +m.k || 0); return false;
+    case 'phurt': if (net.online && m.to === net.myId) { hurtLocal(+m.n || 1, Array.isArray(m.f) ? new THREE.Vector3(...m.f) : null, +m.k || 0); return false; } return true;
     case 'say': if (typeof m.text === 'string') bossSay(m.text.slice(0, 200)); return true;
     case 'bossdown': onBossDown(m.type); return true;
     case 'summon': if (bosses.authority && ['golem', 'queen', 'doom'].includes(m.kind)) bosses.summon(m.kind, m.x | 0, m.y | 0, m.z | 0); return false;
@@ -491,7 +507,7 @@ function saveWorld() {
   const data = {
     v: 1, seed: G.seed, mode: G.mode, time: G.time, edits: [], inv: G.inv.toJSON(), mobs: G.dim === 'earth' ? mobs.serialize() : G.dimMobs.earth || [],
     player: { x: p.pos.x, y: p.pos.y, z: p.pos.z, yaw: p.yaw, pitch: p.pitch, flying: p.flying, health: p.health }, surv: surv.toJSON(), furnaces: [...G.furnaces],
-    talk: talk.toJSON(), dim: G.dim, earthPos: G.earthPos, mask: !!G.mask,
+    talk: talk.toJSON(), dim: G.dim, earthPos: G.earthPos, journey: journey.toJSON(), mask: !!G.mask,
   };
   const dims = { ...G.dimEdits, [G.dim]: G.world.serializeEdits() };
   data.edits = dims.earth || []; delete dims.earth; delete dims.space; data.dims = dims;
@@ -504,7 +520,7 @@ function startWorld(o) {
   if (G.world) G.world.dispose();
   G.seed = o.seed >>> 0; G.mode = o.mode || 'creative'; G.time = o.time ?? 0.3;
   G.dim = o.dim && o.dim !== 'space' ? o.dim : 'earth'; G.dimEdits = { ...(o.dims || {}), earth: o.edits || [] }; G.dimMobs = {}; G.earthPos = o.earthPos || null; G.reentry = !!o.reentry; G.reentryT = 0; G.transT = 0;
-  talk.close(); talk.load(o.talk); setMask(!!o.mask, true);
+  talk.close(); talk.load(o.talk); journey.load(o.journey); setMask(!!o.mask, true);
   G.world = new World(G.seed, scene, mats, G.dim);
   G.world.renderDist = settings.renderDist;
   G.world.loadEdits(G.dimEdits[G.dim]);
@@ -646,6 +662,8 @@ function updateInteraction(dt) {
     if (G.breakCD <= 0) {
       const p = G.player, pu = powers.punch(), strong = pu.big, held = heldItemId(), tool = ITEMS[held] && ITEMS[held].kind === 'tool' ? ITEMS[held] : null;
       if (mh.mob.info.npc && !G.keyPlace) { /* don't punch people by accident: a click talks */ talkTo(mh.mob); G.breakCD = 0.5; G.mouseL = false; return; }
+      if (!arena.canAct()) { G.mouseL = false; return; }
+      powers.lastAbility = tool ? nameOf(held) : 'punch';
       powerCtx.hitMob(mh.mob, pu.dmg + (tool ? tool.dmg - 1 : 0), pu.knock, [p.pos.x, p.pos.y, p.pos.z]);
       if (tool && G.mode === 'survival' && G.inv.wear(tool.tool === 'sword' ? 1 : 2)) toolBroke(held);
       surv.exhaust(0.1);
@@ -1137,7 +1155,8 @@ function runCommand(a) {
     case 'gamemode': case 'gm': setMode(/^(s|survival|0)$/.test(a[1]) ? 'survival' : 'creative'); break;
     case 'tp': if (a.length >= 4) { p.pos.set(+a[1], +a[2], +a[3]); p.vel.set(0, 0, 0); addChat(null, 'Teleported.'); } break;
     case 'seed': addChat(null, 'Seed: ' + G.seed); break;
-    default: addChat(null, 'Commands: /time day|night, /gamemode creative|survival, /tp x y z, /seed');
+    case 'pvp': arena.setRule(a[1] ? !/^(off|0|false)$/.test(a[1]) : !arena.enabled); break;
+    default: addChat(null, 'Commands: /time day|night, /gamemode creative|survival, /tp x y z, /seed, /pvp on|off');
   }
 }
 
@@ -1489,7 +1508,10 @@ function updateParticles(dt) {
 function updateRemotes(dt) {
   for (const r of G.remotes.values()) {
     const before = r.pos.clone();
-    r.pos.lerp(r.t, Math.min(1, dt * 12));
+    // Aim slightly ahead along the last known velocity so fast heroes don't trail behind their real spot.
+    const ahead = r.tv && r.lastT ? Math.min(0.12, (performance.now() - r.lastT) / 1000) : 0;
+    const goal = ahead ? r.t.clone().addScaledVector(r.tv, ahead) : r.t;
+    if (r.pos.distanceTo(goal) > 12) r.pos.copy(goal); else r.pos.lerp(goal, Math.min(1, dt * 14));
     const dx = r.pos.x - before.x, dz = r.pos.z - before.z;
     const sp = Math.hypot(dx, dz) / Math.max(dt, 1e-4);
     r.speed += (sp - r.speed) * Math.min(1, dt * 10);
@@ -1559,7 +1581,8 @@ function frame(now) {
   if (G.state === 'playing' || G.state === 'dead') {
     G.time = (G.time + dt / 900) % 1;
     const active = G.state === 'playing' && (document.pointerLockElement === canvas || G.testInput);
-    const input = active ? (G.testKeys || readInput()) : { fwd: 0, strafe: 0, jump: false, sneak: false, sprint: false };
+    const input = arena.filterInput(active ? (G.testKeys || readInput()) : { fwd: 0, strafe: 0, jump: false, sneak: false, sprint: false });
+    arena.update(dt);
     if (w.isLoaded(p.pos.x, p.pos.z) && G.state === 'playing') {
       if (G.mode !== 'creative' && !p.canFly) p.flying = false;
       if (G.mode === 'survival' && !surv.canSprint()) { input.sprint = false; p.sprint = false; }
@@ -1570,7 +1593,7 @@ function frame(now) {
     }
     if (G.dim === 'space' && G.state === 'playing') spaceFly(dt, input);
     checkSpace(dt);
-    talk.update(dt); updateBubbles(dt); chatter(dt); renderQuests(dt);
+    talk.update(dt); updateBubbles(dt); chatter(dt); renderQuests(dt); journey.update(dt);
     updateInteraction(dt);
     updateSurvival(dt);
     tickFurnaces(dt);
@@ -1668,6 +1691,7 @@ const HEART = (() => {
 
 // ---------------- Guide ----------------
 const GUIDE = {
+  Journey: () => journey.guideHTML(),
   Controls: () => `
     <h3>Moving</h3><p><b>WASD</b> move · <b>Space</b> jump / swim up · <b>Shift</b> sneak / fly down · <b>Double-tap W</b> or hold <b>R</b> to sprint · <b>Double-tap Space</b> to fly (Creative, or heroes who fly)</p>
     <h3>Breaking &amp; placing (Chromebook friendly)</h3>
@@ -1689,7 +1713,8 @@ const GUIDE = {
   },
   World: () => `
     <h3>Biomes</h3><p>Plains, forests, birch woods, swamps, taiga, snowy taiga, desert, badlands, savanna and jungle. Each has its own trees, plants, animals and weather in the air.</p>
-    <h3>Animals</h3><p>Animals graze, sleep at night, stick together in herds and run when you sprint at them or hurt one. Hold leaves and they'll follow you; feed two to make a baby. Right-click (or Place mode) a horse to ride it.</p>
+    <h3>Animals</h3><p>Animals graze, sleep at night, stick together in herds and run when you sprint at them or hurt one. Hold leaves and they'll follow you; feed two to make a baby. Right-click (or Place mode) a boar, yak or camel to ride it. Each animal drops its own meat: cook it in a furnace for a much better meal.</p>
+    ${CREATURES.map(([n, where, what]) => `<div class="ab-line"><b>${n}</b> <span class="who">(${where})</span> ${what}</div>`).join('')}
     <h3>Treasure</h3><p>Chests hide in towers, desert temples, jungle hives, stone circles, buried dungeons and libraries. Click or right-click a chest to take its loot.</p>
     <h3>Night</h3><p>When the sun goes down... keep an eye on the tree line. It's probably nothing.</p>`,
   Survival: () => `
@@ -1718,7 +1743,7 @@ const GUIDE = {
     <p>• The tall figures at night don't hurt you. They just watch. Try walking toward one.</p>
     <p>• Spider-sense tingles when something is about to strike, or when something is watching.</p>`,
 };
-let guideTab = 'Controls';
+let guideTab = 'Journey';
 function renderGuide() {
   $('guideTabs').innerHTML = Object.keys(GUIDE).map(k => `<button class="${k === guideTab ? 'sel' : ''}" data-tab="${k}">${k}</button>`).join('');
   $('guideBody').innerHTML = GUIDE[guideTab](); $('guideBody').scrollTop = 0;
@@ -1767,6 +1792,12 @@ const talk = new Talk({
   relock: () => { if (G.state === 'playing') lockPointer(); },
   blip: (m, small) => { const al = m && m.type === 'alien'; playTone((al ? 520 : m && m.kid ? 640 : 260) + Math.random() * (al ? 260 : 90), small ? 0.035 : 0.07, al ? 'sine' : 'square', small ? 0.022 : 0.035); },
   click: () => playTone(880, 0.03, 'square', 0.03), playerPos: () => G.player.pos,
+});
+const journey = new Journey({
+  scene, world: () => G.world, dim: () => G.dim, pos: () => G.player.pos, look: () => lookDir(new THREE.Vector3()),
+  playing: () => G.state === 'playing' && !!G.world, toast, sound: big => questSound(big), save: () => saveSoon(),
+  alienPos: () => (G.dim === 'earth' ? alienPos(G.seed, G.world) : null),
+  talkedToVillager: () => Object.keys(talk.state.met || {}).some(k => k.startsWith('v:') || k.startsWith('k:')),
 });
 function talkTo(m) { if (talk.open || G.state !== 'playing') return; G.mouseL = G.mouseR = false; talk.talk(m); }
 function npcHurt(m) {

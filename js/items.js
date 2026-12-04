@@ -12,6 +12,14 @@ const defs = [
   [104, 'Sheep Spawn Egg', 'spawn', 'sheep', ['#ececec', '#8a7a70']],
   [105, 'Bunny Spawn Egg', 'spawn', 'bunny', ['#c8a888', '#ffffff']],
   [106, 'Mystery Egg', 'spawn', 'random', ['#6a3aa8', '#ffd23a']],
+  [107, 'Deer Spawn Egg', 'spawn', 'deer', ['#9a6a42', '#f4f0e8']],
+  [108, 'Fox Spawn Egg', 'spawn', 'fox', ['#d8692a', '#f6f0e4']],
+  [109, 'Frog Spawn Egg', 'spawn', 'frog', ['#5a9a3a', '#e8e070']],
+  [114, 'Turtle Spawn Egg', 'spawn', 'turtle', ['#4a6a3a', '#c8b878']],
+  [115, 'Camel Spawn Egg', 'spawn', 'camel', ['#c89a5a', '#6a5030']],
+  [116, 'Penguin Spawn Egg', 'spawn', 'penguin', ['#1e2230', '#f0a020']],
+  [117, 'Fish Spawn Egg', 'spawn', 'fish', ['#e8803a', '#5a8ac8']],
+  [118, 'Butterfly Spawn Egg', 'spawn', 'butterfly', ['#f08a20', '#5ab0f0']],
   [110, 'Doom Shard', 'shard', null, ['#3dff6a', '#0b5a22']],
   [111, 'Golem Heart', 'trophy', null, ['#ff8a2a', '#6a6a70']],
   [112, 'Queen\x27s Fang', 'trophy', null, ['#f2efe0', '#7a1a6a']],
@@ -24,7 +32,12 @@ export const IT = {
   STICK: 120, COAL: 121, IRON_INGOT: 122, GOLD_INGOT: 123, DIAMOND: 124, SEEDS: 125, WHEAT: 126, GLOOM_DUST: 127, STRING: 128,
   APPLE: 130, BREAD: 131, RAW_MEAT: 132, COOKED_MEAT: 133, GOLDEN_APPLE: 134, SPACE_SNACK: 135, MOON_CHEESE: 136, BERRIES: 137,
   STAR_CHART: 138, ROCKET_FUEL: 139,
+  // Each animal drops its own meat (raw id, cooked id = raw + 1).
+  RAW_CHICKEN: 170, COOKED_CHICKEN: 171, RAW_PORK: 172, COOKED_PORK: 173, RAW_YAK: 174, YAK_STEAK: 175, RAW_MUTTON: 176, COOKED_MUTTON: 177,
+  RAW_RABBIT: 178, COOKED_RABBIT: 179, RAW_VENISON: 180, COOKED_VENISON: 181, RAW_CAMEL: 182, COOKED_CAMEL: 183, RAW_FISH: 184, COOKED_FISH: 185,
 };
+// Which raw meat each animal drops.
+export const MEAT_OF = { hen: IT.RAW_CHICKEN, boar: IT.RAW_PORK, yak: IT.RAW_YAK, sheep: IT.RAW_MUTTON, bunny: IT.RAW_RABBIT, deer: IT.RAW_VENISON, camel: IT.RAW_CAMEL, fish: IT.RAW_FISH, penguin: IT.RAW_FISH };
 const MAT = [
   [IT.STICK, 'Stick', 'stick', ['#9a6a3a', '#6a4424']], [IT.COAL, 'Coal', 'lump', ['#2a2a2e', '#56565e']],
   [IT.IRON_INGOT, 'Iron Ingot', 'ingot', ['#d8d8dc', '#9a9aa2']], [IT.GOLD_INGOT, 'Gold Ingot', 'ingot', ['#ffd84a', '#c89a1a']],
@@ -39,6 +52,14 @@ const FOOD = [
   [IT.APPLE, 'Apple', 'apple', ['#e23a2a', '#7a1a10'], 4, 2.4], [IT.BREAD, 'Bread', 'bread', ['#c88a3a', '#8a5a1a'], 5, 6],
   [IT.RAW_MEAT, 'Raw Meat', 'meat', ['#e87a7a', '#f4e0d0'], 3, 1.8], [IT.COOKED_MEAT, 'Cooked Meat', 'meat', ['#9a5a2a', '#f4e0d0'], 8, 12.8],
   [IT.GOLDEN_APPLE, 'Golden Apple', 'apple', ['#ffd84a', '#b8901a'], 4, 9.6], [IT.SPACE_SNACK, 'Space Snack', 'can', ['#7aff9a', '#2a8a4a'], 6, 8],
+  [IT.RAW_CHICKEN, 'Raw Chicken', 'drumstick', ['#f4c8b8', '#fff4e8'], 2, 1.2], [IT.COOKED_CHICKEN, 'Cooked Chicken', 'drumstick', ['#c87a32', '#fff4e8'], 6, 7.2],
+  [IT.RAW_PORK, 'Raw Porkchop', 'chop', ['#f0a0a0', '#fff0e8'], 3, 1.8], [IT.COOKED_PORK, 'Cooked Porkchop', 'chop', ['#b8743a', '#f4dca8'], 8, 12.8],
+  [IT.RAW_YAK, 'Raw Yak', 'steak', ['#c8383a', '#f4e4d8'], 3, 1.8], [IT.YAK_STEAK, 'Yak Steak', 'steak', ['#7a4220', '#d8b070'], 8, 12.8],
+  [IT.RAW_MUTTON, 'Raw Mutton', 'chop', ['#d85a5a', '#f8f0e0'], 2, 1.2], [IT.COOKED_MUTTON, 'Cooked Mutton', 'chop', ['#9a5428', '#ead4a8'], 6, 9.6],
+  [IT.RAW_RABBIT, 'Raw Rabbit', 'leg', ['#f0b0a0', '#fff4ec'], 3, 1.8], [IT.COOKED_RABBIT, 'Cooked Rabbit', 'leg', ['#b0683a', '#f0dcb0'], 5, 6],
+  [IT.RAW_VENISON, 'Raw Venison', 'steak', ['#a82a30', '#f0d8c8'], 3, 1.8], [IT.COOKED_VENISON, 'Venison Steak', 'steak', ['#6a3a1a', '#c8a060'], 8, 12.8],
+  [IT.RAW_CAMEL, 'Raw Camel', 'steak', ['#c8504a', '#f8e8c8'], 3, 1.8], [IT.COOKED_CAMEL, 'Camel Roast', 'steak', ['#8a4e26', '#e8c888'], 8, 11],
+  [IT.RAW_FISH, 'Raw Fish', 'fish', ['#8ab0c8', '#e8f0f4'], 2, 0.4], [IT.COOKED_FISH, 'Cooked Fish', 'fish', ['#c8904a', '#f4e4c0'], 5, 6],
   [IT.MOON_CHEESE, 'Moon Cheese', 'cheese', ['#f4e27a', '#c8a83a'], 6, 7], [IT.BERRIES, 'Sweet Berries', 'berries', ['#d82a5a', '#3a8a2a'], 2, 1.2],
 ];
 for (const [id, name, shape, colors, food, sat] of FOOD) ITEMS[id] = { id, name, kind: 'food', shape, colors, food, sat, stack: 64 };
@@ -127,6 +148,33 @@ function drawItem(g, it) {
     case 'apple': disc(8, 9, 5, c0, c1); P(8, 3, '#5a3a1a'); P(8, 4, '#5a3a1a'); P(9, 3, '#4aa83a'); P(10, 2, '#4aa83a'); P(6, 7, '#ffffff'); break;
     case 'bread': for (let y = 6; y < 12; y++) for (let x = 2; x < 14; x++) if (((x - 8) / 6) ** 2 + ((y - 9) / 3.2) ** 2 < 1) P(x, y, y > 9 ? c1 : c0); for (const x of [5, 8, 11]) P(x, 7, '#e8b870'); break;
     case 'meat': disc(9, 7, 4, c0, it.id === 133 ? '#6a3a1a' : '#c85a5a'); line(3, 13, 6, 10, c1); P(2, 14, c1); P(3, 14, c1); P(2, 13, c1); break;
+    case 'drumstick': { // meaty end top-right, bone bottom-left
+      const cooked = it.name.startsWith('Cooked');
+      for (let y = 2; y < 11; y++) for (let x = 6; x < 15; x++) { const d = ((x - 10) / 4.4) ** 2 + ((y - 6) / 4) ** 2; if (d < 1) P(x, y, d > 0.6 && x + y > 15 ? (cooked ? '#8a4a1a' : '#e0a090') : c0); }
+      P(9, 4, cooked ? '#f0b060' : '#ffe8e0'); P(10, 4, cooked ? '#f0b060' : '#ffe8e0'); P(8, 5, cooked ? '#e09a48' : '#fff');
+      line(3, 12, 7, 9, c1); line(4, 13, 7, 10, '#e0d4c0'); P(2, 12, c1); P(2, 13, c1); P(3, 14, c1); P(4, 14, c1); break;
+    }
+    case 'chop': {
+      const cooked = /Cooked/.test(it.name);
+      for (let y = 3; y < 13; y++) for (let x = 2; x < 13; x++) { const d = ((x - 7) / 5.4) ** 2 + ((y - 8) / 4.6) ** 2; if (d < 1) P(x, y, d > 0.62 ? c1 : (x * 7 + y * 3) % 5 === 0 ? (cooked ? '#8a4a1a' : '#e07878') : c0); }
+      for (let y = 6; y < 10; y++) P(12, y, '#f4f0e0'); P(13, 7, '#f4f0e0'); P(13, 8, '#e0d8c4'); P(14, 7, '#f4f0e0');
+      if (cooked) { line(4, 6, 9, 11, '#6a3410'); line(6, 5, 10, 9, '#6a3410'); } break;
+    }
+    case 'steak': {
+      const cooked = !it.name.startsWith('Raw');
+      for (let y = 3; y < 13; y++) for (let x = 2; x < 14; x++) { const d = ((x - 8) / 6) ** 2 + ((y - 8) / 4.6) ** 2 + (x < 6 && y < 6 ? 0.4 : 0); if (d < 1) P(x, y, d > 0.68 ? c1 : c0); }
+      for (const [x, y] of [[6, 7], [9, 9], [10, 6], [7, 10]]) P(x, y, cooked ? '#4a2410' : '#e86a6a');
+      if (cooked) { line(4, 7, 8, 11, '#3a1a08'); line(7, 5, 11, 9, '#3a1a08'); } else { line(5, 8, 10, 8, '#f0e0d0'); } break;
+    }
+    case 'leg': {
+      for (let y = 5; y < 14; y++) for (let x = 2; x < 11; x++) { const d = ((x - 6) / 4) ** 2 + ((y - 9.5) / 4.2) ** 2; if (d < 1) P(x, y, d > 0.6 ? c1 : c0); }
+      line(9, 6, 13, 2, '#f0e8d8'); P(14, 1, '#f0e8d8'); P(13, 1, '#f0e8d8'); P(14, 2, '#d8ccb8'); P(5, 8, '#ffffff'); break;
+    }
+    case 'fish': {
+      for (let y = 5; y < 12; y++) for (let x = 3; x < 12; x++) { const d = ((x - 7.5) / 4.6) ** 2 + ((y - 8.5) / 3.2) ** 2; if (d < 1) P(x, y, y > 9 ? c1 : c0); }
+      for (let y = 5; y < 13; y++) { const w = Math.abs(y - 8.5); if (w < 3.6) { P(12, y, c0); if (w > 1) P(13, y, c0); if (w > 2.2) P(14, y, c0); } }
+      P(5, 7, '#111'); line(7, 6, 9, 6, it.name.startsWith('Raw') ? '#5a7a98' : '#8a5a28'); break;
+    }
     case 'cheese': for (let y = 5; y < 12; y++) for (let x = 2; x < 14; x++) if (x - 2 >= (11 - y) * 1.6) P(x, y, y === 5 + Math.floor((x - 2) / 1.6) ? '#fff6b0' : c0); for (const [x, y] of [[9, 9], [12, 8], [7, 10]]) P(x, y, c1); break;
     case 'berries': for (const [x, y] of [[6, 8], [9, 7], [8, 10], [11, 10]]) disc(x, y, 1, c0); line(8, 3, 9, 6, c1); P(10, 3, c1); break;
     default: disc(8, 8, 5, c0, c1);

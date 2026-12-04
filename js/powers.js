@@ -436,6 +436,8 @@ export class Powers {
   // ---- input ----
   press(slot = 0) {
     const name = this.kit.ab[slot]; if (!name) return;
+    if (this.ctx.canAct && !this.ctx.canAct() && !this.on[slot]) return this.denied();
+    this.lastAbility = name;
     const def = A[name];
     if (def.type === 'toggle' || def.type === 'timed') {
       if (this.on[slot]) { this.toggleOff(slot); this.on[slot] = false; this.cds[slot] = def.type === 'timed' ? def.cd : def.cd; this.applyToPlayer(); return; }
@@ -470,7 +472,7 @@ export class Powers {
     for (let i = 0; i < 4; i++) {
       this.cds[i] = Math.max(0, this.cds[i] - dt);
       if (this.on[i] && A[this.kit.ab[i]].type === 'timed') { this.timedT[i] -= dt; if (this.timedT[i] <= 0) { this.toggleOff(i); this.on[i] = false; this.cds[i] = A[this.kit.ab[i]].cd; this.applyToPlayer(); } }
-      if (this.held[i]) this.holdTick(this.kit.ab[i], dt);
+      if (this.held[i]) { if (this.ctx.canAct && !this.ctx.canAct()) this.release(i); else { this.lastAbility = this.kit.ab[i]; this.holdTick(this.kit.ab[i], dt); } }
     }
     this.castT = Math.max(0, this.castT - dt);
     if (this.propHideT > 0) this.propHideT -= dt;
@@ -539,7 +541,9 @@ export class Powers {
       const q = p.pos; this.vis('burst', [q.x, q.y + 1.1, q.z, [0.3, 1, 0.45], 14, 4, { grav: 2, life: 0.3 }]); playTone(900, 0.06, 'square', 0.06);
       return 0;
     }
-    if (this.blocking) {
+    // Blocks only stop what hits you from the front: get behind a blocker to break the guard.
+    const front = !from || (() => { const d = this.ctx.dir(), dx = from.x - p.pos.x, dz = from.z - p.pos.z, l = Math.hypot(dx, dz); return l < 0.5 || (dx * d.x + dz * d.z) / (l * (Math.hypot(d.x, d.z) || 1)) > -0.2; })();
+    if (this.blocking && front) {
       const q = p.pos; this.vis('burst', [q.x, q.y + 1.1, q.z, this.color, 14, 4, { grav: 2, life: 0.3 }]); playTone(900, 0.06, 'square', 0.08); playSound('stone', 'hit');
       if (this.has('absorb')) this.absorbed = Math.min(1, this.absorbed + 0.25);
       return 0;
