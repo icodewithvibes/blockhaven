@@ -20,8 +20,14 @@ function figure() {
   const armR = new THREE.Group(); armR.position.set(-0.27, 2.25, 0); lean.add(armR); box(0.11, 1.55, 0.11, 0, -0.75, 0, black, armR);
   const head = new THREE.Group(); head.position.set(0, 2.34, 0); lean.add(head);
   box(0.46, 0.5, 0.46, 0, 0.25, 0, black, head);
-  const eL = box(0.13, 0.06, 0.02, 0.11, 0.27, 0.235, eye, head), eR = box(0.13, 0.06, 0.02, -0.11, 0.27, 0.235, eye, head);
-  g.userData = { lean, head, armL, armR, eyes: [eL, eR], mats: [black, eye] };
+  const eL = box(0.15, 0.075, 0.02, 0.11, 0.27, 0.235, eye, head), eR = box(0.15, 0.075, 0.02, -0.11, 0.27, 0.235, eye, head);
+  // A faint pale glow around the eyes, so they catch your attention from far off in the dark.
+  const halo = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.5), new THREE.ShaderMaterial({
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'varying vec2 vUv; void main(){ vec2 q = (vUv - 0.5) * vec2(1.8, 1.0); float a = 0.0; a += exp(-dot(q - vec2(0.2, 0.0), q - vec2(0.2, 0.0)) * 60.0); a += exp(-dot(q + vec2(0.2, 0.0), q + vec2(0.2, 0.0)) * 60.0); gl_FragColor = vec4(vec3(0.85, 0.9, 1.0) * a * 0.55, 1.0); }',
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+  halo.position.set(0, 0.27, 0.25); head.add(halo);
+  g.userData = { lean, head, armL, armR, eyes: [eL, eR, halo], mats: [black, eye] };
   g.traverse(o => { if (o.isMesh) o.renderOrder = 1; });
   return g;
 }
@@ -38,7 +44,7 @@ export class Watchers {
     if (!world || !p) return;
     if (!night || !this.enabled) { for (const w of this.list) this.vanish(w, true); this.list = this.list.filter(w => w.state !== 'gone'); this.cd = Math.max(this.cd, 6); return; }
     this.cd -= dt;
-    if (this.cd <= 0 && this.list.length === 0) { this.cd = 15 + Math.random() * 25; if (!this.trySpawn(world, p)) this.cd = 3; }   // no spot found: try again soon
+    if (this.cd <= 0 && this.list.length === 0) { this.cd = 10 + Math.random() * 18; if (!this.trySpawn(world, p)) this.cd = 2; }   // no spot found: try again soon
     const look = new THREE.Vector3(); camera.getWorldDirection(look);
     for (const w of this.list) this.tick(w, dt, camera, look, p, world);
     this.list = this.list.filter(w => { if (w.state === 'gone') { this.scene.remove(w.g); return false; } return true; });
@@ -49,23 +55,55 @@ export class Watchers {
     const px = Math.floor(p.pos.x), pz = Math.floor(p.pos.z);
     for (let y = Math.floor(p.pos.y) + 2; y < 80; y++) { const id = world.getBlock(px, y, pz); if (id && !LOGS.has(id) && id !== B.LEAVES && id !== B.SPRUCE_LEAVES && id !== B.BIRCH_LEAVES && id !== B.JUNGLE_LEAVES && id !== B.ACACIA_LEAVES) return; }
     const r = Math.random();
-    if (r < 0.15) return this.spawnBehind(world, p);
-    if (r < 0.3) return this.spawnField(world, p);
+    if (r < 0.1) return this.spawnBehind(world, p);
+    if (r < 0.2) return this.spawnField(world, p);
     // Find a tree trunk 18-40 blocks away.
     // Sample spots around the player and search a small patch around each one for a trunk.
     for (let tries = 0; tries < 40; tries++) {
-      const a = Math.random() * Math.PI * 2, d = 13 + Math.random() * 20;
+      // Mostly somewhere ahead of you (forward is -sin/-cos of yaw), so you have a chance to catch it peeking.
+      const fwd = Math.atan2(-Math.cos(p.yaw), -Math.sin(p.yaw));
+      const a = tries < 28 ? fwd + (Math.random() - 0.5) * 2.0 : Math.random() * Math.PI * 2, d = 10 + Math.random() * 14;
       const x0 = Math.floor(p.pos.x + Math.cos(a) * d), z0 = Math.floor(p.pos.z + Math.sin(a) * d);
       if (!world.isLoaded(x0, z0)) continue;
       for (let k = 0; k < 49; k++) {
       const x = x0 + (k % 7) - 3, z = z0 + Math.floor(k / 7) - 3;
       for (let y = Math.floor(p.pos.y) + 8; y > Math.floor(p.pos.y) - 10; y--) {
         if (LOGS.has(world.getBlock(x, y, z)) && LOGS.has(world.getBlock(x, y + 1, z)) && LOGS.has(world.getBlock(x, y + 2, z)) && !LOGS.has(world.getBlock(x, y - 1, z)) && world.getBlock(x, y - 1, z)) {
-          return this.add({ kind: 'tree', tree: V3(x + 0.5, y, z + 0.5), side: Math.random() < 0.5 ? 1 : -1 });
+          // Lean out on a side where its head isn't buried in leaves and you can actually see it from here.
+          const ax = x + 0.5 - p.pos.x, az = z + 0.5 - p.pos.z, al = Math.hypot(ax, az) || 1;
+          const sides = Math.random() < 0.5 ? [1, -1] : [-1, 1];
+          for (const side of sides) {
+            const hx = x + 0.5 + ax / al * 0.62 - az / al * side * 0.8, hz = z + 0.5 + az / al * 0.62 + ax / al * side * 0.8;
+            if (world.isSolid(Math.floor(hx), y + 2, Math.floor(hz)) || world.isSolid(Math.floor(hx), y + 3, Math.floor(hz))) continue;
+            if (!this.clearView(world, p, hx, y + 2.6, hz)) continue;
+            return this.add({ kind: 'tree', tree: V3(x + 0.5, y, z + 0.5), side });
+          }
         }
       }
       }
     }
+    return this.spawnGap(world, p);   // no usable trunk (e.g. spruce woods with low branches): stand in a gap instead
+  }
+  // Standing still in a gap between the trees ahead, half in shadow. Gone once you've had a good look.
+  spawnGap(world, p) {
+    const fwd = Math.atan2(-Math.cos(p.yaw), -Math.sin(p.yaw));
+    for (let tries = 0; tries < 30; tries++) {
+      const a = fwd + (Math.random() - 0.5) * 1.6, d = 14 + Math.random() * 12;
+      const x = Math.floor(p.pos.x + Math.cos(a) * d), z = Math.floor(p.pos.z + Math.sin(a) * d);
+      if (!world.isLoaded(x, z)) continue;
+      for (let y = Math.floor(p.pos.y) + 6; y > Math.floor(p.pos.y) - 8; y--) {
+        if (!world.isSolid(x, y, z)) continue;
+        if (!world.isSolid(x, y + 1, z) && !world.isSolid(x, y + 2, z) && !world.isSolid(x, y + 3, z) && world.getBlock(x, y + 1, z) !== B.WATER
+          && this.clearView(world, p, x + 0.5, y + 3.6, z + 0.5)) return this.add({ kind: 'field', near: true, pos: V3(x + 0.5, y + 1, z + 0.5) });
+        break;
+      }
+    }
+  }
+  // Is there a clear line from the player's eyes to (tx, ty, tz)?
+  clearView(world, p, tx, ty, tz) {
+    const ex = p.pos.x, ey = p.pos.y + 1.6, ez = p.pos.z, d = Math.hypot(tx - ex, ty - ey, tz - ez), n = Math.ceil(d * 2);
+    for (let i = 1; i < n; i++) { const t = i / n; if (world.isSolid(Math.floor(ex + (tx - ex) * t), Math.floor(ey + (ty - ey) * t), Math.floor(ez + (tz - ez) * t))) return false; }
+    return true;
   }
   spawnField(world, p) {
     const a = Math.random() * Math.PI * 2, d = 42 + Math.random() * 14;
@@ -114,20 +152,22 @@ export class Watchers {
     const looked = this.lookedAt(w, camera, look);
     if (w.kind === 'tree') {
       // Walk up to the tree: nothing there.
-      if (dist < 8) return this.vanish(w, true);
+      if (dist < 6) return this.vanish(w, true);
       w.t -= dt;
-      if (w.state === 'hidden') { w.off = Math.max(0, w.off - dt * 6); if (w.t <= 0) { w.state = 'peek'; w.t = 6 + Math.random() * 10; } }
+      if (w.state === 'hidden') { w.off = Math.max(0, w.off - dt * 6); if (w.t <= 0) { w.state = 'peek'; w.t = 9 + Math.random() * 10; } }
       else if (w.state === 'peek') {
-        w.off = Math.min(0.62, w.off + dt * 0.5); // slowly leans out
-        if (looked && w.off > 0.2) { w.seenT += dt; if (w.seenT > 0.25) { w.state = 'snap'; w.t = 1 + Math.random() * 2; playTone(70, 0.25, 'triangle', 0.035); } }
+        if (w.off === 0 && !w.cue) { w.cue = true; playTone(48, 1.6, 'sine', 0.025); }   // a low hum as it starts to lean out
+        w.off = Math.min(0.8, w.off + dt * 0.55); // slowly leans out, head and shoulder past the trunk
+        if (looked && w.off > 0.25) { w.seenT += dt; if (w.seenT > 1.1) { w.state = 'snap'; w.t = 1 + Math.random() * 2; playTone(70, 0.25, 'triangle', 0.035); } }
         else w.seenT = Math.max(0, w.seenT - dt);
-        if (w.t <= 0) { w.state = 'hidden'; w.t = 3 + Math.random() * 4; }
+        if (w.t <= 0) { w.state = 'hidden'; w.cue = false; w.t = 3 + Math.random() * 4; }
       } else if (w.state === 'snap') { w.off = Math.max(0, w.off - dt * 9); if (w.off === 0) { w.t -= dt; if (w.t <= 0) this.vanish(w, true); } }
       if (w.life > 70) this.vanish(w, true);
     } else if (w.kind === 'field') {
       // Just standing there. Look away after seeing it... and it's gone.
       if (looked) { w.seen = true; w.seenT += dt; } else if (w.seen) return this.vanish(w);
-      if (dist < 30 || w.life > 60) return this.vanish(w);
+      if (w.near && w.seenT > 1.2) return this.vanish(w);   // stared at long enough: it simply isn't there any more
+      if (dist < (w.near ? 9 : 30) || w.life > 60) return this.vanish(w);
       w.g.userData.armL.rotation.x = w.g.userData.armR.rotation.x = 0;
     } else if (w.kind === 'behind') {
       if (looked || w.life > 6) { if (looked) playTone(2400, 0.06, 'square', 0.015); return this.vanish(w); }

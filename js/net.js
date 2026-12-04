@@ -12,6 +12,13 @@ function loadLib() {
   });
 }
 const PeerCls = () => (window.peerjs && window.peerjs.Peer) || window.Peer;
+// Several STUN servers (finding each other's public address) plus PeerJS's relay for networks that block direct links.
+const PEER_OPTS = { debug: 1, config: { iceServers: [
+  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+  { urls: 'stun:stun.cloudflare.com:3478' },
+  { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
+] } };
+const NAT_MSG = "Couldn't link up with the host: one of your networks blocks direct game connections (common on school Wi-Fi). Try both on the same Wi-Fi, or a phone hotspot.";
 
 export class Net {
   constructor(hooks) {
@@ -28,7 +35,7 @@ export class Net {
       const code = Array.from({ length: 5 }, () => ALPHA[Math.floor(Math.random() * ALPHA.length)]).join('');
       try {
         await new Promise((res, rej) => {
-          const p = new Peer(PREFIX + code, { debug: 1 });
+          const p = new Peer(PREFIX + code, PEER_OPTS);
           const to = setTimeout(() => { p.destroy(); rej(new Error('Timed out reaching the matchmaking server')); }, 15000);
           p.on('open', () => { clearTimeout(to); this.peer = p; res(); });
           p.on('error', e => { clearTimeout(to); p.destroy(); rej(e); });
@@ -71,7 +78,7 @@ export class Net {
         for (const [cid, c] of this.clients) players.push({ id: cid, name: c.name, skin: c.skin, slim: c.slim, st: c.st });
         conn.send({ t: 'welcome', id, seed: w.seed, mode: w.mode, time: w.time, players });
         const edits = w.edits;
-        for (let i = 0; i < edits.length; i += 16000) conn.send({ t: 'edits', e: edits.slice(i, i + 16000) });
+        for (let i = 0; i < edits.length; i += 4000) conn.send({ t: 'edits', e: edits.slice(i, i + 4000) });
         conn.send({ t: 'ready' });
         this.clients.set(id, info);
         this.h.addRemote(id, name, info.skin, info.slim);
@@ -112,12 +119,18 @@ export class Net {
     await loadLib();
     const Peer = PeerCls();
     code = code.trim().toUpperCase();
-    this.peer = new Peer({ debug: 1 });
+    this.peer = new Peer(PEER_OPTS);
     await new Promise((res, rej) => {
-      const to = setTimeout(() => rej(new Error('Timed out. Check the code and that the host is online.')), 20000);
+      let linking = false;
+      const to = setTimeout(() => rej(new Error(linking ? NAT_MSG : 'Timed out reaching the matchmaking server. Check your internet and try again.')), 25000);
       this.peer.on('error', e => { clearTimeout(to); rej(new Error(e.type === 'peer-unavailable' ? 'No game found with that code.' : (e.message || 'Connection error'))); });
       this.peer.on('open', () => {
-        const conn = this.peer.connect(PREFIX + code, { reliable: true, serialization: 'json' });
+        // 'binary' splits big messages (world edits, skins) into chunks; 'json' silently dropped anything over ~16 KB.
+        linking = true;
+        const conn = this.peer.connect(PREFIX + code, { reliable: true, serialization: 'binary' });
+        const watchIce = () => { const pc = conn.peerConnection; if (!pc) return setTimeout(watchIce, 200);
+          pc.addEventListener('iceconnectionstatechange', () => { if (pc.iceConnectionState === 'failed' && this.role !== 'client') { clearTimeout(to); rej(new Error(NAT_MSG)); } }); };
+        watchIce();
         conn.on('open', () => {
           clearTimeout(to);
           this.hostConn = conn; this.role = 'client'; this.code = code; this.myId = this.peer.id;
