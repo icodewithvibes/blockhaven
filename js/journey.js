@@ -23,8 +23,8 @@ export const STEPS = [
     guide: 'A huge spider queen. She spits webs, pounces and calls a brood of spiderlings. Drops the Queen\'s Fang.' },
   { id: 'citadel', title: 'Find Doom\'s Citadel', hint: 'Follow the green beam of light in the sky.', where: 'citadel',
     guide: 'The huge dark fortress of doom steel lit by green lights, about 620 blocks from spawn, under a green beam you can see from far away. It is DOOM\'s home and the final boss fight.' },
-  { id: 'doom', title: 'Beat DOOM', hint: 'His throne wakes for someone carrying 3 Doom Shards (found in treasure chests).', where: 'citadel', boss: 'doom',
-    guide: 'The final boss. Homing bolts, a sweeping beam, Doombots, teleports and green lightning, and he gets angrier as he weakens. In Survival, bring 3 Doom Shards from treasure chests to wake his throne. Drops Doom\'s Mask.' },
+  { id: 'doom', title: 'Beat DOOM', hint: 'Use his throne with 3 Doom Shards, the Golem Heart and the Queen\'s Fang to tear open a rift to his Domain, then beat him there.', where: 'citadel', boss: 'doom',
+    guide: 'The final boss. Using his throne opens a rift to Doom\'s Domain, floating islands over a void. In Survival the rift needs 3 Doom Shards from treasure chests plus the Golem Heart and the Queen\'s Fang. In the arena six pylons shield and heal him, so break their floating crystals first. He has homing bolts, orb bursts, a sweeping beam, a vortex, Doombots, teleports, green lightning and meteors, and he gets angrier as he weakens. Drops Doom\'s Mask, and a portal home opens.' },
   { id: 'moon', title: 'Fly to the Moon', hint: 'Get Rocket Fuel from Zorp, hold it, jump and hold jump. Go straight up!', where: 'crash',
     guide: 'Space is above the clouds. Hold Rocket Fuel (Zorp gives you some) and hold jump, or fly with a flying hero, and keep going up. In space, aim for the gray Moon and land on it.' },
 ];
@@ -138,7 +138,7 @@ export class Journey {
       this.beam.material.opacity = 0.14 + 0.06 * Math.sin(performance.now() / 500);
     } else this.beam.visible = false;
     const hint = !cur ? 'You did it all. The world is yours: build, explore, and go find more secrets.'
-      : dim !== 'earth' && cur.id !== 'moon' ? 'Head back to Earth to continue.'
+      : dim !== 'earth' && cur.id !== 'moon' && !(dim === 'domain' && cur.id === 'doom') ? 'Head back to Earth to continue.'
       : tg === 'none' ? 'None found nearby yet. Explore further: ' + cur.hint
       : tg && tg.npc ? `The gold beam is on ${this.ctx.npcName ? this.ctx.npcName(tg.npc) : 'a villager'}. Walk up and click them to chat!`
       : cur.id === 'talk' ? 'Villagers live by their front doors around the village. Look between the houses.' : cur.hint;

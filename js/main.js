@@ -20,6 +20,7 @@ import { Powers, PowerTrail, POWERS, KITS, ABILITIES, KEYS, kitId, skinColor, po
 import { Sky } from './sky.js';
 import { SunShadow, Post } from './post.js';
 import { BossManager, BOSS_INFO } from './bosses.js';
+import { DomainRift } from './domain.js';
 import { Watchers } from './watchers.js';
 import { Ambient } from './ambient.js';
 import { chestLoot, doomPos, ITEM_DOOM_SHARD, structuresIn, villagePlan, inVillage } from './structures.js';
@@ -236,9 +237,16 @@ const bosses = new BossManager(scene, {
   bossDefeated: type => { net.sendCustom({ t: 'bossdown', type }); onBossDown(type); },
 });
 const watchers = new Watchers(scene, { world: () => G.world, player: () => G.player });
+// Doom's Domain: the rift at his throne, the gates home, the void, and the final fight (js/domain.js).
+const rift = new DomainRift(scene, {
+  G: () => G, flags: () => talk.state.flags, fx: () => fx, camera: () => camera, switchDim: (d, pos, o) => switchDim(d, pos, o),
+  toast: m => toast(m), say: m => bossSay(m), tone: playTone, damage: n => damage(n), bosses: () => bosses, vis: e => playVis(powerCtx, [e]), shake: a => powerCtx.shake(a),
+  countItem: id => G.inv.count(id), takeItem: (id, n) => G.inv.remove(id, n), mode: () => G.mode, online: () => net.online,
+});
 const nightLife = new Ambient(scene, { world: () => G.world });   // fireflies + shooting stars at night
 function bossSay(text) { addChat(null, text); toast(text); }
 function onBossDown(type) {
+  rift.bossDown(type);
   journey.bossDown(type);
   playTone(392, 0.25, 'square', 0.07); setTimeout(() => playTone(523, 0.25, 'square', 0.07), 220); setTimeout(() => playTone(784, 0.6, 'square', 0.07), 440);
   if (type === 'doom') setTimeout(() => bossSay('★ You defeated DOOM! Latveria is free. Grab his mask — you earned it. ★'), 2500);
@@ -298,6 +306,7 @@ function bossAct(b, act, o = {}) {
 const ALTARS = { [B.ALTAR_GOLEM]: 'golem', [B.ALTAR_QUEEN]: 'queen', [B.ALTAR_DOOM]: 'doom' };
 function useAltar(hit) {
   const kind = ALTARS[hit.id];
+  if (kind === 'doom' && rift.altar(hit)) return; // single player: his throne opens the rift to his Domain
   if (kind === 'doom' && G.mode === 'survival') {
     const have = G.inv.count(ITEM_DOOM_SHARD);
     if (have < 3) { toast(`The throne hums... it wants 3 Doom Shards (you have ${have}). Search the chests of the world.`); playTone(90, 0.5, 'sine', 0.08); return; }
@@ -1017,7 +1026,7 @@ function renderBossBar() {
   if (!b) { if (bossShown) { el.classList.add('hidden'); bossShown = null; } return; }
   if (bossShown !== b) { bossShown = b; el.classList.remove('hidden'); el.className = 'boss-' + b.type; $('bossName').textContent = b.info.name + (b.type === 'doom' && b.phase > 1 ? ' — ' + ['', '', 'ENRAGED', 'DESPERATE'][b.phase] : ''); }
   $('bossFill').style.width = Math.max(0, b.hp / b.maxHp * 100) + '%';
-  if (b.type === 'doom') $('bossName').textContent = 'DOOM' + (b.phase > 1 ? ' — ' + ['', '', 'ENRAGED', 'DESPERATE'][b.phase] : '');
+  if (b.type === 'doom') $('bossName').textContent = 'DOOM' + (b.phase > 1 ? ' — ' + ['', '', 'ENRAGED', 'DESPERATE'][b.phase] : '') + (b.shielded ? ` — SHIELDED (${b.pylons} pylon${b.pylons > 1 ? 's' : ''})` : '');
 }
 // Biome name pops up when you walk into a new one.
 function updateBiome(dt) {
@@ -1603,7 +1612,7 @@ function frame(now) {
     updateRemotes(dt); friends.update(dt); minimap.update(dt);
     const dts = dt * (G.timeScale || 1);
     mobs.update(dts, camera.position);
-    bosses.update(dts);
+    bosses.update(dts); rift.update(dt);
     watchers.update(dt, camera, dayAmount() < 0.2 && G.state === 'playing' && G.dim === 'earth');
     nightLife.update(dt, camera, dayAmount(), G.state === 'playing' && G.dim === 'earth' && !G.player.headInWater);
     if (G.state === 'playing') { renderAbilities(dt); renderBossBar(); updateBiome(dt); }
@@ -1871,7 +1880,7 @@ const ufos = new Ufos(scene, {
   flags: () => talk.state.flags, toast, say: (m, t) => say(m, t), blip: m => talk.ctx.blip(m), tone: playTone, fx, questSound,
   give: (id, n) => giveOrDrop({ id, count: n }), hurt: (n, from) => hurtLocal(n, from, 3), fovKick: n => { G.fovKick = Math.max(G.fovKick, n); },
 });
-const spaceBlack = new THREE.Color(0x020308), rubraSky = new THREE.Color(0x2a0e08), moonFog = new THREE.Color(0x07070a);
+const spaceBlack = new THREE.Color(0x020308), rubraSky = new THREE.Color(0x2a0e08), moonFog = new THREE.Color(0x07070a), domainSky = new THREE.Color(0x06100a);
 function fadeFlash() { const f = $('fade'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go'); }
 function switchDim(dim, pos, o = {}) {
   if (net.online) { if (!G.netSpaceWarn) { G.netSpaceWarn = true; toast('Space travel is single-player only for now.'); } return false; }
@@ -1929,7 +1938,7 @@ function checkSpace(dt) {
       }
       break;
     }
-  } else if (p.pos.y > SPACE_Y) {
+  } else if (PLANETS[G.dim] && p.pos.y > SPACE_Y) {
     const P = PLANETS[G.dim], dir = new THREE.Vector3().sub(P.c).normalize();
     if (switchDim('space', P.c.clone().addScaledVector(dir, P.r + 70))) { faceToward(PLANETS.earth.c.clone().add(new THREE.Vector3(0, PLANETS.earth.r, 0))); toast('Back in space. Earth is the big blue one.'); }
   }
@@ -1974,18 +1983,18 @@ function reentry(dt) {
 function spaceSky(dt) {
   const p = G.player, sh = mats.shared;
   sh.uCloudOn.value = 0;
-  const col = G.dim === 'rubra' ? rubraSky : G.dim === 'moon' ? moonFog : spaceBlack;
+  const col = G.dim === 'rubra' ? rubraSky : G.dim === 'moon' ? moonFog : G.dim === 'domain' ? domainSky : spaceBlack;
   scene.background.copy(col); scene.fog.color.copy(col); sh.uFogColor.value.copy(col);
   sh.uDay.value = G.dim === 'rubra' ? 0.85 : 1; skyT += dt;
   if (G.dim === 'space') sunDirV.copy(spaceView.sunDir); else sunDirV.set(0.55, 0.75, -0.4).normalize();
-  sunCol.setRGB(G.dim === 'rubra' ? 1.0 : 1.05, G.dim === 'rubra' ? 0.8 : 1.0, G.dim === 'rubra' ? 0.65 : 0.96);
+  sunCol.setRGB(G.dim === 'rubra' ? 1.0 : G.dim === 'domain' ? 0.75 : 1.05, G.dim === 'rubra' ? 0.8 : 1.0, G.dim === 'rubra' ? 0.65 : G.dim === 'domain' ? 0.8 : 0.96);
   sh.uTime.value = skyT; sh.uWind.value = 0.2; sh.uSkyTop.value.copy(col); sh.uSunCol.value.copy(sunCol); sh.uSunDir.value.copy(sunDirV);
   sky.setVisible(false);
   ambient.intensity = 1.6; sunLight.intensity = 1.5;
   const far = settings.renderDist * CS - 2;
   sh.uFogNear.value = scene.fog.near = far * 0.6; sh.uFogFar.value = scene.fog.far = far; sh.uUnder.value = 0;
   if (camera.far !== 12000) { camera.far = 12000; camera.near = 0.1; camera.updateProjectionMatrix(); }
-  sun.position.copy(camera.position).addScaledVector(sunDirV, 100); sun.lookAt(camera.position); sun.visible = true; moon.visible = false;
+  sun.position.copy(camera.position).addScaledVector(sunDirV, 100); sun.lookAt(camera.position); sun.visible = G.dim !== 'domain'; moon.visible = false;
   $('underwater').classList.add('hidden');
 }
 // On-screen markers for planets while in space.
@@ -2009,5 +2018,5 @@ function updateSpaceHud() {
 
 // ---------------- Boot ----------------
 applySettings();
-window.__bh.setSkin = (c, slim) => setMySkin(c, !!slim, false); window.__bh.powers = powers; window.__bh.bosses = bosses; window.__bh.watchers = watchers; window.__bh.sky = sky; window.__bh.lootChest = lootChest; window.__bh.mobs = mobs; window.__bh.fx = fx; window.__bh.localModel = localModel; window.__bh.openInventory = openInventory; window.__bh.surv = surv; window.__bh.talk = talk; window.__bh.talkTo = m => talkTo(m); window.__bh.switchDim = switchDim; window.__bh.spaceView = spaceView; window.__bh.ufos = ufos; window.__bh.craftGrid = craftGrid; window.__bh.setMask = setMask; window.__bh.doomBolt = doomBolt; window.__bh.clickSlot = (k, b, sh) => { clickSlot(k, b, sh); G.inv.touch(); renderInventory(); };
+window.__bh.setSkin = (c, slim) => setMySkin(c, !!slim, false); window.__bh.powers = powers; window.__bh.bosses = bosses; window.__bh.watchers = watchers; window.__bh.sky = sky; window.__bh.lootChest = lootChest; window.__bh.mobs = mobs; window.__bh.fx = fx; window.__bh.localModel = localModel; window.__bh.openInventory = openInventory; window.__bh.surv = surv; window.__bh.talk = talk; window.__bh.talkTo = m => talkTo(m); window.__bh.switchDim = switchDim; window.__bh.spaceView = spaceView; window.__bh.ufos = ufos; window.__bh.craftGrid = craftGrid; window.__bh.setMask = setMask; window.__bh.doomBolt = doomBolt; window.__bh.rift = rift; window.__bh.useAltar = useAltar; window.__bh.clickSlot = (k, b, sh) => { clickSlot(k, b, sh); G.inv.touch(); renderInventory(); };
 initSkin().then(() => { refreshTitle(); refreshPowerUI(); showScreen('scrTitle'); requestAnimationFrame(frame); });

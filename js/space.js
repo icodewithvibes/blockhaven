@@ -5,6 +5,7 @@ import { B } from './blocks.js';
 import { IT } from './items.js';
 import { hash3 } from './noise.js';
 import { structuresIn } from './structures.js';
+import { generateDomain, domainHeight } from './domain.js';
 
 const CS = 16, H = 80, SEA = 28;
 const ss = (a, b, v) => { v = Math.min(1, Math.max(0, (v - a) / (b - a))); return v * v * (3 - 2 * v); };
@@ -17,8 +18,8 @@ export const PLANETS = {
   velorum: { name: 'Velorum (gas giant)', c: new THREE.Vector3(9000, 4200, 9500), r: 900, land: false },
 };
 export const SPACE_Y = H + 60; // fly above this on a planet to leave it
-export const GRAVITY = { earth: 1, moon: 0.3, rubra: 0.62, space: 0 };
-export const DIM_NAMES = { earth: 'Earth', space: 'Space', moon: 'The Moon', rubra: 'Rubra' };
+export const GRAVITY = { earth: 1, moon: 0.3, rubra: 0.62, space: 0, domain: 1 };
+export const DIM_NAMES = { earth: 'Earth', space: 'Space', moon: 'The Moon', rubra: 'Rubra', domain: "Doom's Domain" };
 
 // ---------- Zorp's crash site on Earth ----------
 const crashCache = new Map();
@@ -216,6 +217,7 @@ function craterAt(world, x, z) {
   return d;
 }
 export function planetHeight(world, x, z) {
+  if (world.dim === 'domain') return domainHeight(world, x, z);
   const n = world.n1, dim = world.dim;
   let h;
   if (dim === 'moon') h = 34 + n.n2(x / 160, z / 160) * 7 + n.n2(x / 40, z / 40) * 2 + craterAt(world, x, z);
@@ -234,6 +236,7 @@ export function planetHeight(world, x, z) {
 export function generatePlanet(world, cx, cz) {
   const data = new Uint8Array(CS * CS * H);
   if (world.dim === 'space') return data;
+  if (world.dim === 'domain') return generateDomain(world, cx, cz);
   const ox = cx * CS, oz = cz * CS, s = world.seed, moon = world.dim === 'moon';
   const top = moon ? B.MOON_DUST : B.MARS_SAND, rock = moon ? B.MOON_ROCK : B.MARS_ROCK;
   for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
