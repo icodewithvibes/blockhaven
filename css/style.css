@@ -50,10 +50,6 @@ input[type=checkbox] { accent-color: #6f6f6f; width: 18px; height: 18px; }
 code { background: #000; padding: 1px 5px; color: #55ff55; }
 .overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 15; background: rgba(0,0,0,0.35); cursor: pointer; }
 
-.skinrow { display: flex; gap: 16px; align-items: flex-start; }
-#skinPreview { image-rendering: pixelated; background: repeating-conic-gradient(#2a2a2a 0% 25%, #222 0% 50%) 0 0/16px 16px; border: 2px solid #000; flex: none; }
-.skinctl { flex: 1; display: flex; flex-direction: column; gap: 8px; }
-
 /* ---------- HUD ---------- */
 #hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
 #crosshair { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; transform: translate(-50%, -50%); mix-blend-mode: difference; }
@@ -158,16 +154,74 @@ code { background: #000; padding: 1px 5px; color: #55ff55; }
 #flash { position: absolute; inset: 0; background: #fff; opacity: 0; }
 #powerTag { display: none; }
 
-/* Hero skins as folders */
-#heroCrumb { font-size: 14px; min-height: 24px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-#heroCrumb .muted { margin: 0; }
-#skinPresets { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; max-height: 230px; overflow: auto; padding: 2px; }
-.preset { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 2px; font-size: 13px; }
-.preset .face { width: 36px; height: 36px; image-rendering: pixelated; border: 2px solid #000; }
-.preset span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 86px; }
-.preset.folder::before { content: ""; position: absolute; left: 6px; top: 4px; width: 22px; height: 6px; background: #c9a04a; border: 2px solid #000; border-bottom: none; }
-.preset .count { position: absolute; right: 4px; top: 3px; font-style: normal; font-size: 12px; color: #ffff55; }
-#scrSkin .panel.wide { max-height: 96vh; overflow: auto; }
+/* Character select: big 3D stage on the left, hero info on the right, hero grid along the bottom. */
+#scrSkin { --pc: rgb(120, 170, 255); padding: 10px; justify-content: stretch; background: rgba(10, 10, 14, 0.86); }
+.cs { width: min(1200px, 100%); height: 100%; margin: 0 auto; display: grid; gap: 10px;
+  grid-template-columns: minmax(240px, 1fr) minmax(300px, 1.05fr); grid-template-rows: auto minmax(0, 1fr) minmax(96px, auto);
+  grid-template-areas: "head head" "stage info" "grid grid"; }
+.cshead { grid-area: head; display: flex; align-items: center; gap: 10px; }
+.cshead h2 { margin: 0; flex: 1; white-space: nowrap; }
+.cshead .csearch { width: min(260px, 40vw); margin: 0; font-size: 14px; padding: 5px 8px; }
+.cshead button { padding: 6px 18px; }
+#heroStage { grid-area: stage; position: relative; min-height: 0; border: 2px solid #000; overflow: hidden; cursor: grab; touch-action: none;
+  background: radial-gradient(ellipse 70% 55% at 50% 38%, color-mix(in srgb, var(--pc) 38%, transparent), transparent 72%),
+    linear-gradient(180deg, #23263a 0%, #15151f 62%, #0c0c12 100%);
+  box-shadow: inset 0 0 60px rgba(0,0,0,0.6), inset 2px 2px 0 rgba(255,255,255,0.12); transition: background 0.4s; }
+#heroStage.grab { cursor: grabbing; }
+#heroStage .stagecv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.stagehint { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); font-size: 12px; color: #ddd; background: rgba(0,0,0,0.45); padding: 3px 10px; white-space: nowrap; cursor: pointer; }
+.csinfo { grid-area: info; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 12px 14px;
+  background: rgba(0, 0, 0, 0.5); border: 2px solid #000; border-top: 3px solid var(--pc); box-shadow: inset 2px 2px 0 rgba(255,255,255,0.1); }
+.heroname { font-size: clamp(24px, 3.4vw, 38px); line-height: 1; color: #fff; text-shadow: 3px 3px 0 #000, 0 0 18px var(--pc); }
+.herosub { font-size: 14px; color: var(--pc); text-shadow: 1px 1px 0 #000; filter: brightness(1.3); }
+#heroDesc { margin: 0; font-size: 14px; line-height: 1.4; color: #e4e4e4; text-shadow: 1px 1px 0 #000; }
+#heroSuits { display: flex; flex-wrap: wrap; gap: 6px; }
+#heroSuits:empty { display: none; }
+.suit { display: flex; align-items: center; gap: 6px; padding: 4px 9px 4px 5px; font-size: 13px; }
+.suit .face { width: 22px; height: 22px; image-rendering: pixelated; border: 1px solid #000; }
+.suit.on { background: #8b8b8b; color: #ffff55; outline: 2px solid var(--pc); }
+button.play { font-size: 18px; padding: 9px; background: #3c7a3c; box-shadow: inset 2px 2px 0 #7fc07f, inset -2px -3px 0 #234d23; color: #fff; }
+button.play:hover { background: #4b9a4b; }
+button.play.on:disabled { background: #24401f; color: #b9f5a9; box-shadow: none; }
+.csinfo .invtitle { margin: 4px 0 -2px; }
+#heroPowers { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+#heroPowers li { display: flex; align-items: center; gap: 8px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); padding: 5px 7px; }
+#heroPowers kbd { flex: none; width: 26px; height: 26px; display: grid; place-items: center; font: inherit; font-size: 15px; color: #000; background: #ddd; border: 2px solid #000; box-shadow: inset -2px -2px 0 #999; }
+#heroPowers .pic { flex: none; width: 22px; text-align: center; font-size: 18px; color: var(--pc); text-shadow: 0 0 6px var(--pc); }
+#heroPowers b { display: block; font-size: 15px; font-weight: 400; color: #fff; }
+#heroPowers small { display: block; font-size: 12px; color: #bdbdbd; line-height: 1.3; }
+#heroPowers li.passive kbd { background: #ffd34d; }
+#heroStats { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 14px; }
+.stat { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #ddd; }
+.stat span { width: 76px; flex: none; }
+.stat i { flex: 1; height: 9px; background: #111; border: 1px solid #000; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.08); }
+.stat b { display: block; height: 100%; background: linear-gradient(90deg, color-mix(in srgb, var(--pc) 60%, #fff), var(--pc)); transition: width 0.35s; }
+#skinCustom { border-top: 1px solid rgba(255,255,255,0.12); padding-top: 6px; }
+#skinCustom > * + * { margin-top: 8px; }
+#skinCustom summary { cursor: pointer; color: #ffff55; font-size: 15px; }
+#skinCustom .field { margin-top: 8px; }
+#skinStatus:empty { display: none; }
+#heroGrid { grid-area: grid; display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 5px; max-height: 26vh; overflow-y: auto; padding: 2px; align-content: start; }
+.hero { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 2px 4px; font-size: 12px; min-width: 0; }
+.hero .face { width: 34px; height: 34px; image-rendering: pixelated; border: 2px solid #000; }
+.hero span { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hero i { position: absolute; right: 3px; top: 2px; font-style: normal; font-size: 11px; color: #ffff55; }
+.hero.sel { background: #8b8b8b; color: #ffff55; outline: 2px solid var(--pc); outline-offset: -2px; z-index: 1; }
+.hero.worn::after { content: "✓"; position: absolute; left: 4px; top: 2px; font-size: 12px; color: #7dff6a; }
+/* Short screens (small laptops / Chromebooks): tighter grid, smaller faces. */
+@media (max-height: 700px) {
+  #scrSkin { padding: 6px; } .cs { gap: 6px; }
+  #heroGrid { grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); max-height: 22vh; }
+  .hero { padding: 4px 1px 3px; font-size: 11px; } .hero .face { width: 26px; height: 26px; }
+  .csinfo { padding: 8px 10px; gap: 6px; } #heroPowers li { padding: 3px 6px; }
+}
+/* Narrow screens: stack everything and scroll. */
+@media (max-width: 720px) {
+  .cs { grid-template-columns: 1fr; grid-template-rows: auto 46vh auto auto; grid-template-areas: "head" "stage" "info" "grid"; height: auto; min-height: 100%; flex: none; }
+  #scrSkin { overflow-y: auto; justify-content: flex-start; }
+  .csinfo { overflow: visible; } #heroGrid { max-height: none; }
+  .cshead h2 { font-size: 18px; }
+}
 
 /* Guide */
 .tabs { display: flex; gap: 4px; flex-wrap: wrap; }

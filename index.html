@@ -115,28 +115,34 @@
 </div>
 
 <div id="scrSkin" class="screen hidden dim">
-  <h2>Skin</h2>
-  <div class="panel wide">
-    <div class="skinrow">
-      <canvas id="skinPreview" width="204" height="198"></canvas>
-      <div class="skinctl">
-        <p class="muted">Any standard 64×64 or 64×32 player skin PNG works (classic or slim arms, with all outer layers). Drop a file here, paste an image, or pick one:</p>
-        <button id="btnSkinFile">Upload skin PNG…</button>
+  <div class="cs">
+    <div class="cshead"><h2>Choose your hero</h2><input id="heroSearch" class="csearch" placeholder="Search heroes or powers…" autocomplete="off" spellcheck="false"><button id="btnSkinDone">Done</button></div>
+    <div id="heroStage"><div class="stagehint">Drag to spin · tap to pose</div></div>
+    <div class="csinfo">
+      <div id="heroName" class="heroname"></div>
+      <div id="heroSub" class="herosub"></div>
+      <p id="heroDesc"></p>
+      <div id="heroSuits"></div>
+      <button id="btnHeroPlay" class="play"></button>
+      <div class="invtitle small">Powers</div>
+      <ul id="heroPowers"></ul>
+      <div id="heroStats"></div>
+      <details id="skinCustom">
+        <summary>Custom skin &amp; powers</summary>
+        <p class="muted">Any standard 64×64 or 64×32 player skin PNG works (classic or slim arms, with all outer layers). Drop a file on this screen, paste an image, or pick one:</p>
+        <div class="row"><button id="btnSkinFile">Upload skin PNG…</button><button id="btnSkinReset" class="ghost">Default skin</button></div>
         <input type="file" id="skinFile" accept="image/png,image/*" class="hidden">
         <label class="field">…or image URL <input id="skinUrl" placeholder="https://…/skin.png" spellcheck="false"></label>
         <button id="btnSkinUrl">Load from URL</button>
         <label class="field">Arm model
           <select id="skinModel"><option value="auto">Auto-detect</option><option value="classic">Classic (4px arms)</option><option value="slim">Slim (3px arms)</option></select></label>
-        <label class="field">Power <select id="powerSel"></select></label>
+        <label class="field">Power set <select id="powerSel"></select></label>
         <p id="powerDesc" class="muted"></p>
-        <div class="row"><button id="btnSkinReset" class="ghost">Default skin</button><button id="btnSkin3D" class="ghost">View in 3D</button></div>
-        <p id="skinStatus" class="muted"></p>
-      </div>
+        <button id="btnSkin3D" class="ghost">See it in-game (3rd person)</button>
+      </details>
+      <p id="skinStatus" class="muted"></p>
     </div>
-    <div class="invtitle small">Heroes — open a folder, then click a skin to wear it (it sets that hero's powers too)</div>
-    <div id="heroCrumb"></div>
-    <div id="skinPresets"></div>
-    <button id="btnSkinDone">Done</button>
+    <div id="heroGrid"></div>
   </div>
 </div>
 

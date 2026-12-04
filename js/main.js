@@ -3,7 +3,7 @@ import { BLOCKS, B, TYPE, SOLID, LIQUID, PLANT, CREATIVE_LIST, IS_LEAVES } from 
 import { buildTiles, makeIcons, makeCracks, blockColors } from './textures.js';
 import { World, CS, H, makeBlockMaterials, buildBlockGeometry, BIOMES } from './world.js';
 import { Player } from './player.js';
-import { PlayerModel, processSkin, loadImage, defaultSkinCanvas, makeFirstPersonArm, drawSkinPreview } from './skin.js';
+import { PlayerModel, processSkin, loadImage, defaultSkinCanvas, makeFirstPersonArm } from './skin.js';
 import { Inventory } from './inventory.js';
 import { RECIPES, matchRecipe, fitsGrid, ingredients, SMELT, FUEL, SMELT_TIME } from './craft.js';
 import { Net } from './net.js';
@@ -27,6 +27,7 @@ import { Talk } from './talk.js';
 import { Arena } from './pvp.js';
 import { Friends } from './friends.js';
 import { Minimap } from './minimap.js';
+import { HeroSelect } from './heroselect.js';
 import { Ufos } from './ufo.js';
 import { SpaceView, PLANETS, SPACE_Y, GRAVITY, DIM_NAMES, alienPos, alienSpots, alienProfile, alienTree } from './space.js';
 
@@ -324,6 +325,7 @@ function dayAmount() { if (G.dim !== 'earth') return 0.85; const s = Math.sin(G.
 
 // ---------------- Skin ----------------
 const mySkin = { canvas: null, dataURL: '', detected: false, slim: false };
+let heroSel = null;
 function resolveSlim() { return settings.skinModel === 'auto' ? mySkin.detected : settings.skinModel === 'slim'; }
 function setMySkin(canvasIn, detected, persist = true) {
   mySkin.canvas = canvasIn; mySkin.detected = detected; mySkin.slim = resolveSlim();
@@ -333,8 +335,7 @@ function setMySkin(canvasIn, detected, persist = true) {
   if (persist) localStorage.setItem('bh_skin', JSON.stringify({ data: mySkin.dataURL, slim: detected }));
   localModel.setSkin(mySkin.canvas, mySkin.slim);
   rebuildArm();
-  const pc = $('skinPreview');
-  drawSkinPreview(pc.getContext('2d'), mySkin.canvas, mySkin.slim);
+  if (heroSel) heroSel.refresh();
   if (net.online) net.sendSkin();
   refreshPowerUI();
 }
@@ -978,7 +979,7 @@ function applySettings() {
 }
 
 // Skin screen
-function openSkin() { $('skinModel').value = settings.skinModel; $('skinStatus').textContent = ''; refreshPowerUI(); drawSkinPreview($('skinPreview').getContext('2d'), mySkin.canvas, mySkin.slim); showScreen('scrSkin'); }
+function openSkin() { $('skinModel').value = settings.skinModel; $('skinStatus').textContent = ''; refreshPowerUI(); showScreen('scrSkin'); heroSel.open(); }
 $('btnSkinDone').onclick = () => showScreen(returnTo);
 $('powerSel').innerHTML = Object.entries(POWERS).map(([k, v]) => `<option value="${k}">${v.name}</option>`).join('');
 function refreshPowerUI() {
@@ -1025,50 +1026,20 @@ function updateBiome(dt) {
 }
 $('powerSel').addEventListener('change', e => { settings.power = e.target.value; saveSettings(); powers.setPower(settings.power); refreshPowerUI(); });
 // Bundled hero skins (skins/index.json), grouped by hero like folders: pick a hero, then the version you like.
+// Character select (big 3D stage, hero info, hero grid): js/heroselect.js.
 let HERO_GROUPS = [];
-function faceCanvas(file, size = 8) {
-  const cv = document.createElement('canvas'); cv.width = cv.height = 8; cv.className = 'face';
-  const img = new Image();
-  img.onload = () => { const g = cv.getContext('2d'); g.drawImage(img, 8, 8, 8, 8, 0, 0, 8, 8); if (img.height >= 32) g.drawImage(img, 40, 8, 8, 8, 0, 0, 8, 8); };
-  img.src = 'skins/' + file;
-  return cv;
-}
-function kitSummary(kit) {
-  const k = KITS[kit]; if (!k || !k.ab.length) return 'No powers';
-  return k.ab.map((n, i) => `${KEYS[i]}: ${ABILITIES[n].name}`).join(' · ');
-}
-function renderHeroes(open) {
-  const box = $('skinPresets'); box.innerHTML = '';
-  $('heroCrumb').innerHTML = open ? `<button class="ghost tiny" id="heroBack">◂ All heroes</button> <b>${open.hero}</b> <span class="muted">— ${KITS[open.kit].name}: ${kitSummary(open.kit)}</span>` : `<span class="muted">${HERO_GROUPS.length} heroes · pick one to see their skins</span>`;
-  if (open) $('heroBack').onclick = () => renderHeroes(null);
-  if (!open) {
-    for (const g of HERO_GROUPS) {
-      const btn = document.createElement('button'); btn.className = 'preset folder'; btn.title = `${g.hero} — ${KITS[g.kit].name}`;
-      const label = document.createElement('span'); label.textContent = g.hero;
-      const n = document.createElement('i'); n.className = 'count'; n.textContent = g.skins.length;
-      btn.append(faceCanvas(g.skins[0].file), label, n);
-      btn.onclick = () => renderHeroes(g);
-      box.appendChild(btn);
-    }
-    return;
-  }
-  for (const v of open.skins) {
-    const btn = document.createElement('button'); btn.className = 'preset'; btn.title = `${open.hero} — ${v.name}`;
-    const label = document.createElement('span'); label.textContent = v.name;
-    btn.append(faceCanvas(v.file), label);
-    btn.onclick = async () => {
-      try {
-        await loadSkinBlob(await (await fetch('skins/' + v.file)).blob());
-        settings.power = open.kit; saveSettings(); powers.setPower(settings.power); refreshPowerUI();
-        $('skinStatus').textContent = `Now playing as ${open.hero} (${v.name}). Powers: ${kitSummary(open.kit)}. Skin by its Skindex creator.`;
-      } catch { $('skinStatus').textContent = 'Could not load that skin.'; }
-    };
-    box.appendChild(btn);
-  }
-}
+heroSel = new HeroSelect({
+  current: () => ({ file: settings.heroSkin || null, canvas: mySkin.canvas, slim: mySkin.slim, kit: settings.power || 'none' }),
+  skinColor,
+  choose: async (g, v, skin) => {
+    settings.heroSkin = v.file; settings.power = g.kit; saveSettings();
+    setMySkin(skin.canvas, skin.slim, true); powers.setPower(settings.power); refreshPowerUI();
+    $('skinStatus').textContent = `Now playing as ${g.hero} (${v.name}). Skin by its Skindex creator.`;
+  },
+});
 (async () => {
   try { HERO_GROUPS = await (await fetch('skins/index.json')).json(); } catch { return; }
-  renderHeroes(null);
+  heroSel.setGroups(HERO_GROUPS);
 })();
 $('btnSkinFile').onclick = () => $('skinFile').click();
 $('skinFile').addEventListener('change', e => { const f = e.target.files[0]; if (f) loadSkinBlob(f); e.target.value = ''; });
@@ -1082,7 +1053,7 @@ $('btnSkinUrl').onclick = async () => {
   } catch { $('skinStatus').textContent = 'That site blocks direct loading. Download the PNG, then use Upload.'; }
 };
 $('skinModel').addEventListener('change', e => { settings.skinModel = e.target.value; saveSettings(); setMySkin(mySkin.canvas, mySkin.detected, true); });
-$('btnSkinReset').onclick = () => { localStorage.removeItem('bh_skin'); setMySkin(defaultSkinCanvas(), false, false); $('skinStatus').textContent = 'Default skin restored.'; };
+$('btnSkinReset').onclick = () => { localStorage.removeItem('bh_skin'); settings.heroSkin = null; saveSettings(); setMySkin(defaultSkinCanvas(), false, false); $('skinStatus').textContent = 'Default skin restored.'; };
 $('btnSkin3D').onclick = () => {
   if (G.state === 'playing') { G.camMode = 2; showScreen(null); lockPointer(); toast('Press V to change the camera'); }
   else $('skinStatus').textContent = 'Join or start a world, then use this to see your skin in 3D.';
@@ -1100,6 +1071,7 @@ async function loadSkinBlob(blob) {
   try {
     const img = await loadImage(url);
     const r = processSkin(img);
+    settings.heroSkin = null; saveSettings();
     setMySkin(r.canvas, r.slim, true);
     $('skinStatus').textContent = `Skin loaded (${r.slim ? 'slim' : 'classic'} arms detected).`;
   } catch (e) { $('skinStatus').textContent = e.message || 'Not a valid skin image.'; }
