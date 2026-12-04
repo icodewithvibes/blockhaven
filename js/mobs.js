@@ -1196,13 +1196,13 @@ export class MobManager {
     // Someone walks up: they stop what they're doing and look (unless they're asleep or busy hammering).
     if (nd < 3.2 && m.state !== 'sleep' && m.state !== 'work') { m.state = 'idle'; face(near.pos.x, near.pos.z); return { wantX: 0, wantZ: 0, speed: 0 }; }
     if (m.plan === 'home') {
-      if (m.state === 'sleep' || goTo(m.goal[0], m.goal[1], 0.7)) { m.state = 'sleep'; m.lookAt = null; }
+      if (m.state === 'sleep' || !m.goal || goTo(m.goal[0], m.goal[1], 0.7)) { m.state = 'sleep'; m.lookAt = null; }
     } else if (m.plan === 'work') {
-      if (m.state === 'work' || goTo(m.goal[0], m.goal[1])) { m.state = 'work'; if (nd < 3.2) m.lookAt = null; }
+      if (m.state === 'work' || !m.goal || goTo(m.goal[0], m.goal[1])) { m.state = 'work'; if (nd < 3.2) m.lookAt = null; }
     } else if (m.plan === 'gather') {
-      if (m.state === 'chat' || goTo(m.goal[0], m.goal[1], 1)) {
+      if (m.state === 'chat' || !m.goal || goTo(m.goal[0], m.goal[1], 1)) {
         // Find a neighbour in the square and chat.
-        if (!m.partner || m.partner.deadT >= 0) for (const o of this.mobs.values()) if (o !== m && o.type === 'villager' && !o.kid && o.deadT < 0 && o.pos.distanceTo(m.pos) < 5) { m.partner = o; break; }
+        if ((!m.partner || m.partner.deadT >= 0) && (m.scanT = (m.scanT || 0) - dt) <= 0 && (m.scanT = 1)) for (const o of this.mobs.values()) if (o !== m && o.type === 'villager' && !o.kid && o.deadT < 0 && o.pos.distanceTo(m.pos) < 5) { m.partner = o; break; }
         if (m.partner) {
           m.state = 'chat'; face(m.partner.pos.x, m.partner.pos.z); m.lookAt = m.partner;
           if (m.partner.plan === 'gather' && !m.partner.partner) m.partner.partner = m;
@@ -1212,9 +1212,9 @@ export class MobManager {
       }
     } else if (m.plan === 'play') {
       // Tag: chase the nearest other kid, or run laps of the square.
-      if (!m.partner) for (const o of this.mobs.values()) if (o !== m && o.kid && o.deadT < 0 && o.pos.distanceTo(m.pos) < 14) { m.partner = o; break; }
+      if (!m.partner && (m.scanT = (m.scanT || 0) - dt) <= 0 && (m.scanT = 1.5)) for (const o of this.mobs.values()) if (o !== m && o.kid && o.deadT < 0 && o.pos.distanceTo(m.pos) < 14) { m.partner = o; break; }
       if (m.partner && m.id % 2) { if (goTo(m.partner.pos.x, m.partner.pos.z, 1.1, 1.3)) { m.timer = 0; m.squash = 0.4; } }
-      else if (goTo(m.goal[0], m.goal[1], 0.8, 1.2)) m.goal = [sq.x + R(6), sq.z + R(6)];
+      else if (!m.goal || goTo(m.goal[0], m.goal[1], 0.8, 1.2)) m.goal = [sq.x + R(6), sq.z + R(6)];
     } else if (m.goal && goTo(m.goal[0], m.goal[1])) m.goal = null;
     m.soundT -= dt;
     if (m.soundT <= 0) { m.soundT = 10 + Math.random() * 20; if (nd < 12 && m.state !== 'sleep') this.mobSound(m); }
@@ -1280,7 +1280,13 @@ export class MobManager {
           for (const k in m.status) { m.status[k] -= dt; if (m.status[k] <= 0) delete m.status[k]; }
           if (m.status.burn && Math.random() < dt) this.hurt(m, 1, null, 0);
           const held = m.status.freeze || m.status.web || m.status.stun;
-          const ai = held ? { wantX: 0, wantZ: 0, speed: 0, swim: m.info.swim && !m.flopT, fly: m.info.fly } : this.think(m, dt, world, players);
+          // Far from everyone: think ~6 times a second instead of every frame (physics still runs every frame).
+          let nd2 = 1e9; for (const p of players) { const dx = p.pos.x - m.pos.x, dz = p.pos.z - m.pos.z, d = dx * dx + dz * dz; if (d < nd2) nd2 = d; }
+          m.thinkAcc = (m.thinkAcc || 0) + dt;
+          let ai;
+          if (held) ai = { wantX: 0, wantZ: 0, speed: 0, swim: m.info.swim && !m.flopT, fly: m.info.fly };
+          else if (nd2 > 1024 && m.lastAi && m.thinkAcc < 0.16 && !m.lastAi.kine) ai = m.lastAi;
+          else { ai = this.think(m, m.thinkAcc, world, players); m.thinkAcc = 0; m.lastAi = ai; }
           if (ai.kine) { m.vel.set(0, 0, 0); m.onGround = false; }
           else if (ai.swim || ai.fly) m.move3(dt, world, ai, !!ai.swim);
           else m.physics(dt, world, ai.wantX, ai.wantZ, ai.speed);
@@ -1328,7 +1334,8 @@ export class MobManager {
     m.speedVis += (spd - m.speedVis) * Math.min(1, dt * 8);
     if (!this.authority && spd > 0.3) { const ty = Math.atan2(m.target.x - m.pos.x, m.target.z - m.pos.z); m.yaw += wrap(ty - m.yaw) * Math.min(1, dt * 8); }
     m.root.position.copy(m.pos);
-    m.root.visible = !camPos || camPos.distanceTo(m.pos) < 72;
+    const camD = camPos ? camPos.distanceTo(m.pos) : 0;
+    m.root.visible = !camPos || camD < 48;
     if (!m.root.visible) return;
     m.root.rotation.set(0, m.yaw, 0);
     m.age += dt;
