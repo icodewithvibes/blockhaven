@@ -496,6 +496,89 @@ function villageStamp(K, st) {
   if (plan.hall) church(K, plan.hall, pal);
   for (const l of plan.lamps) lampPost(K, l.x, l.z, l.ax, l.az, pal.base);
 }
+// ---------------- Furnishing homes ----------------
+// Who lives in a house: the same pick as the villager spawner in main.js (npcSpots), so the room fits its owner.
+const PROFS = ['farmer', 'smith', 'librarian', 'cleric', 'shepherd', 'baker', 'fisher'];
+const profOf = (K, h) => PROFS[Math.floor(hash3(h.x, 77, h.z, K.s) * PROFS.length)];
+// Furnish a rectangular room. L(u, y, p, id) in the house frame; the interior is u in [-a, a], p in [-b, b] with
+// the door at (0, b + 1). Column u = 0 from the middle to the door is the walkway and is never furnished.
+// Bed back-left, the trade's workplace back-right (under the chimney), table front-left, storage front-right.
+function furnishRoom(L, civ, prof, a, b, y) {
+  const tech = civ === 2;
+  const put = (u, yy, p, id) => { if (u === 0 && p >= 0) return; if (Math.abs(u) > a || Math.abs(p) > b) return; L(u, yy, p, id); };
+  // Bed, head against the back wall.
+  put(-a, y, -b, tech ? B.WOOL_BLUE : B.WOOL_WHITE); put(-a, y, -b + 1, tech ? B.WOOL_BLUE : B.WOOL_RED); // pillow end, then the blanket
+  // Table with a lamp (or the baker's bread), and storage.
+  const tz = Math.max(b, -b + 2);
+  put(-a, y, tz, tech ? B.GLASS : B.PLANKS);
+  put(-a, y + 1, tz, prof === 'baker' ? B.WHEAT : tech ? B.CRYSTAL : B.LANTERN);
+  put(a, y, b, B.CHEST);
+  // The trade.
+  const W = (u, p, ids) => ids.forEach((id, k) => id >= 0 && put(u, y + k, p, id)); // a stack, floor up
+  const back = []; for (let u = -a + 1; u <= a - 1; u++) back.push(u); // back-wall cells between bed and workplace
+  const side = b >= 2 ? -b + 1 : null; // a second spot along the right wall, if the room is deep enough
+  switch (prof) {
+    case 'smith':
+      W(a, -b, [B.FURNACE, tech ? B.ALIEN_METAL : B.BRICK, tech ? -1 : B.BRICK]); // forge with its hood
+      if (back.length) W(back[back.length - 1], -b, [tech ? B.ALIEN_METAL : B.OBSIDIAN]); // anvil
+      if (side !== null) W(a, side, [B.COAL]);
+      break;
+    case 'librarian':
+      W(a, -b, [B.BOOKSHELF, B.BOOKSHELF]);
+      for (const u of back) W(u, -b, [B.BOOKSHELF, B.BOOKSHELF]);
+      W(a, side !== null ? side : 0, tech ? [B.PLASTER, B.CRYSTAL] : [B.FENCE, B.BOOKSHELF]); // lectern
+      break;
+    case 'baker':
+      W(a, -b, [B.FURNACE, tech ? B.PLASTER : B.BRICK, tech ? -1 : B.BRICK]); // oven
+      if (back.length) W(back[back.length - 1], -b, [B.FURNACE]);
+      if (side !== null) W(a, side, [B.HAY]); // flour sacks
+      break;
+    case 'farmer':
+      W(a, -b, [B.HAY, B.HAY]);
+      if (back.length) W(back[back.length - 1], -b, [B.PUMPKIN]);
+      if (back.length > 1) W(back[0], -b, [B.MELON]);
+      if (side !== null) W(a, side, [B.SPRUCE_LOG]); // seed barrel
+      break;
+    case 'cleric':
+      W(a, -b, tech ? [B.PLASTER, B.CRYSTAL] : [B.CHISELED, B.TORCH]); // altar and candle
+      if (back.length) W(back[back.length - 1], -b, tech ? [B.GLASS, B.CRYSTAL] : [B.GOLD_BLOCK, B.TORCH]);
+      if (back.length > 1) W(back[0], -b, tech ? [B.PLASTER, B.CRYSTAL] : [B.CHISELED, B.TORCH]);
+      break;
+    case 'fisher':
+      W(a, -b, [B.SPRUCE_LOG, B.SPRUCE_LOG]); // barrels
+      if (back.length) W(back[back.length - 1], -b, [B.SPRUCE_LOG, -1, B.WEB]); // and a net hung above
+      if (back.length > 1) W(back[0], -b, [-1, -1, B.WEB]);
+      if (side !== null) W(a, side, tech ? [B.WOOL_BLUE, B.GLASS] : [B.WOOL_BLUE]); // tackle box / tank
+      break;
+    case 'shepherd':
+      W(a, -b, [B.WOOL_WHITE, B.WOOL_WHITE]); // fleece bales
+      if (back.length) W(back[back.length - 1], -b, [B.WOOL_BLACK]);
+      if (side !== null) W(a, side, [B.FENCE]); // a hurdle
+      break;
+  }
+}
+// Furnish a round hut (cave folk): fur bed, a fire pit, the trade, a stone table with bones, a chest.
+// Only interior cells (d < R - 0.5) are used; the walkway from the door to the middle stays clear.
+function furnishHut(L, prof, R, y) {
+  const k = Math.max(1, Math.floor(R) - 1);
+  const put = (u, yy, p, id) => { if (u === 0 && p >= 0) return; if (Math.hypot(u, p) >= R - 0.5) return; L(u, yy, p, id); };
+  put(-k, y, -1, B.WOOL_BLACK); put(-k, y, 0, B.WOOL_WHITE); // furs
+  put(0, y - 1, -k, B.GLOW); put(0, y, -k, B.TORCH); // fire pit: embers sunk in the floor, flames on top
+  put(k, y, 1, B.CHEST);
+  put(-k, y, 1, B.STONE); put(-k, y + 1, 1, B.TERRA_WHITE); // stone table, a skull on it
+  if (k >= 2) { put(-1, y, -k, B.LOG); put(-1, y + 1, -k, B.TERRA_WHITE); put(1, y, -k, B.COBBLE); } // bone totem, stones
+  const W = (p, ids) => ids.forEach((id, j) => id >= 0 && put(k, y + j, p, id));
+  switch (prof) {
+    case 'smith': W(-1, [B.STONE]); W(0, [B.COBBLE]); break; // stone anvil, knapping stones
+    case 'librarian': W(-1, [B.STONE, B.TERRA_RED]); W(0, [B.TERRA_ORANGE]); break; // painted stones
+    case 'baker': W(-1, [B.FURNACE]); W(0, [B.HAY]); break; // clay oven, grain
+    case 'farmer': W(-1, [B.HAY, B.HAY]); W(0, [B.PUMPKIN]); break;
+    case 'cleric': W(-1, [B.LOG, B.TERRA_WHITE]); W(0, [B.STONE, B.TORCH]); break; // bone totem, a candle stone
+    case 'fisher': W(-1, [B.SPRUCE_LOG, B.WEB]); W(0, [B.SPRUCE_LOG]); break;
+    case 'shepherd': W(-1, [B.WOOL_WHITE, B.WOOL_WHITE]); W(0, [B.WOOL_BLACK]); break;
+  }
+}
+
 // ---------------- Cave folk: a stone-age camp ----------------
 // Dirt tracks, a big campfire ringed with log benches, round drystone huts with thatched cone roofs, a rock
 // mound with a painted cave for the elders, stake-fenced plots and torches on log posts.
@@ -565,11 +648,7 @@ function hut(K, h, stoneOf, desert) {
       L(u, wallTop + 1 + i, p, i === 0 && d < R - 0.5 ? 0 : B.HAY);
     }
   }
-  // Inside: hay bed, hearth with a torch, chest.
-  const iR = Math.max(1, Math.floor(R) - 1);
-  L(-iR, y, 0, B.HAY); L(-iR, y, -1, B.HAY);
-  L(iR, y, -1, stoneOf(h.x, y, h.z)); L(iR, y + 1, -1, B.TORCH);
-  L(iR, y, 1, B.CHEST);
+  furnishHut(L, profOf(K, h), R, y);
 }
 // The elders' cave: a grassy rock mound with a tunnel mouth, a domed chamber with ochre paintings on the walls,
 // a fire in the middle and the elder's log seat at the back.
@@ -688,12 +767,9 @@ function pod(K, h) {
   }
   // Walkway to the lane.
   { const q = at(0, Ph + 1); K.put(q[0], ground(K, q[0], q[1]), q[1], B.PLASTER); const q2 = at(0, Ph + 2); K.put(q2[0], ground(K, q2[0], q2[1]), q2[1], B.PLASTER); }
-  // Inside: bed, workbench, bookshelf, chest, a little planter.
-  L(-(Ah - 1), y, -(Ph - 1), B.WOOL_BLUE); L(-(Ah - 1), y, -(Ph - 2), B.WOOL_BLUE);
-  L(Ah - 1, y, Ph - 1, B.CRAFTING_TABLE);
-  L(-(Ah - 1), y, Ph - 1, B.CHEST);
-  if (!tall) L(Ah - 1, y, -(Ph - 1), B.BOOKSHELF);
-  L(-(Ah - 1), y, 0, B.LEAVES);
+  // Inside: white and glass furniture fitted to the owner's trade, and two more light panels in the ceiling.
+  furnishRoom(L, 2, profOf(K, h), Ah - 1, Ph - 1, y);
+  const cy = tall ? y + 3 : yR; L(-(Ah - 1), cy, -(Ph - 1), B.GLOW); L(Ah - 1, cy, -(Ph - 1), B.GLOW);
 }
 // The spire hall: a round tower of glass panels between white ribs, metal bands, a glass dome and a crystal
 // beacon on a mast; the doors face the lane.
@@ -833,10 +909,8 @@ function house(K, h, pal) {
   // Inside: a hanging lamp, a bed, a hearth, a crafting table (or bookshelf) and a chest.
   if (tall) for (let u = -Ah + 1; u < Ah; u++) for (let p = -Ph + 1; p <= -1; p++) L(u, y + 3, p, B.PLANKS);
   { const q = at(0, 0); hangLamp(K, q[0], wallTop, q[1]); }
-  L(-(Ah - 1), y, -(Ph - 1), B.WOOL_RED); L(-(Ah - 1), y, -(Ph - 2), B.WOOL_RED);
-  L(Ah - 1, y, -(Ph - 1), B.FURNACE);
-  L(Ah - 1, y, Ph - 1, h.kind === 3 ? B.BOOKSHELF : B.CRAFTING_TABLE);
-  L(-(Ah - 1), y, Ph - 1, B.CHEST);
+  if (tall) { const q = at(0, -1); hangLamp(K, q[0], y + 2, q[1]); } // the ground floor gets its own lamp under the loft
+  furnishRoom(L, 0, profOf(K, h), Ah - 1, Ph - 1, y);
 }
 // Village church / hall: a nave with tall windows and a steep roof, a bell tower with a belfry and spire.
 function church(K, c, pal) {
