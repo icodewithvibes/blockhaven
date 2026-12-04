@@ -23,7 +23,10 @@ export function makeBlockMaterials(tex) {
   const vs = `
     attribute vec3 aData;
     uniform float uTime; uniform float uWind;
-    varying vec2 vUv; varying float vLayer; varying float vAO; varying float vFlag; varying vec3 vWorld; varying float vDist; varying float vLight;
+    varying vec2 vUv; varying float vLayer; varying float vAO; varying float vFlag; varying vec3 vWorld; varying float vDist; varying float vLight; varying vec3 vTint;
+    float vh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(vh(i), vh(i + vec2(1.0, 0.0)), f.x), mix(vh(i + vec2(0.0, 1.0)), vh(i + vec2(1.0, 1.0)), f.x), f.y); }
     void main(){
       // aData.y packs ambient occlusion (0..1) plus 2x the lamp-light level (0..15).
       float lq = floor(aData.y * 0.5 + 0.001);
@@ -40,6 +43,14 @@ export function makeBlockMaterials(tex) {
       } else if (vFlag > 3.5 && vFlag < 4.5) {
         wp.y += (sin(wp.x * 0.9 + uTime * 1.6) + sin(wp.z * 0.7 + uTime * 1.3)) * 0.03 + sin(wp.x * 0.31 - wp.z * 0.27 + uTime * 0.9) * 0.025;
       }
+      // Grass, leaves and plants drift between sun-dried yellow-green and deep green across the land (per vertex: cheap).
+      vTint = vec3(1.0);
+      if ((vFlag > 0.5 && vFlag < 3.5) || vFlag > 6.5) {
+        float m = vn(wp.xz * 0.028) * 0.65 + vn(wp.xz * 0.12 + 17.0) * 0.35;
+        vTint = mix(vec3(1.1, 1.05, 0.76), vec3(0.84, 1.03, 0.95), m);
+      }
+      // Far-off grass and flowers fold flat to nothing: too small to see, and cutout overdraw is the costliest pixel work.
+      if (vFlag > 2.5 && vFlag < 3.5) wp.y = mix(wp.y, floor(wp.y - 0.001), smoothstep(28.0, 40.0, length(wp.xyz - cameraPosition)));
       vWorld = wp.xyz;
       vec4 mv = viewMatrix * wp;
       vDist = length(mv.xyz);
@@ -63,7 +74,7 @@ export function makeBlockMaterials(tex) {
       float edge = smoothstep(0.0, 0.08, min(min(s.x, 1.0 - s.x), min(s.y, 1.0 - s.y)));
       return mix(1.0, r * 0.25, edge);
     }
-    varying vec2 vUv; varying float vLayer; varying float vAO; varying float vFlag; varying vec3 vWorld; varying float vDist; varying float vLight;
+    varying vec2 vUv; varying float vLayer; varying float vAO; varying float vFlag; varying vec3 vWorld; varying float vDist; varying float vLight; varying vec3 vTint;
     // Slope of one travelling wave (for an analytic water normal).
     vec2 waveG(vec2 p, vec2 d, float fr, float sp, float amp) { return d * fr * amp * cos(dot(p, d) * fr + uTime * sp); }
     float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -98,10 +109,7 @@ export function makeBlockMaterials(tex) {
         vec3 bp = floor(vWorld - n * 0.02);
         c.rgb *= 0.955 + 0.09 * h21(bp.xz + vec2(bp.y * 7.31, bp.y * 3.17));
         // ...and grass, leaves and plants drift between sun-dried yellow-green and deep green across the land.
-        if (green) {
-          float m = vnoise(vWorld.xz * 0.028) * 0.65 + vnoise(vWorld.xz * 0.12 + 17.0) * 0.35;
-          c.rgb *= mix(vec3(1.1, 1.05, 0.76), vec3(0.84, 1.03, 0.95), m);
-        }
+        if (green) c.rgb *= vTint;
       }
       vec3 col;
       float alpha = uAlphaMode < 0.5 ? 1.0 : c.a;
@@ -336,7 +344,7 @@ function emitTuft(b, x, y, z, tile, wx, wz) {
   const k = (wx * 73856093) ^ (y * 19349663) ^ (wz * 83492791);
   const r1 = ih(k), r2 = ih(k + 1), r3 = ih(k + 2), r4 = ih(k + 3), r5 = ih(k + 4);
   const cx = x + 0.5 + (r1 - 0.5) * 0.3, cz = z + 0.5 + (r2 - 0.5) * 0.3;
-  const hgt = r3 < 0.35 ? 0.55 + r4 * 0.2 : r3 < 0.8 ? 0.85 + r4 * 0.2 : 1.05 + r4 * 0.2;
+  const hgt = r3 < 0.35 ? 0.55 + r4 * 0.2 : r3 < 0.8 ? 0.8 + r4 * 0.12 : 0.93 + r4 * 0.06;
   const quads = [[r5 * Math.PI, 0.46, hgt, 0, 0], [r5 * Math.PI + Math.PI / 2, 0.46, hgt, 0, 0]];
   if (r3 > 0.45) quads.push([r5 * Math.PI + Math.PI / 4, 0.36, hgt * 0.7, (r4 - 0.5) * 0.3, (r1 - 0.5) * 0.3]);
   for (const [ang, hw, hh, ox, oz] of quads) {
@@ -352,7 +360,7 @@ function emitTuft(b, x, y, z, tile, wx, wz) {
 // Short blades sprouting straight out of a grass block's top: the upper half of the grass texture, low and angled.
 function emitBlades(b, x, y, z, tile, wx, wz) {
   const k = (wx * 49979693) ^ (y * 2654435761) ^ (wz * 40503);
-  if (ih(k) > 0.78) return;
+  if (ih(k) > 0.6) return;
   const r1 = ih(k + 5), r2 = ih(k + 6), r3 = ih(k + 7), r4 = ih(k + 8);
   const cx = x + 0.2 + r1 * 0.6, cz = z + 0.2 + r2 * 0.6, hh = 0.26 + r3 * 0.2, hw = 0.3 + r4 * 0.08;
   for (const ang of [r4 * Math.PI, r4 * Math.PI + Math.PI / 2]) {
@@ -734,6 +742,7 @@ export class World {
     if (!ch) return true;
     const old = ch.data[idx];
     ch.data[idx] = id;
+    if (EMIT[old] || EMIT[id]) ch.lamps = undefined;
     // A plant can't float: remove it when the block under it goes.
     if (!SOLID[id] && y + 1 < H && TYPE[ch.data[idx + CS * CS]] === PLANT && ch.data[idx + CS * CS] !== B.WEB) { ch.data[idx + CS * CS] = 0; ed.set(idx + CS * CS, 0); }
     const touch = [[0, 0]], reach = BLOCKS[id] && BLOCKS[id].emissive || BLOCKS[old] && BLOCKS[old].emissive ? LR : 0;
@@ -879,6 +888,15 @@ export class World {
   // blocks around it. Returns false (and skips the work) when no glowing block is in range.
   computeLight(ch) {
     const L = this.lightV, O = this.lightO, Q = this.lightQ, QN = Q.length;
+    // Quick out: count glowing blocks per chunk once (recounted after edits) and skip if none are near.
+    let near = 0;
+    for (let ncz = -1; ncz <= 1 && !near; ncz++) for (let ncx = -1; ncx <= 1; ncx++) {
+      const c = this.chunks.get(this.key(ch.cx + ncx, ch.cz + ncz));
+      if (!c) continue;
+      if (c.lamps === undefined) { let n = 0; const d = c.data; for (let i = 0; i < d.length; i++) n += EMIT[d[i]]; c.lamps = n; }
+      if (c.lamps) { near = 1; break; }
+    }
+    if (!near) return false;
     let qn = 0;
     for (let ncz = -1; ncz <= 1; ncz++) for (let ncx = -1; ncx <= 1; ncx++) {
       const src = this.chunks.get(this.key(ch.cx + ncx, ch.cz + ncz)), sd = src && src.data;

@@ -1396,9 +1396,20 @@ function moveCursor(e) { const cs = $('cursorStack'); cs.style.left = e.clientX 
 document.addEventListener('mousemove', e => { if (cursorStack) moveCursor(e); });
 
 // ---------------- Rendering helpers ----------------
+// Dynamic resolution: when the GPU can't keep up, render fewer lines (down to 70%) instead of dropping frames.
+let dynScale = 1, dynT = 0;
+function dynResolution(dt) {
+  if (!fpsShown || G.state !== 'playing') return;
+  const cap = settings.fpsCap || 60;
+  dynT += dt;
+  if (dynT < 2) return;
+  if (fpsShown < cap * 0.85 && dynScale > 0.7) { dynScale = Math.max(0.7, dynScale - 0.1); dynT = 0; resize(); }
+  else if (fpsShown >= cap - 2 && dynScale < 1 && dynT > 8) { dynScale = Math.min(1, dynScale + 0.1); dynT = 0; resize(); }
+  else if (dynT > 8) dynT = 2;
+}
 function resize() {
   const ih = window.innerHeight, iw = window.innerWidth;
-  const h = settings.res ? Math.min(settings.res, ih) : ih;
+  const h = Math.round((settings.res ? Math.min(settings.res, ih) : ih) * dynScale);
   const w = Math.round(h * iw / ih);
   renderer.setSize(w, h, false);
   if (post) post.setSize(w, h);
@@ -1578,7 +1589,7 @@ function frame(now) {
   lastFrame = now;
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   fpsAcc += dt; fpsN++;
-  if (fpsAcc >= 0.5) { fpsShown = Math.round(fpsN / fpsAcc); fpsAcc = 0; fpsN = 0; }
+  if (fpsAcc >= 0.5) { fpsShown = Math.round(fpsN / fpsAcc); fpsAcc = 0; fpsN = 0; dynResolution(0.5); }
 
   const w = G.world;
   if (!w) { renderer.setClearColor(0x1b2233); renderer.clear(); return; }
