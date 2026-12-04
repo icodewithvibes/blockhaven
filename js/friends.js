@@ -1,6 +1,6 @@
 // Find your friends online: an on-screen marker with name and distance for every other player
 // (pinned to the screen edge with an arrow when they're off-screen), a coloured light beacon over
-// them that you can see from far away, a join announcement, and H to warp to a friend.
+// them that you can see from far away, a join announcement, and K to warp to a friend.
 import * as THREE from '../vendor/three.module.min.js';
 
 const COLS = ['#5fd4ff', '#ffb347', '#9dff6a', '#ff7ad9', '#c59bff', '#ffe066', '#ff6b6b', '#6bffd8'];
@@ -25,7 +25,7 @@ export class Friends {
     this.hint = document.createElement('div'); this.hint.id = 'friendHint'; document.body.appendChild(this.hint);
     this.beamGeo = new THREE.CylinderGeometry(0.45, 0.45, 160, 8, 1, true); this.beamGeo.translate(0, 80, 0);
     addEventListener('keydown', e => {
-      if (e.code !== 'KeyH' || e.repeat || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '') || !ctx.playing()) return;
+      if (e.code !== 'KeyK' || e.repeat || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '') || !ctx.playing()) return;
       this.goTo();
     });
   }
@@ -40,7 +40,7 @@ export class Friends {
     beam.renderOrder = 3; this.ctx.scene.add(beam);
     const m = { el, beam, col, joinT: 8, fd: el.querySelector('.fd') };
     this.marks.set(r.id, m);
-    this.say(`${r.name || 'A friend'} joined! Follow the ${['blue', 'orange', 'green', 'pink', 'purple', 'yellow', 'red', 'teal'][(this.n - 1) % COLS.length]} beacon, or press H to warp to them.`, 7);
+    this.say(`${r.name || 'A friend'} joined! Follow the ${['blue', 'orange', 'green', 'pink', 'purple', 'yellow', 'red', 'teal'][(this.n - 1) % COLS.length]} beacon, or press K to warp to them.`, 7);
     return m;
   }
   drop(id) { const m = this.marks.get(id); if (!m) return; m.el.remove(); this.ctx.scene.remove(m.beam); m.beam.material.dispose(); this.marks.delete(id); }

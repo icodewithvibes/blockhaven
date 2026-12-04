@@ -18,7 +18,8 @@ export class FX {
     // Vapour cone: open cone whose tip points along +Z (direction of travel).
     this.coneGeo = new THREE.ConeGeometry(1, 1, 20, 1, true).rotateX(-Math.PI / 2).translate(0, 0, -0.5);
     this.discGeo = new THREE.RingGeometry(0.2, 1, 40);
-    for (const g of [this.beamGeo, this.sphereGeo, this.coneGeo, this.discGeo]) g.userData.shared = true;
+    this.ringGeo2 = new THREE.RingGeometry(0.72, 1, 48); // thin shock-front ring
+    for (const g of [this.beamGeo, this.sphereGeo, this.coneGeo, this.discGeo, this.ringGeo2]) g.userData.shared = true;
   }
   // Generic animated mesh: grows from s0 to s1 (per axis) and fades over dur.
   shape(geo, color, pos, opt = {}) {
@@ -31,15 +32,49 @@ export class FX {
   // Expanding shockwave bubble.
   shell(x, y, z, color, maxR = 6, dur = 0.5, op = 0.35) { return this.shape(this.sphereGeo, color, new THREE.Vector3(x, y, z), { s0: [0.3, 0.3, 0.3], s1: [maxR, maxR, maxR], dur, op }); }
   // Sonic boom: a white vapour cone around the flier plus a shock disc facing the direction of travel.
+  // Sonic boom: a bright snap at the flier, a condensation cone that hangs in the air behind them,
+  // three shock rings rolling out one after another, speed streaks, and dust kicked off the ground below.
   sonicBoom(pos, dir, color = [1, 1, 1]) {
-    const look = pos.clone().add(dir);
-    this.shape(this.coneGeo, [0.9, 0.95, 1], pos, { look, s0: [1.2, 1.2, 1.5], s1: [4.5, 4.5, 6], dur: 0.7, op: 0.55, normal: true });
-    this.shape(this.coneGeo, color, pos.clone().addScaledVector(dir, 0.6), { look: look.clone().addScaledVector(dir, 0.6), s0: [0.8, 0.8, 1], s1: [3, 3, 4], dur: 0.45, op: 0.5 });
-    this.shape(this.discGeo, [1, 1, 1], pos.clone().addScaledVector(dir, -0.5), { look: pos.clone().addScaledVector(dir, -2), s0: [1, 1, 1], s1: [14, 14, 14], dur: 0.6, op: 0.7 });
-    this.shape(this.discGeo, [0.8, 0.9, 1], pos.clone().addScaledVector(dir, -3), { look: pos.clone().addScaledVector(dir, -5), s0: [2, 2, 2], s1: [22, 22, 22], dur: 0.9, op: 0.4 });
-    this.shell(pos.x, pos.y, pos.z, [1, 1, 1], 9, 0.45, 0.25);
-    for (let i = 0; i < 40; i++) { const a = Math.random() * Math.PI * 2, r = 1 + Math.random() * 2.5; const up = Math.abs(dir.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0); const u = new THREE.Vector3().crossVectors(dir, up).normalize(), v = new THREE.Vector3().crossVectors(dir, u); const o = u.multiplyScalar(Math.cos(a) * r).add(v.multiplyScalar(Math.sin(a) * r)); this.emit({ x: pos.x + o.x, y: pos.y + o.y, z: pos.z + o.z, vx: o.x * 6 - dir.x * 10, vy: o.y * 6 - dir.y * 10, vz: o.z * 6 - dir.z * 10, life: 0.6, color: [0.95, 0.97, 1], grav: 0, drag: 3, glow: false }); }
-    this.flash = Math.max(this.flash, 0.5);
+    dir = dir.clone().normalize(); const V = THREE.Vector3;
+    const up = Math.abs(dir.y) > 0.9 ? new V(1, 0, 0) : new V(0, 1, 0), u = new V().crossVectors(dir, up).normalize(), v = new V().crossVectors(dir, u);
+    const look = pos.clone().add(dir), at = k => pos.clone().addScaledVector(dir, k);
+    // Snap: white-hot core and a quick flash.
+    this.shape(this.sphereGeo, [1, 1, 1], pos, { s0: [0.4, 0.4, 0.4], s1: [2.2, 2.2, 2.2], dur: 0.18, op: 0.9 });
+    this.flash = Math.max(this.flash, 0.55);
+    // Vapour cone: a pale shell wrapped around the flier that stretches back and lingers.
+    this.shape(this.coneGeo, [0.92, 0.96, 1], pos, { look, s0: [1.1, 1.1, 1.6], s1: [3, 3, 6.5], dur: 1.0, op: 0.32, normal: true, ease: 3 });
+    this.shape(this.coneGeo, color, at(0.5), { look: look.clone().addScaledVector(dir, 0.5), s0: [0.7, 0.7, 1], s1: [2.6, 2.6, 4.2], dur: 0.5, op: 0.45 });
+    for (let i = 0; i < 70; i++) {
+      const a = Math.random() * Math.PI * 2, back = Math.random() * 3.5, r = 0.9 + back * 0.55 + Math.random() * 0.3;
+      const o = u.clone().multiplyScalar(Math.cos(a) * r).add(v.clone().multiplyScalar(Math.sin(a) * r)).addScaledVector(dir, -back);
+      this.emit({ x: pos.x + o.x, y: pos.y + o.y, z: pos.z + o.z, vx: o.x * 0.8 - dir.x * 2, vy: o.y * 0.8 - dir.y * 2 + 0.2, vz: o.z * 0.8 - dir.z * 2, life: 0.9 + Math.random() * 0.7, color: Math.random() < 0.5 ? [0.97, 0.98, 1] : [0.85, 0.9, 0.97], grav: -0.1, drag: 2.5, glow: false });
+    }
+    // Shock rings, staggered so the boom visibly rolls outward.
+    for (let i = 0; i < 3; i++) this.after(i * 0.07, () => {
+      this.shape(this.ringGeo2, i ? [0.8, 0.9, 1] : [1, 1, 1], at(-0.5 - i * 1.4), { look: at(-2.5 - i * 1.4), s0: [1 + i * 0.5, 1 + i * 0.5, 1 + i * 0.5], s1: [6 + i * 3, 6 + i * 3, 6 + i * 3], dur: 0.45 + i * 0.15, op: 0.5 - i * 0.12, ease: 3 });
+    });
+    this.shell(pos.x, pos.y, pos.z, [1, 1, 1], 6, 0.35, 0.14);
+    // Speed streaks peeling back off the shock front.
+    for (let i = 0; i < 10; i++) {
+      const a = i / 10 * Math.PI * 2 + Math.random() * 0.3, r = 1.2 + Math.random() * 0.8;
+      const s0 = pos.clone().addScaledVector(u, Math.cos(a) * r).addScaledVector(v, Math.sin(a) * r);
+      const s1 = s0.clone().addScaledVector(dir, -(6 + Math.random() * 6)).addScaledVector(u, Math.cos(a) * 2.5).addScaledVector(v, Math.sin(a) * 2.5);
+      this.beam(s0, s1, [0.9, 0.95, 1], 0.02 + Math.random() * 0.02, 0.15 + Math.random() * 0.15, false);
+    }
+    // Fast spray thrown off the cone.
+    for (let i = 0; i < 30; i++) { const a = Math.random() * Math.PI * 2, r = 1 + Math.random() * 2; const o = u.clone().multiplyScalar(Math.cos(a) * r).add(v.clone().multiplyScalar(Math.sin(a) * r)); this.emit({ x: pos.x + o.x, y: pos.y + o.y, z: pos.z + o.z, vx: o.x * 7 - dir.x * 12, vy: o.y * 7 - dir.y * 12, vz: o.z * 7 - dir.z * 12, life: 0.5, color: [0.95, 0.97, 1], grav: 0, drag: 3, glow: true }); }
+    // The pressure wave hits the ground below: a dust ring.
+    const w = this.getWorld && this.getWorld();
+    if (w) for (let k = 1; k <= 14; k++) {
+      const gy = Math.floor(pos.y - k), id = w.getBlock(Math.floor(pos.x), gy, Math.floor(pos.z));
+      if (!id) continue;
+      const gx = pos.x, gz = pos.z, y0 = gy + 1.05, s = 1 - k / 16;
+      this.after(k * 0.025, () => {
+        this.ring(gx, y0, gz, [0.85, 0.8, 0.7], 6 + 6 * s, 0.7);
+        for (let i = 0; i < 40 * s + 10; i++) { const a = Math.random() * Math.PI * 2, sp = 6 + Math.random() * 6; this.emit({ x: gx + Math.cos(a), y: y0, z: gz + Math.sin(a), vx: Math.cos(a) * sp, vy: 1 + Math.random() * 2, vz: Math.sin(a) * sp, life: 1 + Math.random() * 0.6, color: Math.random() < 0.5 ? [0.62, 0.56, 0.47] : [0.75, 0.7, 0.62], grav: 1.5, drag: 2, glow: false }); }
+      });
+      break;
+    }
   }
   makePoints(size, blending) {
     const geo = new THREE.BufferGeometry();
@@ -124,13 +159,13 @@ export class FX {
 
   // Thick glowing beam (cylinder) from a to b for dur seconds.
   // Beam: a bright core inside a soft wide glow so it reads clearly at any distance, with a flare where it lands.
-  beam(a, b, color, width = 0.12, dur = 0.08) {
+  beam(a, b, color, width = 0.12, dur = 0.08, flare = true) {
     const g = new THREE.Group(), L = a.distanceTo(b);
     const mk = (w, op, col) => { const m = new THREE.Mesh(this.beamGeo, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false })); m.scale.set(w, w, L); m.userData.base = op; m.renderOrder = 5; g.add(m); return m; };
     const col = new THREE.Color(...color);
     mk(width, 0.85, col); mk(width * 2.8, 0.22, col);
     const fl = new THREE.Mesh(this.sphereGeo, new THREE.MeshBasicMaterial({ color: col.clone().lerp(new THREE.Color(1, 1, 1), 0.4), transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false }));
-    fl.position.z = L; fl.scale.setScalar(Math.min(0.9, width * 3.5 + 0.08)); fl.userData.base = 0.6; g.add(fl);
+    fl.position.z = L; fl.scale.setScalar(Math.min(0.9, width * 3.5 + 0.08)); fl.userData.base = 0.6; if (flare) g.add(fl); else fl.material.dispose();
     g.position.copy(a); g.lookAt(b); g.frustumCulled = false; g.traverse(o => { o.frustumCulled = false; });
     this.scene.add(g);
     this.beams.push({ m: g, t: 0, dur });

@@ -355,7 +355,10 @@ export function playVis(c, list) {
       case 'burst': fx.burst(a[1], a[2], a[3], a[4], a[5], a[6], a[7] || {}); break;
       case 'ring': fx.ring(a[1], a[2], a[3], a[4], a[5], a[6]); break;
       case 'shell': fx.shell(a[1], a[2], a[3], a[4], a[5], a[6], a[7]); break;
-      case 'boom': fx.sonicBoom(V3(a[1], a[2], a[3]), V3(a[4], a[5], a[6])); playTone(50, 0.8, 'sawtooth', 0.14); break;
+      case 'boom': { fx.sonicBoom(V3(a[1], a[2], a[3]), V3(a[4], a[5], a[6])); // crack, then the double thump and a long rumble
+        playTone(2400, 0.04, 'square', 0.08); playTone(900, 0.06, 'sawtooth', 0.09);
+        fx.after(0.03, () => { playTone(62, 0.35, 'sawtooth', 0.2); playTone(110, 0.15, 'square', 0.1); });
+        fx.after(0.16, () => { playTone(48, 0.9, 'sawtooth', 0.16); playTone(30, 1.3, 'sine', 0.14); }); break; }
       case 'strike': lightningFx(c, V3(a[1], a[2], a[3]), a[4]); break;
       case 'explode': explosionFx(fx, a[1], a[2], a[3], a[4]); break;
       case 'slam': slamFx(fx, a[1], a[2], a[3], a[4]); break;
@@ -592,8 +595,24 @@ export class Powers {
     if (this.flipT > 0) return 'flip';
     if (this.isOn('speedForce') && p.onGround && p.speed > 7) return 'run';
     if (this.isOn('hellRide') && p.onGround && p.speed > 7) return 'run';
-    if (p.flying && p.canFly) { const f = FLY_POSE[this.id] || ['fly', 'hover']; return p.speed > 6 ? f[0] : f[1]; }
+    if (p.flying && p.canFly) return this.flyPose(p);
     return null;
+  }
+  // Flight pose from where you're actually moving relative to where you face: forward, backward,
+  // sideways (rolled into the turn), straight up, or a head-first dive. Held briefly so it never flickers.
+  flyPose(p) {
+    const f = FLY_POSE[this.id] || ['fly', 'hover'], v = p.vel, sy = Math.sin(p.yaw), cy = Math.cos(p.yaw);
+    const vf = -v.x * sy - v.z * cy, vr = v.x * cy - v.z * sy, hs = Math.hypot(vf, vr);
+    const jet = this.id === 'armor', sfx = jet ? '_jet' : this.id === 'mystic' ? '_mystic' : this.id === 'thunder' ? '_hammer' : '';
+    let want;
+    if (v.y > 5.5 && v.y > hs * 1.1) want = 'fly_up' + sfx;
+    else if (v.y < -5.5 && -v.y > hs * 1.1) want = 'fly_dive' + (jet ? '_jet' : '');
+    else if (hs > 3 && vf < -2.5 && -vf > Math.abs(vr) * 0.8) want = 'fly_back' + sfx;
+    else if (hs > 3 && Math.abs(vr) > 3 && Math.abs(vr) > vf * 1.2) want = 'fly_side' + (jet ? '_jet' : '') + (vr < 0 ? '2' : '');
+    else want = hs > 6 ? (hs > 26 && f[0] === 'fly' ? 'fly_super' : f[0]) : f[1];
+    const now = performance.now();
+    if (want !== this.flyPoseName) { if (now - (this.flyPoseAt || 0) < 220) return this.flyPoseName; this.flyPoseName = want; this.flyPoseAt = now; }
+    return want;
   }
   // Prop shown in the hands of the player model.
   prop() {

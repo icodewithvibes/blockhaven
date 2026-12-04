@@ -25,6 +25,7 @@ import { hash3 } from './noise.js';
 import { Talk } from './talk.js';
 import { Arena } from './pvp.js';
 import { Friends } from './friends.js';
+import { Minimap } from './minimap.js';
 import { SpaceView, PLANETS, SPACE_Y, GRAVITY, DIM_NAMES, alienPos, alienSpots, alienProfile, alienTree } from './space.js';
 
 THREE.ColorManagement.enabled = false;
@@ -1160,7 +1161,7 @@ function runCommand(a) {
     case 'seed': addChat(null, 'Seed: ' + G.seed); break;
     case 'pvp': arena.setRule(a[1] ? !/^(off|0|false)$/.test(a[1]) : !arena.enabled); break;
     case 'friend': case 'find': case 'warp': friends.goTo(); break;
-    default: addChat(null, 'Commands: /time day|night, /gamemode creative|survival, /tp x y z, /warp (to a friend, or press H), /seed, /pvp on|off');
+    default: addChat(null, 'Commands: /time day|night, /gamemode creative|survival, /tp x y z, /warp (to a friend, or press K), /seed, /pvp on|off');
   }
 }
 
@@ -1605,7 +1606,7 @@ function frame(now) {
     updateSurvival(dt);
     tickFurnaces(dt);
     net.update(dt);
-    updateRemotes(dt); friends.update(dt);
+    updateRemotes(dt); friends.update(dt); minimap.update(dt);
     const dts = dt * (G.timeScale || 1);
     mobs.update(dts, camera.position);
     bosses.update(dts);
@@ -1814,6 +1815,8 @@ const friends = new Friends({
   teleport: q => { const p = G.player; fx.burst(p.pos.x, p.pos.y + 1, p.pos.z, [0.6, 0.9, 1], 30, 4, { grav: 0, life: 0.5 }); p.pos.set(q.x + 0.7, q.y + 0.05, q.z + 0.7); p.vel.set(0, 0, 0); p.maxFallY = null; fx.ring(p.pos.x, p.pos.y + 0.1, p.pos.z, [0.6, 0.9, 1], 3, 0.4); playTone(1200, 0.12, 'sine', 0.08); playTone(600, 0.25, 'triangle', 0.06); },
 });
 window.__friends = friends;
+const minimap = new Minimap({ world: () => G.world, player: () => G.player, remotes: () => G.remotes, playing: () => G.state === 'playing' && !!G.world, dim: () => G.dim, color: id => friends.color(id) });
+window.__minimap = minimap;
 function talkTo(m) { if (talk.open || G.state !== 'playing') return; G.mouseL = G.mouseR = false; talk.talk(m); }
 function npcHurt(m) {
   if (m.type === 'alien') say(m, pick(['ow. demon. rude.', 'whoa whoa whoa, chill', '*coughs* not cool, demon', 'violence is so not the word']));
