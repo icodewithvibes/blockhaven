@@ -445,6 +445,7 @@ function hangLamp(K, x, y, z) { K.put(x, y, z, B.LANTERN); for (let i = 1; i <= 
 // A street lamp: a plinth (base, or none for -1), a post, and an arm (ax, az) with the lantern hanging from it.
 function lampPost(K, x, z, ax, az, base, g = ground(K, x, z)) {
   for (let yy = g + 1; yy <= g + 5; yy++) { K.put(x, yy, z, 0); K.put(x + ax, yy, z + az, 0); }
+  for (let yy = K.world.heightAt(x, z) + 1; yy <= g; yy++) K.put(x, yy, z, base > 0 ? base : B.FENCE); // piling down through water
   K.put(x, g + 1, z, base > 0 ? base : B.FENCE);
   for (let yy = g + 2; yy <= g + 4; yy++) K.put(x, yy, z, B.FENCE);
   K.put(x + ax, g + 4, z + az, B.FENCE);
@@ -537,6 +538,7 @@ function caveVillage(K, st) {
 // A torch on a short log post.
 function torchPost(K, x, z, g = ground(K, x, z)) {
   for (let y = g + 1; y <= g + 4; y++) K.put(x, y, z, 0);
+  for (let yy = K.world.heightAt(x, z) + 1; yy <= g; yy++) K.put(x, yy, z, B.LOG);
   K.put(x, g + 1, z, B.LOG); K.put(x, g + 2, z, B.LOG); K.put(x, g + 3, z, B.TORCH);
 }
 // Round drystone hut with a thatched cone roof, a doorway facing the track, a hay bed, a hearth and a chest.
@@ -644,6 +646,7 @@ function techVillage(K, st) {
 // A slim metal light pylon with a glowing head.
 function pylon(K, x, z, g = ground(K, x, z)) {
   for (let y = g + 1; y <= g + 5; y++) K.put(x, y, z, 0);
+  for (let yy = K.world.heightAt(x, z) + 1; yy <= g; yy++) K.put(x, yy, z, B.ALIEN_METAL);
   K.put(x, g + 1, z, B.ALIEN_METAL); K.put(x, g + 2, z, B.FENCE); K.put(x, g + 3, z, B.FENCE); K.put(x, g + 4, z, B.GLOW);
 }
 // Modernist home: white walls, a floor-to-ceiling glass front, glass corners, a flat metal roof that overhangs
