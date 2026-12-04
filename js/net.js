@@ -12,25 +12,34 @@ function loadLib() {
   });
 }
 const PeerCls = () => (window.peerjs && window.peerjs.Peer) || window.Peer;
-// Several STUN servers (finding each other's public address) plus PeerJS's relay for networks that block direct links.
+// STUN servers let players find each other and link up directly (free, no data through anyone).
+// The Metered relay ('blockhaven' credential, kept separate from other apps) is only a last resort: WebRTC always
+// prefers a direct link and only routes through the relay when the two networks refuse to connect. When a link does
+// go through the relay, the game sends position updates at a third of the rate (see RELAY_EVERY) to save quota.
+const RELAY = { username: '1d63d7916dad4dfaf39e9ee3', credential: 'xKA7LkkpxkLABfdK' };
 const PEER_OPTS = { debug: 1, config: { iceServers: [
   { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
   { urls: 'stun:stun.cloudflare.com:3478' },
-  { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
+  { urls: ['turn:global.relay.metered.ca:80', 'turn:global.relay.metered.ca:443', 'turn:global.relay.metered.ca:80?transport=tcp', 'turn:global.relay.metered.ca:443?transport=tcp'], ...RELAY },
 ] } };
-// Relay (TURN) for players on different networks that block direct links (school Wi-Fi, mobile data).
-// Paste the credentials link from a free Metered.ca TURN app here, e.g.
-//   'https://YOURAPP.metered.live/api/v1/turn/credentials?apiKey=YOUR_KEY'
-// Leave empty to use only the defaults above. Fetched once per session; if it fails the game carries on without it.
-const TURN_API = '';
-let relayP = null;
-function peerOpts() {
-  if (!TURN_API) return Promise.resolve(PEER_OPTS);
-  relayP = relayP || fetch(TURN_API).then(r => r.ok ? r.json() : []).catch(() => []);
-  return Promise.race([relayP, new Promise(r => setTimeout(() => r([]), 4000))]).then(list => {
-    if (!Array.isArray(list) || !list.length) { relayP = null; return PEER_OPTS; }
-    return { ...PEER_OPTS, config: { iceServers: [...PEER_OPTS.config.iceServers.slice(0, 2), ...list] } };
-  });
+const peerOpts = () => Promise.resolve(PEER_OPTS);
+const RELAY_EVERY = 3;
+// Is this connection going through the relay? (checked from the live connection stats)
+async function isRelayed(conn) {
+  const pc = conn && conn.peerConnection; if (!pc) return false;
+  try {
+    const st = await pc.getStats(); let pair = null;
+    st.forEach(r => { if (r.type === 'transport' && r.selectedCandidatePairId) pair = st.get(r.selectedCandidatePairId); });
+    if (!pair) st.forEach(r => { if (r.type === 'candidate-pair' && r.nominated && r.state === 'succeeded') pair = r; });
+    if (!pair) return false;
+    const l = st.get(pair.localCandidateId), rm = st.get(pair.remoteCandidateId);
+    return (l && l.candidateType === 'relay') || (rm && rm.candidateType === 'relay');
+  } catch { return false; }
+}
+function watchRelay(conn) {
+  const chk = () => isRelayed(conn).then(v => { conn.relayed = v; });
+  setTimeout(chk, 1500);
+  const iv = setInterval(() => { if (!conn.open) clearInterval(iv); else chk(); }, 10000);
 }
 const NAT_MSG = "Couldn't link up with the host: one of your networks blocks direct game connections (common on school Wi-Fi). Try both on the same Wi-Fi, or a phone hotspot.";
 
@@ -38,7 +47,7 @@ export class Net {
   constructor(hooks) {
     this.h = hooks; this.peer = null; this.role = 'off';
     this.clients = new Map(); // host side: id -> { conn, name, skin, slim, st }
-    this.hostConn = null; this.code = null; this.sendT = 0; this.timeT = 0; this.myId = 'host';
+    this.hostConn = null; this.code = null; this.sendT = 0; this.timeT = 0; this.myId = 'host'; this.tick = 0;
   }
   get online() { return this.role !== 'off'; }
 
@@ -69,6 +78,7 @@ export class Net {
   }
 
   acceptClient(conn) {
+    conn.on('open', () => watchRelay(conn));
     conn.on('data', m => this.onHostData(conn, m));
     conn.on('close', () => this.dropClient(conn.peer));
     conn.on('error', () => this.dropClient(conn.peer));
@@ -81,6 +91,8 @@ export class Net {
     this.broadcast({ t: 'leave', id });
   }
   broadcast(m, except) { for (const [id, c] of this.clients) if (id !== except && c.conn.open) c.conn.send(m); }
+  // Position updates: everyone at full rate, except players linked through the relay, who get every RELAY_EVERY-th one.
+  broadcastState(m, except) { const full = (this.tick % RELAY_EVERY) === 0; for (const [id, c] of this.clients) if (id !== except && c.conn.open && (full || !c.conn.relayed)) c.conn.send(m); }
 
   onHostData(conn, m) {
     const id = conn.peer;
@@ -105,7 +117,7 @@ export class Net {
       case 'state': {
         const c = this.clients.get(id); if (!c) return;
         c.st = m.s; this.h.remoteState(id, m.s);
-        this.broadcast({ t: 'state', id, s: m.s }, id);
+        this.broadcastState({ t: 'state', id, s: m.s }, id);
         break;
       }
       case 'block':
@@ -148,7 +160,7 @@ export class Net {
         watchIce();
         conn.on('open', () => {
           clearTimeout(to);
-          this.hostConn = conn; this.role = 'client'; this.code = code; this.myId = this.peer.id;
+          this.hostConn = conn; this.role = 'client'; this.code = code; this.myId = this.peer.id; watchRelay(conn);
           conn.send({ t: 'hello', ...this.h.getProfile() });
           res();
         });
@@ -194,10 +206,10 @@ export class Net {
     if (!this.online) return;
     this.sendT += dt; this.timeT += dt;
     if (this.sendT >= 1 / 20) {
-      this.sendT = 0;
+      this.sendT = 0; this.tick = (this.tick || 0) + 1;
       const s = this.h.getState();
-      if (this.role === 'host') this.broadcast({ t: 'state', id: 'host', s });
-      else if (this.hostConn && this.hostConn.open) this.hostConn.send({ t: 'state', s });
+      if (this.role === 'host') this.broadcastState({ t: 'state', id: 'host', s });
+      else if (this.hostConn && this.hostConn.open && (!this.hostConn.relayed || this.tick % RELAY_EVERY === 0)) this.hostConn.send({ t: 'state', s });
     }
     if (this.role === 'host' && this.timeT > 3) { this.timeT = 0; this.broadcast({ t: 'time', v: this.h.getWorldTime() }); }
   }
