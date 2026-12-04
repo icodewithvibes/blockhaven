@@ -830,19 +830,30 @@ document.addEventListener('pointerlockchange', () => {
 });
 document.addEventListener('pointerlockerror', () => { if (G.state === 'playing') $('clickToPlay').classList.remove('hidden'); });
 
-// Some browsers (Chrome on Windows especially) now and then report one huge bogus mouse jump: just after
-// the pointer locks, or when the hidden cursor would hit the window edge. Real mice move smoothly, so a
-// single event far bigger than the recent average is thrown away instead of spinning the camera.
-let mouseAvg = 0, lockedAt = 0, mouseOdd = false;
-document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement === canvas) { lockedAt = performance.now(); mouseAvg = 0; } });
+// Chromium browsers (Chrome, Brave, Edge) on Windows sometimes report bogus mouse jumps while the pointer is
+// locked: right after it locks, after alt-tab, when the hidden cursor would hit the window edge, or one big
+// summed-up move after a frame hitch. They can come two or three in a row. So every move is checked against
+// how fast the mouse has really been moving lately: a little faster is fine (that's how a flick speeds up),
+// a bit too fast gets clamped, and anything wildly out of line is thrown away. Nothing can whip the view around.
+const mouseLook = { avgX: 0, avgY: 0, quietUntil: 0, last: 0 };
+const mouseSettle = () => { mouseLook.quietUntil = performance.now() + 150; mouseLook.avgX = mouseLook.avgY = 0; };
+document.addEventListener('pointerlockchange', mouseSettle);
+window.addEventListener('focus', mouseSettle); window.addEventListener('blur', mouseSettle);
+document.addEventListener('visibilitychange', mouseSettle);
+function mouseAxis(v, key) {
+  const a = mouseLook[key], lim = Math.max(70, a * 4); // what this axis can plausibly do in one event
+  if (Math.abs(v) > lim * 3) return 0; // way out of line: a glitch, not a hand
+  v = Math.max(-lim, Math.min(lim, v));
+  mouseLook[key] = a + (Math.abs(v) - a) * 0.25;
+  return v;
+}
 document.addEventListener('mousemove', e => {
   if (document.pointerLockElement !== canvas) return;
-  const dx = e.movementX, dy = e.movementY, m = Math.hypot(dx, dy);
-  if (performance.now() - lockedAt < 120) return;
-  const odd = m > 200 && m > mouseAvg * 10 + 120;
-  if (odd && !mouseOdd) { mouseOdd = true; return; } // a lone spike: skip it (a real fast flick keeps going and gets through)
-  mouseOdd = odd;
-  mouseAvg += (m - mouseAvg) * 0.2;
+  const now = performance.now();
+  if (now < mouseLook.quietUntil) return;
+  if (now - mouseLook.last > 400) mouseLook.avgX = mouseLook.avgY = 0; // the mouse was resting
+  mouseLook.last = now;
+  const dx = mouseAxis(e.movementX || 0, 'avgX'), dy = mouseAxis(e.movementY || 0, 'avgY');
   const s = 0.0022 * settings.sens, p = G.player;
   p.yaw -= dx * s;
   p.pitch -= dy * s * (settings.invertY ? -1 : 1);
