@@ -9,11 +9,14 @@ import { playTone, playSound } from './audio.js';
 const PXM = 1 / 16;
 // New types go on the END: the network snapshot sends the index.
 export const MOB_TYPES = ['hen', 'boar', 'yak', 'sheep', 'bunny', 'shade', 'thornback', 'villager', 'alien',
-  'deer', 'fox', 'frog', 'turtle', 'camel', 'penguin', 'fish', 'butterfly', 'monkey'];
-const ANIMALS = ['hen', 'boar', 'yak', 'sheep', 'bunny', 'deer', 'fox', 'frog', 'turtle', 'camel', 'penguin', 'fish', 'butterfly', 'monkey'];
-const LAND_ANIMALS = ['hen', 'boar', 'yak', 'sheep', 'bunny', 'deer', 'fox', 'frog', 'turtle', 'camel', 'penguin']; // mystery eggs
+  'deer', 'fox', 'frog', 'turtle', 'camel', 'penguin', 'fish', 'butterfly', 'monkey', 'wolf', 'bear', 'goat', 'crab', 'parrot'];
+const ANIMALS = ['hen', 'boar', 'yak', 'sheep', 'bunny', 'deer', 'fox', 'frog', 'turtle', 'camel', 'penguin', 'fish', 'butterfly', 'monkey', 'wolf', 'bear', 'goat', 'crab', 'parrot'];
+const LAND_ANIMALS = ['hen', 'boar', 'yak', 'sheep', 'bunny', 'deer', 'fox', 'frog', 'turtle', 'camel', 'penguin', 'goat', 'crab']; // mystery eggs
+// Animals that stand their ground and fight back when you hurt them.
+const FIGHTERS = new Set(['wolf', 'bear', 'goat']);
+const BUSY = new Set(['attack', 'roar', 'ram', 'butt', 'howl']);
 const GRAZERS = new Set(['yak', 'sheep', 'bunny', 'deer', 'camel']);
-const SLEEPERS = new Set(['hen', 'boar', 'yak', 'sheep', 'bunny', 'deer', 'fox', 'camel']);
+const SLEEPERS = new Set(['hen', 'boar', 'yak', 'sheep', 'bunny', 'deer', 'fox', 'camel', 'wolf', 'bear', 'goat']);
 const SEA_LEVEL = 28;
 const LOGS = new Set([B.LOG, B.BIRCH_LOG, B.SPRUCE_LOG, B.JUNGLE_LOG, B.ACACIA_LOG]);
 // A field guide for the Guide screen: where each creature lives and what it does.
@@ -31,7 +34,12 @@ export const CREATURES = [
   ['Penguin', 'snowy taiga', 'Waddles in groups and belly-slides away when spooked. Swims well.'],
   ['Fish', 'any deep water', 'Swim in schools and scatter when you splash in.'],
   ['Butterfly', 'plains, forests, jungle', 'Flutters over the grass by day and rests at night.'],
-  ['Monkey', 'jungle', 'Lives up in the canopy: hangs from the leaves and swings from tree to tree, hooting. Comes down to scamper about, and climbs right back up if you chase it.'],
+  ['Monkey', 'jungle', 'Lives up in the canopy: hangs from the leaves and swings from tree to tree, hooting. Throws poop and bananas at you, and the whole troop pelts you if you hit one.'],
+  ['Wolf', 'forest, taiga and snow', 'Runs in packs and howls at night. Hunts sheep, deer and bunnies, keeps its distance from you, and the whole pack turns on you if you hurt one.'],
+  ['Bear', 'forest and taiga', 'Forages alone. Get too close and it rears up and roars: back off, or it charges.'],
+  ['Goat', 'snowy hills and mountains', 'Sure-footed and stubborn. Crowd one and it lowers its head and rams you flying.'],
+  ['Crab', 'beaches', 'Scuttles sideways, burrows into the sand, and pinches if you step too close.'],
+  ['Parrot', 'jungle', 'Perches in the treetops and copies the sounds around it. Sometimes your words too.'],
 ];
 // Villager looks: robe, trim, hat (by profession)
 export const VILLAGER_LOOKS = {
@@ -45,8 +53,9 @@ const hashS = str => { let h = 2166136261; for (let i = 0; i < str.length; i++) 
 export const CIV_NAMES = ['Village', 'Cave Tribe', 'Advanced'];
 export function civOf(seed, x, z) { const r = hashS(seed + ':civ:' + x + ',' + z) % 100; return r < 26 ? 1 : r < 74 ? 0 : 2; }
 const GRASSES = new Set([B.GRASS, B.DRY_GRASS, B.LUSH_GRASS, B.SWAMP_GRASS]);
+const FOX_PREY = new Set(['hen', 'bunny', 'frog']), WOLF_PREY = new Set(['sheep', 'deer', 'bunny', 'hen']);
 // How close a person can get before each animal starts to back off.
-const WARY = { hen: 3, boar: 2.5, yak: 3.5, sheep: 4, bunny: 6, deer: 9, fox: 5, frog: 2.5, turtle: 2.5, camel: 2.5, penguin: 3.5, fish: 4, butterfly: 2.5, monkey: 4 };
+const WARY = { hen: 3, boar: 2.5, yak: 3.5, sheep: 4, bunny: 6, deer: 9, fox: 5, frog: 2.5, turtle: 2.5, camel: 2.5, penguin: 3.5, fish: 4, butterfly: 2.5, monkey: 4, wolf: 6, bear: 0, goat: 2.5, crab: 0, parrot: 3 };
 const FISH_COLS = [['#e8803a', '#fff4e8'], ['#5a8ac8', '#d8e8f8'], ['#b8c0a0', '#6a7a5a']];
 const FLY_COLS = [['#f08a20', '#2a1a10'], ['#5ab0f0', '#14224a'], ['#f4e860', '#3a3a1a'], ['#f070c0', '#4a1a3a']];
 const WOOL_COLORS = [['#efefea', B.WOOL_WHITE], ['#2a2a2e', B.WOOL_BLACK], ['#e8c440', B.WOOL_YELLOW], ['#b8463c', B.WOOL_RED]];
@@ -215,6 +224,73 @@ function defs(type, wool, idx = 0) {
           [-3.6, 0.5, 4, 0.3, 1, 1.2, red, 1], [3.3, 0.5, 4, 0.3, 1, 1.2, red, 1], [-1, 3, 1, 2, 2.5, 2, bone]] },
         legFL: { p: [3.5, 5, 5], ...leg }, legFR: { p: [-3.5, 5, 5], ...leg }, legBL: { p: [3.5, 5, -5], ...leg }, legBR: { p: [-3.5, 5, -5], ...leg },
         tail: { p: [0, 9, -8], b: [[-1, -1, -5, 2, 2, 5, c], [-0.6, 0, -7, 1.2, 1.2, 2.5, bone]] },
+      };
+    }
+    case 'wolf': {
+      const snow = idx === 1;
+      const c = snow ? '#e6e6e8' : '#7a7a82', d = snow ? '#c4c4cc' : '#4a4a54', pale = snow ? '#ffffff' : '#cac6be', k = '#24242a', gold = '#e8b830';
+      const leg = { b: [[-1.2, -7, -1.2, 2.4, 7, 2.4, c], [-1.3, -7.1, -1.4, 2.6, 1.2, 2.8, d]] };
+      return {
+        body: { p: [0, 9.5, 0], b: [[-3, -2.5, -6.5, 6, 5.5, 13, c], [-3.6, -2.6, 1.5, 7.2, 6.4, 5, d], [-2.4, -2.8, -4, 4.8, 1, 8, pale], [-1, 3, -6, 2, 0.6, 7.5, d]] },
+        head: { p: [0, 11, 6.5], b: [[-3, -2, -0.5, 6, 5, 4.5, c], [-1.6, -2, 3.8, 3.2, 2.4, 3.2, pale], [-0.7, -0.3, 6.9, 1.4, 1, 0.3, k], [-1.6, -2.2, 3.9, 3.2, 0.6, 3, d],
+          [-2.5, 1, 3.95, 1.5, 0.9, 0.2, gold], [1, 1, 3.95, 1.5, 0.9, 0.2, gold], [-2.0, 1.1, 4.05, 0.6, 0.7, 0.1, EYE], [1.4, 1.1, 4.05, 0.6, 0.7, 0.1, EYE],
+          [-2.7, 1.9, 3.96, 2, 0.3, 0.15, d], [0.7, 1.9, 3.96, 2, 0.3, 0.15, d], [-3.3, -2, 0, 0.4, 3, 4, pale], [2.9, -2, 0, 0.4, 3, 4, pale]] },
+        earL: { p: [2, 14, 7], parent: 'head', rel: true, b: [[-1, 0, -0.5, 2, 3, 1, c], [-0.6, 0.4, 0.45, 1.2, 2, 0.2, k]] },
+        earR: { p: [-2, 14, 7], parent: 'head', rel: true, b: [[-1, 0, -0.5, 2, 3, 1, c], [-0.6, 0.4, 0.45, 1.2, 2, 0.2, k]] },
+        legFL: { p: [2, 7, 4.5], ...leg }, legFR: { p: [-2, 7, 4.5], ...leg }, legBL: { p: [2, 7, -4.5], ...leg }, legBR: { p: [-2, 7, -4.5], ...leg },
+        tail: { p: [0, 11, -6.5], b: [[-1.2, -1.2, -7, 2.4, 2.4, 7, c], [-1.3, -1.3, -8.6, 2.6, 2.6, 1.8, d]] },
+      };
+    }
+    case 'bear': {
+      const black = idx === 1;
+      const c = black ? '#2c2622' : '#6a4a2e', d = black ? '#1a1614' : '#4a321e', muz = black ? '#a8865e' : '#b89a78', k = '#161210', claw = '#e8e0d0';
+      const leg = { b: [[-2, -8, -2, 4, 8, 4, c], [-2.2, -8.1, -2.4, 4.4, 1.4, 4.8, d], [-1.8, -8.1, 2.3, 0.6, 0.6, 0.7, claw], [-0.3, -8.1, 2.3, 0.6, 0.6, 0.7, claw], [1.2, -8.1, 2.3, 0.6, 0.6, 0.7, claw]] };
+      return {
+        body: { p: [0, 14, 0], b: [[-6, -6, -9, 12, 12, 18, c], [-5, 6, -5, 10, 2, 9, c], [-5, -6.3, -6, 10, 1, 12, d], [-1.5, 0, -9.5, 3, 3, 1, d], [-6.1, -2, 2, 0.3, 6, 6, d], [5.8, -2, 2, 0.3, 6, 6, d]] },
+        head: { p: [0, 16, 9], b: [[-4, -3, -1, 8, 7, 6, c], [-2.2, -3, 4.5, 4.4, 3.6, 3, muz], [-1, -0.9, 7.4, 2, 1.4, 0.3, k], [-3.2, 1.5, 4.95, 1.2, 1, 0.2, EYE], [2, 1.5, 4.95, 1.2, 1, 0.2, EYE],
+          [-1.6, -3.1, 6.6, 3.2, 0.4, 0.9, '#3a2a20'], [-3.4, 2.6, 4.96, 2, 0.4, 0.15, d], [1.4, 2.6, 4.96, 2, 0.4, 0.15, d]] },
+        earL: { p: [3, 20, 10], parent: 'head', rel: true, b: [[-1.2, 0, -0.6, 2.4, 2, 1.2, c], [-0.6, 0.3, 0.55, 1.2, 1.2, 0.2, d]] },
+        earR: { p: [-3, 20, 10], parent: 'head', rel: true, b: [[-1.2, 0, -0.6, 2.4, 2, 1.2, c], [-0.6, 0.3, 0.55, 1.2, 1.2, 0.2, d]] },
+        legFL: { p: [3.5, 8, 5.5], ...leg }, legFR: { p: [-3.5, 8, 5.5], ...leg }, legBL: { p: [3.5, 8, -5.5], ...leg }, legBR: { p: [-3.5, 8, -5.5], ...leg },
+      };
+    }
+    case 'goat': {
+      const brown = idx === 1;
+      const c = brown ? '#6a5a4a' : '#ecebe4', d = brown ? '#3a3028' : '#c8c4b8', horn = '#a89a80', k = '#2a2420';
+      const leg = { b: [[-1, -8, -1, 2, 8, 2, c], [-1.1, -8.1, -1.1, 2.2, 1.4, 2.2, k]] };
+      return {
+        body: { p: [0, 11, 0], b: [[-3.5, -3, -6.5, 7, 7, 13, c], [-3.8, -3.7, -6, 7.6, 1.8, 12, d], [-1, 2.5, -7, 2, 2.5, 1, c]] },
+        head: { p: [0, 15, 6], b: [[-2, -1, -1, 4, 5, 5.5, c], [-1.6, -1.2, 4, 3.2, 2.5, 1.5, d], [-0.6, 0.2, 5.45, 1.2, 0.6, 0.2, k], [-0.8, -4, 3, 1.6, 3, 1.4, d],
+          [-2.1, 2, 2.2, 0.3, 1, 1.2, '#d8a020'], [1.8, 2, 2.2, 0.3, 1, 1.2, '#d8a020'], [-2.15, 2.3, 2.5, 0.2, 0.4, 0.6, EYE], [1.95, 2.3, 2.5, 0.2, 0.4, 0.6, EYE],
+          [-1.8, 4, 0, 1.2, 2.5, 1.2, horn], [0.6, 4, 0, 1.2, 2.5, 1.2, horn], [-1.8, 5.5, -1.8, 1.2, 1.2, 2, horn], [0.6, 5.5, -1.8, 1.2, 1.2, 2, horn], [-1.8, 4.4, -2.6, 1.2, 1.4, 1, horn], [0.6, 4.4, -2.6, 1.2, 1.4, 1, horn]] },
+        earL: { p: [2, 18.5, 6.5], parent: 'head', rel: true, b: [[0, -0.5, -0.5, 2.5, 1, 1, c]] },
+        earR: { p: [-2, 18.5, 6.5], parent: 'head', rel: true, b: [[-2.5, -0.5, -0.5, 2.5, 1, 1, c]] },
+        legFL: { p: [2, 8, 4.5], ...leg }, legFR: { p: [-2, 8, 4.5], ...leg }, legBL: { p: [2, 8, -4.5], ...leg }, legBR: { p: [-2, 8, -4.5], ...leg },
+      };
+    }
+    case 'crab': {
+      const c = '#d8482a', d = '#a83020', pale = '#f0a080';
+      const legs = side => [0, 1, 2].flatMap(i => side > 0 ? [[0, -0.4, -2 + i * 1.7, 2.5, 0.8, 0.6, c], [2, -2, -2 + i * 1.7, 0.6, 2, 0.6, d]] : [[-2.5, -0.4, -2 + i * 1.7, 2.5, 0.8, 0.6, c], [-2.6, -2, -2 + i * 1.7, 0.6, 2, 0.6, d]]);
+      return {
+        body: { p: [0, 2, 0], b: [[-3.5, 0, -2.5, 7, 2.5, 5, c], [-3, 2.5, -2, 6, 0.6, 4, d], [-3, -0.2, -2, 6, 0.4, 4, pale], [-2.6, 2.6, -1.2, 1, 0.3, 1, pale], [1.6, 2.6, -1.2, 1, 0.3, 1, pale],
+          [-1.6, 2.5, 2, 0.6, 2, 0.6, c], [1.0, 2.5, 2, 0.6, 2, 0.6, c], [-1.8, 4.3, 1.8, 1, 1, 1, '#151515'], [0.8, 4.3, 1.8, 1, 1, 1, '#151515'], [-1.6, 4.9, 2.4, 0.3, 0.3, 0.3, '#ffffff'], [1.0, 4.9, 2.4, 0.3, 0.3, 0.3, '#ffffff']] },
+        clawL: { p: [3, 2.8, 2.5], b: [[0, -0.6, -0.5, 1, 1, 2.5, c], [-0.3, -1, 1.8, 2, 2, 2.4, c], [0, -1, 4, 1.4, 0.8, 1.2, d]] },
+        clawR: { p: [-3, 2.8, 2.5], b: [[-1, -0.6, -0.5, 1, 1, 2.5, c], [-1.7, -1, 1.8, 2, 2, 2.4, c], [-1.4, -1, 4, 1.4, 0.8, 1.2, d]] },
+        legL: { p: [3.5, 2, -0.5], b: legs(1) }, legR: { p: [-3.5, 2, -0.5], b: legs(-1) },
+      };
+    }
+    case 'parrot': {
+      const [c, c2, c3] = [['#e0302a', '#f0c020', '#2a6ad8'], ['#2a7ae0', '#f0d040', '#1a3a8a'], ['#3ab04a', '#e8402a', '#2a6ad8']][idx % 3];
+      const foot = '#5a5a5a';
+      return {
+        body: { p: [0, 3, 0], b: [[-1.5, 0, -1.5, 3, 4.5, 3, c], [-1.2, 0.3, 1.4, 2.4, 2.8, 0.3, c2]] },
+        head: { p: [0, 7.5, 0.3], b: [[-1.5, 0, -1.4, 3, 3, 3, c], [-0.6, 0.3, 1.5, 1.2, 1.6, 1.3, '#ece4d4'], [-0.5, -0.1, 1.6, 1, 0.6, 0.9, '#2a2a2a'],
+          [-1.6, 1.4, 0.3, 0.3, 1, 1, '#f4f0e8'], [1.3, 1.4, 0.3, 0.3, 1, 1, '#f4f0e8'], [-1.65, 1.6, 0.6, 0.2, 0.5, 0.5, EYE], [1.45, 1.6, 0.6, 0.2, 0.5, 0.5, EYE], [-0.5, 3, -1.2, 1, 1.2, 1.8, c2]] },
+        wingL: { p: [1.5, 7, 0], b: [[0, -4.5, -1.5, 0.6, 4.5, 3.2, c3], [0.05, -4.6, -1.4, 0.6, 1.5, 3, c2]] },
+        wingR: { p: [-1.5, 7, 0], b: [[-0.6, -4.5, -1.5, 0.6, 4.5, 3.2, c3], [-0.65, -4.6, -1.4, 0.6, 1.5, 3, c2]] },
+        tail: { p: [0, 3.5, -1.5], b: [[-0.8, -5, -0.6, 1.6, 5, 0.6, c], [-0.6, -6.5, -0.6, 1.2, 1.5, 0.6, c3]] },
+        legL: { p: [0.7, 3, 0], b: [[-0.3, -3, -0.3, 0.6, 3, 0.6, foot], [-0.5, -3, -0.3, 1, 0.4, 1.2, foot]] },
+        legR: { p: [-0.7, 3, 0], b: [[-0.3, -3, -0.3, 0.6, 3, 0.6, foot], [-0.5, -3, -0.3, 1, 0.4, 1.2, foot]] },
       };
     }
     case 'monkey': {
@@ -436,8 +512,13 @@ export const MOB_INFO = {
   fish: { hp: 2, speed: 1.8, w: 0.3, h: 0.35, swim: true, sound: null },
   butterfly: { hp: 1, speed: 1.6, w: 0.35, h: 0.25, fly: true, sound: null },
   monkey: { hp: 8, speed: 2.4, w: 0.5, h: 0.95, sound: [780, 0.07, 'square'] },
+  wolf: { hp: 12, speed: 2.7, w: 0.6, h: 0.85, dmg: 3, sound: [420, 0.12, 'triangle'] },
+  bear: { hp: 28, speed: 2.1, w: 1.1, h: 1.4, dmg: 4, sound: [70, 0.6, 'sawtooth'] },
+  goat: { hp: 10, speed: 2.0, w: 0.7, h: 1.2, dmg: 2, sound: [420, 0.09, 'sawtooth'] },
+  crab: { hp: 4, speed: 1.4, w: 0.5, h: 0.35, swims: true, dmg: 1, sound: null },
+  parrot: { hp: 3, speed: 2.6, w: 0.35, h: 0.55, fly: true, sound: [1500, 0.05, 'square'] },
 };
-const MEAT = { hen: [1, 1], boar: [1, 3], yak: [2, 3], sheep: [1, 2], bunny: [1, 1], thornback: [1, 2], deer: [1, 3], camel: [2, 3], penguin: [1, 1], fish: [1, 1] };
+const MEAT = { hen: [1, 1], boar: [1, 3], yak: [2, 3], sheep: [1, 2], bunny: [1, 1], thornback: [1, 2], deer: [1, 3], camel: [2, 3], penguin: [1, 1], fish: [1, 1], bear: [2, 3], goat: [1, 2], crab: [1, 1] };
 
 const FACES = [
   [[1, 0, 0], [[1, 1, 1], [1, 0, 1], [1, 0, 0], [1, 1, 0]]], [[-1, 0, 0], [[0, 1, 0], [0, 0, 0], [0, 0, 1], [0, 1, 1]]],
@@ -553,7 +634,8 @@ export class Mob {
     this.type = type; this.info = MOB_INFO[type];
     this.woolIdx = o.woolIdx ?? (type === 'sheep' ? (Math.random() < 0.8 ? 0 : 1 + Math.floor(Math.random() * 3))
       : type === 'deer' ? (Math.random() < 0.35 ? 1 : 0) : type === 'fish' ? Math.floor(Math.random() * FISH_COLS.length)
-      : type === 'butterfly' ? Math.floor(Math.random() * FLY_COLS.length) : 0);
+      : type === 'butterfly' ? Math.floor(Math.random() * FLY_COLS.length) : type === 'parrot' ? Math.floor(Math.random() * 3)
+      : type === 'bear' ? (Math.random() < 0.3 ? 1 : 0) : type === 'goat' ? (Math.random() < 0.25 ? 1 : 0) : 0);
     // Villagers get a deterministic look from their id (profession, skin); kids are small.
     let look = null;
     if (type === 'villager') {
@@ -676,7 +758,7 @@ export class MobManager {
     this.spawnT = 2; this.netT = 0; this.authority = true; this.cap = 24; this.dropId = 1;
     this.eggGeo = new THREE.IcosahedronGeometry(0.22, 1).scale(1, 1.28, 1);
   }
-  clear() { for (const m of this.mobs.values()) this.remove(m); for (const d of [...this.drops.values()]) this.removeDrop(d.id); for (const h of this.hatching) this.scene.remove(h.mesh); this.hatching = []; }
+  clear() { for (const m of this.mobs.values()) this.remove(m); for (const d of [...this.drops.values()]) this.removeDrop(d.id); for (const h of this.hatching) this.scene.remove(h.mesh); this.hatching = []; for (const s of this.shots || []) this.scene.remove(s.mesh); this.shots = []; }
 
   add(m) { this.mobs.set(m.id, m); this.scene.add(m.root); return m; }
   remove(m) { this.scene.remove(m.root); m.dispose(); this.mobs.delete(m.id); }
@@ -709,28 +791,29 @@ export class MobManager {
       pool = ['fish']; sy = y - Math.min(d - 1, 3) + 0.15;
     } else if (top === B.SAND || top === B.RED_SAND) {
       if (biome === 'desert' || biome === 'mesa') pool = ['camel', 'camel', 'bunny'];
-      else if (y <= SEA_LEVEL + 3) pool = ['turtle'];
+      else if (y <= SEA_LEVEL + 3) pool = ['turtle', 'crab', 'crab'];
       else return;
-    } else if (snow) pool = biome === 'snowy' ? ['penguin', 'penguin', 'fox', 'yak', 'bunny'] : ['yak', 'bunny', 'yak', 'fox'];
+    } else if (snow) pool = biome === 'snowy' ? ['penguin', 'penguin', 'fox', 'yak', 'bunny', 'wolf'] : ['yak', 'bunny', 'yak', 'fox', 'goat', 'goat', 'goat'];
+    else if (top === B.STONE && y > SEA_LEVEL + 16) pool = ['goat']; // mountain goats on bare rock
     else if (!GRASSES.has(top)) return;
     else pool = {
-      forest: ['deer', 'deer', 'hen', 'boar', 'butterfly', 'fox', 'sheep'], birch: ['deer', 'deer', 'sheep', 'butterfly', 'bunny'],
-      taiga: ['deer', 'fox', 'fox', 'yak', 'bunny'], snowy: ['penguin', 'fox', 'yak'], swamp: ['frog', 'frog', 'frog', 'boar', 'hen'],
-      jungle: ['monkey', 'monkey', 'monkey', 'boar', 'hen', 'frog', 'butterfly'], savanna: ['yak', 'boar', 'bunny', 'camel'], mesa: ['camel'], desert: ['camel'],
+      forest: ['deer', 'deer', 'hen', 'boar', 'butterfly', 'fox', 'sheep', 'wolf', 'bear'], birch: ['deer', 'deer', 'sheep', 'butterfly', 'bunny'],
+      taiga: ['deer', 'fox', 'fox', 'yak', 'bunny', 'wolf', 'wolf', 'bear'], snowy: ['penguin', 'fox', 'yak', 'wolf', 'goat'], swamp: ['frog', 'frog', 'frog', 'boar', 'hen'],
+      jungle: ['monkey', 'monkey', 'monkey', 'boar', 'hen', 'frog', 'butterfly', 'parrot', 'parrot'], savanna: ['yak', 'boar', 'bunny', 'camel'], mesa: ['camel'], desert: ['camel'],
     }[biome] || (top === B.DRY_GRASS ? ['yak', 'boar', 'bunny'] : ['hen', 'boar', 'sheep', 'bunny', 'hen', 'sheep', 'yak', 'sheep', 'butterfly', 'butterfly', 'deer']);
     const type = pool[Math.floor(Math.random() * pool.length)];
     const R = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
-    const n = { bunny: R(1, 2), sheep: R(3, 5), deer: R(2, 4), fox: 1, frog: R(2, 3), turtle: R(1, 2), camel: R(1, 2), penguin: R(3, 5), fish: R(4, 7), butterfly: R(2, 3), monkey: R(2, 4) }[type] ?? R(2, 4);
-    const herd = type === 'bunny' || type === 'butterfly' || type === 'fox' ? 0 : HERD_ID++;
+    const n = { bunny: R(1, 2), sheep: R(3, 5), deer: R(2, 4), fox: 1, frog: R(2, 3), turtle: R(1, 2), camel: R(1, 2), penguin: R(3, 5), fish: R(4, 7), butterfly: R(2, 3), monkey: R(2, 4), wolf: R(2, 4), bear: 1, goat: R(2, 3), crab: R(2, 4), parrot: R(2, 3) }[type] ?? R(2, 4);
+    const herd = type === 'bunny' || type === 'butterfly' || type === 'fox' || type === 'bear' || type === 'crab' || type === 'parrot' ? 0 : HERD_ID++;
     const o = { herd };
     if (type === 'fish') o.woolIdx = Math.floor(Math.random() * FISH_COLS.length); // a school shares its colours
-    if (type === 'fox' && (snow || biome === 'snowy')) o.woolIdx = 1; // arctic fox
+    if ((type === 'fox' || type === 'wolf') && (snow || biome === 'snowy')) o.woolIdx = 1; // arctic fox, white wolf
     for (let i = 0; i < n; i++) {
       const sx = x + 0.5 + (Math.random() - 0.5) * 3, sz = z + 0.5 + (Math.random() - 0.5) * 3;
       let yy = sy;
       if (type === 'fish') { if (world.getBlock(Math.floor(sx), Math.floor(sy), Math.floor(sz)) !== B.WATER) continue; }
-      else if (type === 'butterfly') yy = y + 1.6 + Math.random() * 1.5;
-      this.spawn(type, sx, yy, sz, { ...o, baby: type !== 'fish' && type !== 'butterfly' && Math.random() < 0.2 });
+      else if (type === 'butterfly' || type === 'parrot') yy = y + 1.6 + Math.random() * 1.5;
+      this.spawn(type, sx, yy, sz, { ...o, baby: type !== 'fish' && type !== 'butterfly' && type !== 'parrot' && Math.random() < 0.2 });
     }
   }
 
@@ -781,7 +864,9 @@ export class MobManager {
     if (m.type === 'villager') return this.thinkVillager(m, dt, world, players);
     if (m.type === 'alien') return this.thinkAlien(m, dt, world, players);
     if (info.swim) return this.thinkFish(m, dt, world, players);
+    if (m.type === 'parrot') return this.thinkParrot(m, dt, world, players);
     if (info.fly) return this.thinkFlier(m, dt, world, players);
+    if (m.type === 'crab') return this.thinkCrab(m, dt, world, players);
     if (m.type === 'monkey') return this.thinkMonkey(m, dt, world, players);
     m.timer -= dt; m.loveCD = Math.max(0, m.loveCD - dt);
     if (m.love > 0) m.love -= dt;
@@ -813,7 +898,7 @@ export class MobManager {
     // People make prey nervous: a sprinting or close player who isn't offering food.
     const sprinting = near && near.speed > 5;
     const wary = WARY[m.type] * (sprinting ? 1.8 : 1);
-    if (near && !food && nd < wary && m.state !== 'flee' && m.state !== 'love' && m.state !== 'follow' && m.state !== 'freeze' && m.state !== 'hide' && !m.baby && !m.tame) {
+    if (near && !food && nd < wary && m.state !== 'flee' && m.state !== 'love' && m.state !== 'follow' && m.state !== 'freeze' && m.state !== 'hide' && !BUSY.has(m.state) && !m.baby && !m.tame) {
       if (m.type === 'turtle') { m.state = 'hide'; m.timer = 2.5 + Math.random() * 2; }
       else if (m.type === 'deer') { m.state = 'flee'; m.timer = 3 + Math.random() * 2; m.fleeFrom = near.pos.clone(); if (Math.random() < 0.5) this.mobSound(m); // the whole herd bolts
         for (const o of this.mobs.values()) if (o !== m && o.type === 'deer' && o.deadT < 0 && o.pos.distanceTo(m.pos) < 14) { o.state = 'flee'; o.timer = m.timer; o.fleeFrom = m.fleeFrom; } }
@@ -822,17 +907,69 @@ export class MobManager {
       else { m.state = 'wary'; m.timer = 1.5 + Math.random(); m.fleeFrom = near.pos.clone(); }
     }
     if (food && nd < 8 && m.state !== 'flee' && m.state !== 'love') { m.state = 'follow'; m.tame = true; }
-    // Foxes hunt small animals: stalk low and slow, then pounce.
-    if (m.type === 'fox' && !m.baby) {
-      m.huntCD = Math.max(0, (m.huntCD ?? 5) - dt);
+    // Foxes hunt small animals and wolves hunt bigger ones: stalk low and slow, then pounce.
+    if ((m.type === 'fox' || m.type === 'wolf') && !m.baby) {
+      m.huntCD = Math.max(0, (m.huntCD ?? (m.type === 'wolf' ? 20 : 5)) - dt);
       if (m.huntCD <= 0 && (m.state === 'idle' || m.state === 'wander')) {
-        let prey = null, pd = 12;
-        for (const o of this.mobs.values()) if ((o.type === 'hen' || o.type === 'bunny' || o.type === 'frog') && o.deadT < 0) { const d = o.pos.distanceTo(m.pos); if (d < pd) { pd = d; prey = o; } }
+        let prey = null, pd = m.type === 'wolf' ? 16 : 12;
+        const PREY = m.type === 'wolf' ? WOLF_PREY : FOX_PREY;
+        for (const o of this.mobs.values()) if (PREY.has(o.type) && o.deadT < 0) { const d = o.pos.distanceTo(m.pos); if (d < pd) { pd = d; prey = o; } }
         if (prey) { m.prey = prey; m.state = 'stalk'; m.timer = 12; }
         else m.huntCD = 3;
       }
     }
+    // Big animals have tempers. A bear that you walk up on rears and roars, then charges if you stay;
+    // a goat you crowd lowers its head and rams you; wolves howl together at night.
+    const foe = () => (m.foe && players.find(p => p.id === m.foe)) || near;
+    if (FIGHTERS.has(m.type) && !m.baby) {
+      m.biteCD = Math.max(0, (m.biteCD || 0) - dt); m.roarCD = Math.max(0, (m.roarCD || 0) - dt);
+      if (m.type === 'bear' && near && nd < 6 && m.roarCD <= 0 && !BUSY.has(m.state) && m.state !== 'flee' && (m.state !== 'sleep' || nd < 3)) {
+        m.state = 'roar'; m.timer = 1.7; m.roarCD = 10; m.foe = near.id; this.mobSound(m);
+      }
+      if (m.type === 'goat' && near && nd < 3.2 && !m.tame && m.roarCD <= 0 && !BUSY.has(m.state) && m.state !== 'flee' && m.state !== 'love' && m.state !== 'follow') {
+        m.state = 'ram'; m.timer = 0.9; m.roarCD = 7; m.foe = near.id; this.mobSound(m);
+      }
+      if (m.type === 'wolf' && night && m.state === 'idle' && m.roarCD <= 0 && Math.random() < dt * 0.05) {
+        m.state = 'howl'; m.timer = 2.8; m.roarCD = 45; this.mobSound(m);
+        for (const o of this.mobs.values()) if (o !== m && o.type === 'wolf' && o.deadT < 0 && (o.state === 'idle' || o.state === 'wander' || o.state === 'sleep') && o.pos.distanceTo(m.pos) < 24) {
+          o.state = 'howl'; o.timer = 2.4 + Math.random(); o.roarCD = 45; setTimeout(() => this.mobSound(o), 400 + Math.random() * 900);
+        }
+      }
+    }
     switch (m.state) {
+      case 'roar': { // up on its hind legs, roaring right at you
+        const f = foe(); if (f) { m.lookAt = f; m.yaw += wrap(Math.atan2(f.pos.x - m.pos.x, f.pos.z - m.pos.z) - m.yaw) * Math.min(1, dt * 6); }
+        if (m.timer <= 0) { if (f && f.pos.distanceTo(m.pos) < 5) { m.state = 'attack'; m.timer = 7; } else { m.state = 'wary'; m.timer = 2; m.fleeFrom = f ? f.pos.clone() : null; } }
+        break;
+      }
+      case 'attack': { // run them down and bite / swipe
+        const f = foe();
+        if (!f || m.timer <= 0 || f.pos.distanceTo(m.pos) > 22) { m.state = 'idle'; m.timer = 1.5; m.foe = null; break; }
+        const d = f.pos.distanceTo(m.pos); m.lookAt = f;
+        if (d > 0.9 + m.w / 2) goTo(f.pos.x, f.pos.z, info.speed * 1.55);
+        else m.yaw += wrap(Math.atan2(f.pos.x - m.pos.x, f.pos.z - m.pos.z) - m.yaw) * Math.min(1, dt * 8);
+        if (d < 1.5 + m.w / 2 && m.biteCD <= 0) {
+          m.biteCD = m.type === 'bear' ? 1.5 : 1.1; m.biteT = 0.35;
+          this.ctx.hurtPlayer && this.ctx.hurtPlayer(f, info.dmg, m.pos, m.type === 'bear' ? 7 : 4);
+          playTone(m.type === 'bear' ? 90 : 300, 0.1, 'sawtooth', 0.05);
+          if (m.type === 'bear' && Math.random() < 0.4) m.timer = Math.min(m.timer, 1.5); // made its point
+        }
+        break;
+      }
+      case 'ram': { // goat: head down, pawing the ground...
+        const f = foe(); if (!f) { m.state = 'idle'; break; }
+        m.lookAt = f; m.yaw += wrap(Math.atan2(f.pos.x - m.pos.x, f.pos.z - m.pos.z) - m.yaw) * Math.min(1, dt * 9);
+        if (m.timer <= 0) { m.state = 'butt'; m.timer = 0.9; m.hitThis = false; }
+        break;
+      }
+      case 'butt': { // ...then charge straight in
+        wantX = Math.sin(m.yaw); wantZ = Math.cos(m.yaw); speed = info.speed * 3.2;
+        const f = foe();
+        if (f && !m.hitThis && f.pos.distanceTo(m.pos) < 1.3 + m.w / 2) { m.hitThis = true; this.ctx.hurtPlayer && this.ctx.hurtPlayer(f, info.dmg, m.pos, 11); m.squash = 0.6; playTone(140, 0.12, 'square', 0.06); m.timer = Math.min(m.timer, 0.15); }
+        if (m.timer <= 0) { m.state = 'wary'; m.timer = 2; m.fleeFrom = f ? f.pos.clone() : null; }
+        break;
+      }
+      case 'howl': m.lookAt = null; if (m.timer <= 0) { m.state = 'idle'; m.timer = 1; } break;
       case 'stalk': case 'pounce': {
         const pr = m.prey;
         if (!pr || pr.deadT >= 0 || m.timer <= 0 || pr.pos.distanceTo(m.pos) > 18) { m.state = 'idle'; m.timer = 1; m.huntCD = 10; m.prey = null; break; }
@@ -844,7 +981,7 @@ export class MobManager {
         } else {
           m.yaw += wrap(Math.atan2(dx, dz) - m.yaw) * Math.min(1, dt * 8);
           wantX = dx / d; wantZ = dz / d; speed = info.speed * 2.6;
-          if (d < 1.1 + pr.w / 2) { this.hurt(pr, 20, m.pos, 2); m.state = 'idle'; m.timer = 2; m.huntCD = 45; m.prey = null; m.squash = 0.6; }
+          if (d < 1.1 + pr.w / 2) { this.hurt(pr, 20, m.pos, 2); m.state = 'idle'; m.timer = 2; m.huntCD = m.type === 'wolf' ? 90 : 45; m.prey = null; m.squash = 0.6; }
           else if (m.timer <= 0.2 && m.onGround) { m.state = 'idle'; m.timer = 1; m.huntCD = 8; m.prey = null; }
         }
         break;
@@ -867,7 +1004,7 @@ export class MobManager {
             m.goal = [gx, gz]; m.state = 'wander'; m.timer = 8;
           }
           else if (r < 0.7 && grassy && GRAZERS.has(m.type)) { m.state = 'graze'; m.timer = 2.5 + Math.random() * 4; }
-          else if (r < 0.75 && m.type === 'boar') { m.state = 'root'; m.timer = 3 + Math.random() * 3; }
+          else if (r < 0.75 && (m.type === 'boar' || m.type === 'bear')) { m.state = 'root'; m.timer = 3 + Math.random() * 3; }
           else if (r < 0.72 && m.type === 'hen') { m.state = (ground === B.SAND || ground === B.DIRT || Math.random() < 0.25) ? 'dust' : 'scratch'; m.timer = 2 + Math.random() * 3; }
           else { m.state = 'idle'; m.timer = 1.5 + Math.random() * 4; if (m.type === 'hen') m.peckT = 1.2; }
         }
@@ -1159,11 +1296,23 @@ export class MobManager {
     m.lookAt = near && nd < 8 ? near : null;
     const hoot = () => { if (this._cam && this._cam.distanceTo(m.pos) < 20) this.mobSound(m); };
     const st = m.state;
+    // Monkeys throw things: now and then a cheeky poop or banana at whoever wanders under the trees,
+    // and a barrage once you've hurt one of the troop.
+    m.throwCD = Math.max(0, (m.throwCD ?? 3 + Math.random() * 8) - dt); m.angryT = Math.max(0, (m.angryT || 0) - dt);
+    const foe = m.angryT > 0 ? ((m.foe && players.find(p => p.id === m.foe)) || near) : near, fd = foe ? foe.pos.distanceTo(m.pos) : 1e9;
+    if (m.throwT > 0) {
+      m.throwT -= dt;
+      if (foe) m.yaw += wrap(Math.atan2(foe.pos.x - m.pos.x, foe.pos.z - m.pos.z) - m.yaw) * Math.min(1, dt * 10);
+      if (m.throwT <= 0 && foe && fd < 18) this.throwAt(m, foe, m.angryT > 0 || Math.random() < 0.65 ? 'poop' : 'banana');
+    } else if (foe && fd > 2.5 && fd < 15 && m.throwCD <= 0 && (st === 'hang' || st === 'idle' || st === 'flee') && (m.angryT > 0 || Math.random() < dt * 0.3)) {
+      m.throwT = 0.6; m.throwCD = m.angryT > 0 ? 1.3 + Math.random() * 1.2 : 6 + Math.random() * 9; if (Math.random() < 0.5) hoot();
+    }
+    if (m.angryT > 0 && foe) m.lookAt = foe;
     if (st === 'hang') {
       m.pos.set(m.hold.x, m.hold.y + Math.sin(m.age * 2) * 0.03, m.hold.z);
       if (!IS_LEAVES(world.getBlock(Math.floor(m.hold.x), m.hold.ly, Math.floor(m.hold.z)))) { m.state = 'idle'; m.timer = 2; return { wantX: 0, wantZ: 0, speed: 0 }; } // branch gone: fall
       if (near && nd < 3) m.timer = Math.min(m.timer, 0.3); // too close: move on
-      if (m.timer <= 0) {
+      if (m.timer <= 0 && !(m.throwT > 0)) {
         const next = Math.random() < 0.88 || (near && nd < 6) ? this.findHang(world, m.pos.x, m.pos.y + 1.55, m.pos.z, 2.2, 6) : null;
         if (next) { m.from = m.pos.clone(); m.to = next; m.swingT = 0; m.swingDur = 0.45 + Math.hypot(next.x - m.pos.x, next.z - m.pos.z) * 0.14; m.state = 'swing'; if (Math.random() < 0.35) hoot(); }
         else { m.state = 'idle'; m.timer = 4 + Math.random() * 6; return { wantX: 0, wantZ: 0, speed: 0 }; } // let go and drop
@@ -1220,6 +1369,182 @@ export class MobManager {
       if (a < 0.1 && Math.sin(t * 0.9 + m.id) > 0.6) { P.armR.rotation.x = -1.9 + Math.sin(t * 9) * 0.15; P.head.rotation.x = 0.2; } // scratching / eating
       m.inner.position.y = Math.abs(Math.sin(s * 1.3)) * 0.05 * a;
     }
+    // Wind up over the head, then fling.
+    m.throwFx = Math.max(0, (m.throwFx || 0) - dt);
+    if (m.throwT > 0) { const k = 1 - m.throwT / 0.6; P.armL.rotation.x = -2.9 - k * 0.9; P.armL.rotation.z = 0.2; P.head.rotation.x -= 0.15; }
+    else if (m.throwFx > 0) { P.armL.rotation.x = -0.9 - m.throwFx * 4; P.armL.rotation.z = 0.1; }
+  }
+
+  // ----- thrown things: monkey poop and bananas -----
+  shotMesh(kind) {
+    if (!this._shot) {
+      this._shot = { b1: new THREE.BoxGeometry(0.24, 0.09, 0.24), b2: new THREE.BoxGeometry(0.17, 0.08, 0.17), b3: new THREE.BoxGeometry(0.09, 0.08, 0.09),
+        ban: new THREE.TorusGeometry(0.15, 0.045, 4, 7, Math.PI * 0.85), brown: new THREE.MeshLambertMaterial({ color: 0x5a3818 }), yellow: new THREE.MeshLambertMaterial({ color: 0xf0d040 }) };
+    }
+    const S = this._shot, g = new THREE.Group();
+    if (kind === 'poop') for (const [geo, y] of [[S.b1, -0.07], [S.b2, 0.01], [S.b3, 0.085]]) { const mm = new THREE.Mesh(geo, S.brown); mm.position.y = y; g.add(mm); }
+    else g.add(new THREE.Mesh(S.ban, S.yellow));
+    return g;
+  }
+  throwAt(m, p, kind) {
+    const sx = m.pos.x + Math.sin(m.yaw) * 0.35, sy = m.pos.y + m.h * 0.95, sz = m.pos.z + Math.cos(m.yaw) * 0.35;
+    const tx = p.pos.x + (Math.random() - 0.5) * 0.7, ty = p.pos.y + 1.1, tz = p.pos.z + (Math.random() - 0.5) * 0.7;
+    const dx = tx - sx, dz = tz - sz, t = Math.max(0.3, Math.hypot(dx, dz) / 12), G = 20;
+    const mesh = this.shotMesh(kind); mesh.position.set(sx, sy, sz); this.scene.add(mesh);
+    (this.shots || (this.shots = [])).push({ mesh, kind, pos: mesh.position, vel: new THREE.Vector3(dx / t, (ty - sy + 0.5 * G * t * t) / t, dz / t), life: 4, from: m.id });
+    m.throwFx = 0.3;
+    if (this._cam && this._cam.distanceTo(m.pos) < 24) playTone(260, 0.1, 'triangle', 0.03);
+  }
+  updateShots(dt, world, players) {
+    for (let i = this.shots.length - 1; i >= 0; i--) {
+      const s = this.shots[i]; s.life -= dt; s.vel.y -= 20 * dt; s.pos.addScaledVector(s.vel, dt);
+      s.mesh.rotation.x += dt * 9; s.mesh.rotation.z += dt * 6;
+      let hit = null;
+      for (const p of players) { const dx = p.pos.x - s.pos.x, dy = p.pos.y + 0.9 - s.pos.y, dz = p.pos.z - s.pos.z; if (Math.abs(dy) < 1 && dx * dx + dz * dz < 0.36) { hit = p; break; } }
+      if (!hit && !world.isSolid(Math.floor(s.pos.x), Math.floor(s.pos.y), Math.floor(s.pos.z)) && s.life > 0) continue;
+      this.ctx.fx().burst(s.pos.x, s.pos.y, s.pos.z, s.kind === 'poop' ? [0.35, 0.22, 0.1] : [0.95, 0.85, 0.3], 10, 2.2, { glow: false, grav: 14, life: 0.5 });
+      if (hit) {
+        this.ctx.hurtPlayer && this.ctx.hurtPlayer(hit, 1, new THREE.Vector3(s.pos.x - s.vel.x * 0.1, s.pos.y, s.pos.z - s.vel.z * 0.1), 2);
+        if (hit.id === 'me' && s.kind === 'poop') this.splatScreen();
+        playTone(s.kind === 'poop' ? 90 : 220, 0.12, 'square', 0.05);
+        const thrower = this.mobs.get(s.from); if (thrower && thrower.deadT < 0) setTimeout(() => this.mobSound(thrower), 300); // it cackles
+      } else if (this._cam && this._cam.distanceTo(s.pos) < 20) playTone(120, 0.06, 'square', 0.03);
+      this.scene.remove(s.mesh); this.shots.splice(i, 1);
+    }
+  }
+  // Got you right in the face: brown splats on the screen that slowly slide away.
+  splatScreen() {
+    let el = this._splat;
+    if (!el) { el = this._splat = document.createElement('div'); el.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:3;opacity:0'; document.body.appendChild(el); }
+    const bg = [];
+    for (let i = 0; i < 7; i++) { const x = 20 + Math.random() * 60, y = 15 + Math.random() * 60, r = 4 + Math.random() * 9; bg.push(`radial-gradient(circle at ${x.toFixed(1)}% ${y.toFixed(1)}%, ${i % 2 ? 'rgba(110,70,30,.88)' : 'rgba(80,48,20,.94)'} ${r.toFixed(1)}%, transparent ${(r + 1.5).toFixed(1)}%)`); }
+    el.style.background = bg.join(','); el.style.transition = 'none'; el.style.transform = 'translateY(0)'; el.style.opacity = '1';
+    void el.offsetWidth; el.style.transition = 'opacity 3s ease-in 1.2s, transform 4s ease-in 0.6s'; el.style.opacity = '0'; el.style.transform = 'translateY(6%)';
+  }
+
+  // ----- crabs: sideways scuttlers on the beach -----
+  thinkCrab(m, dt, world, players) {
+    m.timer -= dt; m.snapCD = Math.max(0, (m.snapCD || 0) - dt);
+    let near = null, nd = 1e9;
+    for (const p of players) { const d = p.pos.distanceTo(m.pos); if (d < nd) { nd = d; near = p; } }
+    let wantX = 0, wantZ = 0, speed = m.info.speed;
+    const side = dir => { wantX = Math.sin(m.yaw + Math.PI / 2) * dir; wantZ = Math.cos(m.yaw + Math.PI / 2) * dir; }; // crabs walk sideways
+    const faceP = k => m.yaw += wrap(Math.atan2(near.pos.x - m.pos.x, near.pos.z - m.pos.z) - m.yaw) * Math.min(1, dt * k);
+    m.lookAt = null;
+    if (near && nd < 2.2 && !m.baby && m.state !== 'dig') { // claws up: snap, and pinch if you step in
+      m.state = 'snap'; faceP(6);
+      if (nd < 1.15 && m.snapCD <= 0) { m.snapCD = 1.4; m.pinchT = 0.3; this.ctx.hurtPlayer && this.ctx.hurtPlayer(near, 1, m.pos, 1.5); playTone(1600, 0.03, 'square', 0.04); }
+      else if (Math.random() < dt * 2) { m.pinchT = 0.2; if (this._cam && this._cam.distanceTo(m.pos) < 10) playTone(1800, 0.02, 'square', 0.02); }
+      return { wantX, wantZ, speed: 0 };
+    }
+    if (near && nd < 5) { // back off sideways, claws still pointed at you
+      faceP(4); if (m.state !== 'flee') m.dir = Math.random() < 0.5 ? 1 : -1;
+      m.state = 'flee'; side(m.dir); speed *= 1.8;
+      if ((m.stuckT || 0) > 0.3) { m.dir = -m.dir; m.stuckT = 0; }
+      return { wantX, wantZ, speed };
+    }
+    if (m.state === 'snap' || m.state === 'flee') { m.state = 'idle'; m.timer = 1; }
+    if (m.timer <= 0) {
+      const r = Math.random(), night = this.ctx.night ? this.ctx.night() : false;
+      if (r < 0.5) { m.state = 'wander'; m.dir = Math.random() < 0.5 ? 1 : -1; m.timer = 1.5 + Math.random() * 2; m.yaw += (Math.random() - 0.5) * 1.2; }
+      else if (r < (night ? 0.9 : 0.65)) { m.state = 'dig'; m.timer = night ? 15 + Math.random() * 15 : 3 + Math.random() * 4; }
+      else { m.state = 'idle'; m.timer = 1 + Math.random() * 3; }
+    }
+    if (m.state === 'wander') {
+      side(m.dir);
+      if (!m.safeAt(world, m.pos.x + wantX * 0.6, m.pos.z + wantZ * 0.6) || (m.stuckT || 0) > 0.4) { m.dir = -m.dir; m.stuckT = 0; wantX = -wantX; wantZ = -wantZ; }
+    }
+    return { wantX, wantZ, speed };
+  }
+  animCrab(m, P, s, a, dt) {
+    const t = m.age, w = Math.sin(s * 2.4) * a;
+    P.legL.rotation.z = w * 0.4; P.legR.rotation.z = w * 0.4; P.legL.rotation.y = Math.sin(s * 2.4 + 1) * 0.25 * a; P.legR.rotation.y = -Math.sin(s * 2.4 + 1) * 0.25 * a;
+    P.body.rotation.z = Math.sin(s * 2.4) * 0.07 * a; m.inner.position.y = Math.abs(Math.sin(s * 2.4)) * 0.02 * a;
+    m.pinchT = Math.max(0, (m.pinchT || 0) - dt);
+    const up = m.state === 'snap' || m.netState === 22 ? 1 : 0;
+    m.clawK = (m.clawK || 0) + (up - (m.clawK || 0)) * Math.min(1, dt * 8);
+    const pinch = m.pinchT > 0 ? Math.sin(m.pinchT * 30) * 0.35 : 0;
+    P.clawL.rotation.x = -0.9 * m.clawK + Math.sin(t * 2.3) * 0.05; P.clawR.rotation.x = -0.9 * m.clawK + Math.sin(t * 2.1) * 0.05;
+    P.clawL.rotation.y = 0.25 * m.clawK + pinch; P.clawR.rotation.y = -0.25 * m.clawK - pinch;
+    if (!m.clawK && Math.sin(t * 0.8 + m.id) > 0.9) P.clawR.rotation.x = -0.5 - Math.abs(Math.sin(t * 8)) * 0.3; // picking at the sand
+    const dig = m.state === 'dig' || m.netState === 23 ? 1 : 0;
+    m.digK = (m.digK || 0) + (dig - (m.digK || 0)) * Math.min(1, dt * 1.5);
+    if (m.digK > 0.02) {
+      m.inner.position.y -= 0.24 * m.digK * m.scale; P.legL.rotation.z += Math.sin(t * 20) * 0.3 * (1 - m.digK); P.legR.rotation.z -= Math.sin(t * 20) * 0.3 * (1 - m.digK);
+      if (m.digK < 0.9 && Math.random() < dt * 8 && this._cam && this._cam.distanceTo(m.pos) < 20) this.ctx.fx().burst(m.pos.x, m.pos.y + 0.05, m.pos.z, [0.86, 0.8, 0.6], 2, 1.2, { glow: false, grav: 9, life: 0.4 });
+    }
+  }
+
+  // ----- parrots: perch in the canopy, copy the sounds around them -----
+  findPerch(world, x, y, z, rMin, rMax) {
+    for (let i = 0; i < 20; i++) {
+      const a = Math.random() * Math.PI * 2, r = rMin + Math.random() * (rMax - rMin);
+      const lx = Math.floor(x + Math.cos(a) * r), lz = Math.floor(z + Math.sin(a) * r);
+      for (let ly = Math.floor(y) + 6; ly >= Math.floor(y) - 8; ly--) {
+        const id = world.getBlock(lx, ly, lz);
+        if (!id) continue;
+        if (id !== B.WATER && SOLID[id] && !world.getBlock(lx, ly + 1, lz) && !world.getBlock(lx, ly + 2, lz)) return { x: lx + 0.5, y: ly + 1, z: lz + 0.5, leafy: IS_LEAVES(id) };
+        break;
+      }
+    }
+    return null;
+  }
+  thinkParrot(m, dt, world, players) {
+    m.timer -= dt;
+    if (!m.home) m.home = m.pos.clone();
+    let near = null, nd = 1e9;
+    for (const p of players) { const d = p.pos.distanceTo(m.pos); if (d < nd) { nd = d; near = p; } }
+    if (m.state === 'perch' && m.perch) {
+      const pc = m.perch;
+      m.pos.set(pc.x, pc.y, pc.z);
+      const spooked = near && (nd < 1.8 || (nd < 4 && near.speed > 4));
+      if (spooked || m.timer <= 0 || !world.isSolid(Math.floor(pc.x), Math.floor(pc.y - 0.5), Math.floor(pc.z))) {
+        m.state = 'fly'; m.perch = null; m.goal = null; m.timer = 0; if (spooked) this.mobSound(m);
+      } else {
+        m.lookAt = near && nd < 10 ? near : null;
+        if (m.lookAt) m.yaw += wrap(Math.atan2(near.pos.x - m.pos.x, near.pos.z - m.pos.z) - m.yaw) * Math.min(1, dt * 2);
+        if (Math.random() < dt * 0.07) this.parrotChatter(m, near, nd);
+        return { kine: true };
+      }
+    }
+    m.state = 'fly'; m.lookAt = null;
+    if (!m.goal || m.timer <= 0) {
+      const c = m.pos.distanceTo(m.home) > 14 ? m.home : m.pos;
+      const pc = Math.random() < 0.75 ? this.findPerch(world, c.x, m.pos.y, c.z, 2, 10) : null;
+      if (pc) { m.goal = [pc.x, pc.y + 0.15, pc.z]; m.toPerch = pc; }
+      else { m.toPerch = null; const gx = c.x + (Math.random() - 0.5) * 12, gz = c.z + (Math.random() - 0.5) * 12; let gy = Math.floor(m.pos.y) + 6; while (gy > m.pos.y - 10 && !world.isSolid(Math.floor(gx), gy, Math.floor(gz))) gy--; m.goal = [gx, gy + 3 + Math.random() * 3, gz]; }
+      m.timer = 5 + Math.random() * 4;
+    }
+    let dx = m.goal[0] - m.pos.x, dy = m.goal[1] - m.pos.y, dz = m.goal[2] - m.pos.z;
+    const gd = Math.hypot(dx, dy, dz);
+    if (m.toPerch && gd < 0.45) { m.state = 'perch'; m.perch = m.toPerch; m.toPerch = null; m.timer = 6 + Math.random() * 16; return { kine: true }; }
+    if (m.toPerch && Math.hypot(dx, dz) > 0.8) dy += 1.2; // come in from above
+    if (near && nd < 3) { dx += (m.pos.x - near.pos.x) * 2; dz += (m.pos.z - near.pos.z) * 2; dy += 1.5; }
+    const l = Math.hypot(dx, dy, dz) || 1;
+    m.yaw += wrap(Math.atan2(dx, dz) - m.yaw) * Math.min(1, dt * 5);
+    return { wantX: dx / l, wantY: dy / l + Math.sin(m.age * 5 + m.id) * 0.25, wantZ: dz / l, speed: m.info.speed * (gd < 2 ? 0.6 : 1), fly: true };
+  }
+  // A parrot copies whatever it hears nearby (a little off-key), or repeats something it picked up in the village.
+  parrotChatter(m, near, nd) {
+    if (!this._cam || this._cam.distanceTo(m.pos) > 18) return;
+    m.squawkT = 0.6;
+    let other = null;
+    for (const o of this.mobs.values()) if (o !== m && o.type !== 'parrot' && o.info.sound && o.deadT < 0 && o.pos.distanceTo(m.pos) < 16) { other = o; break; }
+    if (near && nd < 9 && this.ctx.npcSay && Math.random() < 0.35) { this.ctx.npcSay(m, 'parrot'); this.mobSound(m); return; }
+    if (other && Math.random() < 0.6) { const [f, d, t] = other.info.sound; playTone(f * 1.3, d * 0.8, t, 0.035); setTimeout(() => playTone(f * 1.45, d * 0.6, t, 0.03), 140); return; }
+    this.mobSound(m);
+  }
+  animParrot(m, P, s, a, dt) {
+    const t = m.age, perched = m.state === 'perch' || m.netState === 21;
+    m.flyK = (m.flyK ?? 1) + ((perched ? 0 : 1) - (m.flyK ?? 1)) * Math.min(1, dt * 6);
+    const k = m.flyK, flap = Math.sin(t * 24 + m.id);
+    P.wingL.rotation.z = 0.05 * (1 - k) + k * (1.15 + flap * 0.95); P.wingR.rotation.z = -P.wingL.rotation.z;
+    m.inner.rotation.x = k * 1.05; m.inner.position.y = k * (0.12 + flap * 0.03) * m.scale;
+    P.tail.rotation.x = perched ? 0.12 + Math.sin(t * 0.9) * 0.04 : -0.35;
+    P.legL.rotation.x = P.legR.rotation.x = k * 1.3;
+    P.head.rotation.x -= k * 0.9;
+    m.squawkT = Math.max(0, (m.squawkT || 0) - dt);
+    if (perched) { P.head.rotation.z = Math.sin(t * 1.3 + m.id) * 0.3; P.head.position.y += Math.sin(t * 3) * 0.05; if (m.squawkT > 0) { P.head.rotation.x -= Math.abs(Math.sin(m.squawkT * 20)) * 0.4; P.wingL.rotation.z = P.wingL.rotation.z + 0.5 * Math.sin(m.squawkT * 25); P.wingR.rotation.z = -P.wingL.rotation.z; } }
   }
 
   // ----- villagers -----
@@ -1251,7 +1576,7 @@ export class MobManager {
     };
     const face = (tx, tz) => { m.yaw += wrap(Math.atan2(tx - m.pos.x, tz - m.pos.z) - m.yaw) * Math.min(1, dt * 4); };
     const R = r => (Math.random() - 0.5) * 2 * r;
-    if (m.timer <= 0 || !m.plan || (!m.goal && m.plan !== 'stroll') || (night && m.plan !== 'home' && !m.kid) || (!night && m.plan === 'home')) {
+    if (m.timer <= 0 || !m.plan || (!m.goal && m.plan !== 'stroll' && m.plan !== 'greet' && m.plan !== 'tag') || (night && m.plan !== 'home' && !m.kid) || (!night && m.plan === 'home' && !m.runT)) {
       // The day is split into shifts (offset per person, so not everyone moves at once).
       const shift = Math.floor((performance.now() / 1000 + (m.id * 17.3) % 50) / 50) % 4;
       m.timer = 6 + Math.random() * 6; m.partner = null; m.state = 'idle';
@@ -1260,6 +1585,61 @@ export class MobManager {
       else if (shift < 2) { m.plan = 'work'; m.goal = [h.x + R(3), h.z + R(3)]; m.timer = 10 + Math.random() * 10; }
       else if (shift === 2) { m.plan = 'gather'; m.goal = [sq.x + R(2.5), sq.z + R(2.5)]; m.timer = 14 + Math.random() * 8; }
       else { m.plan = 'stroll'; m.goal = [h.x + R(8), h.z + R(8)]; }
+    }
+    // ----- reacting to you, not just standing near you -----
+    // They greet you when you show up, kids tag along, people you've hurt keep their distance and glare,
+    // friends bring you presents, everyone shouts a warning about Shades, and they call out what they see
+    // you doing (sprinting through town, flying, swimming, staring at them).
+    const now = performance.now(), say = k => this.ctx.npcSay && this.ctx.npcSay(m, k);
+    m.cmtT = Math.max(0, (m.cmtT ?? 6 + Math.random() * 14) - dt); m.glare = false;
+    if (m.greeted && now - m.greeted > 240000) m.greeted = 0;
+    if (night && (m.shadeT = (m.shadeT || 0) - dt) <= 0) {
+      m.shadeT = 1.5;
+      for (const o of this.mobs.values()) if (o.type === 'shade' && o.deadT < 0 && o.pos.distanceTo(m.pos) < 14) {
+        if (m.state === 'sleep') m.state = 'idle';
+        m.plan = 'home'; m.goal = [h.x, h.z]; m.timer = 20; m.shadeT = 20; m.runT = 6; if (nd < 20 && this.sayOk()) say('shade');
+        break;
+      }
+    }
+    if (m.runT > 0) { m.runT -= dt; speed *= 1.9; }
+    const grudge = m.hits && now - (m.hitAt || 0) < 300000;
+    if (near && grudge && nd < 4.5 && m.plan !== 'home') { // back away from the person who hit them, glaring
+      const ax = m.pos.x - near.pos.x, az = m.pos.z - near.pos.z, l = Math.hypot(ax, az) || 1;
+      goTo(m.pos.x + ax / l * 3, m.pos.z + az / l * 3, 0.5, 1.1); m.lookAt = near; m.glare = true;
+      if (m.cmtT <= 0 && this.sayOk()) { m.cmtT = 15; say('grudge'); }
+      return { wantX, wantZ, speed };
+    }
+    if (near && !night && !grudge && !m.greeted && nd > 3.5 && nd < 11 && m.state !== 'work' && m.plan !== 'greet' && now - (this.greetAt || -1e9) > 20000 && Math.random() < dt * 0.6) {
+      m.greeted = now; this.greetAt = now; m.plan = m.kid ? 'tag' : 'greet'; m.who = near.id; m.timer = m.kid ? 20 : 9; m.state = 'idle';
+      if (m.kid && this.sayOk()) say('kid');
+    }
+    if ((m.plan === 'greet' || m.plan === 'tag') && near) {
+      const w = players.find(p => p.id === m.who) || near, d = w.pos.distanceTo(m.pos);
+      m.lookAt = w;
+      if (m.plan === 'greet') {
+        if (m.state === 'wave') { face(w.pos.x, w.pos.z); if ((m.waveT -= dt) <= 0) { m.plan = null; m.state = 'idle'; m.timer = 0; } return { wantX: 0, wantZ: 0, speed: 0 }; }
+        m.goal = [w.pos.x, w.pos.z];
+        if (d < 2.8 || goTo(w.pos.x, w.pos.z, 2.6, 1.15)) {
+          m.state = 'wave'; m.waveT = 1.8;
+          const gift = this.ctx.npcGift && this.ctx.npcGift(m);
+          if (gift) { this.dropItem(gift, 1, w.pos.x, w.pos.y + 0.6, w.pos.z, true); say('gift'); this.sayAt = now; }
+          else { say('greet'); this.sayAt = now; }
+        }
+        if (m.timer <= 0 || d > 16) { m.plan = null; m.timer = 0; }
+        return { wantX, wantZ, speed };
+      }
+      // a kid tagging along behind you
+      m.goal = [w.pos.x, w.pos.z];
+      if (d > 2.4) goTo(w.pos.x, w.pos.z, 2.2, d > 6 ? 1.5 : 1.15); else face(w.pos.x, w.pos.z);
+      if (m.cmtT <= 0 && this.sayOk()) { m.cmtT = 12 + Math.random() * 8; say(m.timer < 3 ? 'kidbye' : 'kidtag'); }
+      if (m.timer <= 0 || d > 20 || night) { m.plan = null; m.timer = 0; }
+      return { wantX, wantZ, speed };
+    }
+    // Calling out across the square at what you're up to.
+    if (near && m.cmtT <= 0 && nd > 3 && nd < 12 && m.state !== 'sleep' && m.state !== 'work') {
+      m.cmtT = 16 + Math.random() * 20;
+      const kind = nd < 7 && this.watched(near, m) ? 'stare' : near.speed > 5.5 ? 'sprint' : 'notice';
+      if ((kind !== 'notice' || Math.random() < 0.35) && this.sayOk()) { say(kind); face(near.pos.x, near.pos.z); }
     }
     // Someone walks up: they stop what they're doing and look (unless they're asleep or busy hammering).
     if (nd < 3.2 && m.state !== 'sleep' && m.state !== 'work') { m.state = 'idle'; face(near.pos.x, near.pos.z); return { wantX: 0, wantZ: 0, speed: 0 }; }
@@ -1329,6 +1709,16 @@ export class MobManager {
     if (!m.info.sound) return;
     const [f, d, t] = m.info.sound, k = (m.baby ? 1.6 : 1) * (0.9 + Math.random() * 0.2);
     if (m.type === 'monkey') { [0, 1, 2, 3].forEach(i => setTimeout(() => playTone((i < 2 ? 520 : 820) * k + i * 30, i < 3 ? 0.08 : 0.2, 'square', 0.03), i * 130)); return; } // ooh ooh ooh AAH
+    if (m.type === 'wolf') {
+      if (m.state === 'howl' || m.netState === 18) { // a long rising, falling howl
+        const k2 = 0.9 + Math.random() * 0.2, n = 12;
+        for (let i = 0; i < n; i++) setTimeout(() => playTone((380 + Math.sin(i / (n - 1) * Math.PI) * 260) * k2, 0.16, 'sine', 0.03), i * 110);
+      } else { playTone(f * k, d, t, 0.05); setTimeout(() => playTone(f * k * 0.85, d, t, 0.045), 150); } // bark bark
+      return;
+    }
+    if (m.type === 'bear') { playTone(f * k, d, t, 0.07); playTone(f * k * 1.5, d * 0.8, 'square', 0.03); return; } // ROAR
+    if (m.type === 'goat') { for (let i = 0; i < 4; i++) setTimeout(() => playTone(f * k * (1 + (i % 2) * 0.06), d, t, 0.035), i * 70); return; } // mehehehe
+    if (m.type === 'parrot') { playTone(f * k, d, t, 0.035); setTimeout(() => playTone(f * k * 1.3, d * 1.4, t, 0.035), 80); return; } // squawk
     if (m.type === 'frog') { m.croakT = 0.6; playTone(f * k, d, t, 0.045); setTimeout(() => playTone(f * k * 1.35, d * 1.4, t, 0.045), 110); return; } // rib-bit
     if (m.type === 'fox') { playTone(f * k, d, t, 0.04); setTimeout(() => playTone(f * k * 1.5, d * 0.7, t, 0.035), 90); return; } // yip-yip
     if (m.type === 'penguin') { playTone(f * k, d, t, 0.035); setTimeout(() => playTone(f * k * 0.8, d * 1.6, t, 0.035), 120); return; } // squawk
@@ -1390,6 +1780,7 @@ export class MobManager {
     }
     // drops
     for (const d of [...this.drops.values()]) this.updateDrop(d, dt, world);
+    if (this.shots && this.shots.length) this.updateShots(dt, world, players);
   }
 
   // ----- animation -----
@@ -1449,6 +1840,10 @@ export class MobManager {
       P.wingL.rotation.z = -wf; P.wingR.rotation.z = wf;
     } else if (m.type === 'monkey') {
       this.animMonkey(m, P, s, a, dt);
+    } else if (m.type === 'crab') {
+      this.animCrab(m, P, s, a, dt);
+    } else if (m.type === 'parrot') {
+      this.animParrot(m, P, s, a, dt);
     } else if (info.humanoid) {
       this.animHumanoid(m, P, s, a, dt);
     } else if (m.type === 'bunny') {
@@ -1499,7 +1894,7 @@ export class MobManager {
       if (m.slide > 0.5) { P.legL.rotation.x = P.legR.rotation.x = 1.2; P.wingL.rotation.z = 0.9; P.wingR.rotation.z = -0.9; if (Math.random() < dt * 10) this.ctx.fx().burst(m.pos.x, m.pos.y + 0.05, m.pos.z, [0.92, 0.95, 1], 2, 1, { glow: false, grav: 6, life: 0.35 }); }
     } else {
       // Quadruped diagonal gait.
-      const legAmp = ({ yak: 0.6, camel: 0.5, turtle: 0.45, deer: 0.85, fox: 0.85 }[m.type] || 0.75) * a;
+      const legAmp = ({ yak: 0.6, camel: 0.5, turtle: 0.45, deer: 0.85, fox: 0.85, wolf: 0.85, bear: 0.55, goat: 0.7 }[m.type] || 0.75) * a;
       P.legFL.rotation.x = Math.sin(s) * legAmp; P.legBR.rotation.x = Math.sin(s) * legAmp;
       P.legFR.rotation.x = -Math.sin(s) * legAmp; P.legBL.rotation.x = -Math.sin(s) * legAmp;
       P.body.position.y += Math.abs(Math.sin(s)) * 0.45 * a;
@@ -1529,13 +1924,14 @@ export class MobManager {
         for (const n of ['legFL', 'legFR', 'legBL', 'legBR']) { P[n].position.y += 1.6 * h; P[n].scale.setScalar(1 - 0.5 * h); }
         m.inner.position.y = -0.1 * h * m.scale;
       }
+      if (FIGHTERS.has(m.type)) this.animBeast(m, P, s, a, dt);
     }
     // Behaviour poses: sleeping, rooting, freezing, scratching, dust-bathing.
     const st = m.state;
     m.sleepAmt += ((st === 'sleep' && SLEEPERS.has(m.type) ? 1 : 0) - m.sleepAmt) * Math.min(1, dt * 2);
     if (m.sleepAmt > 0.01) {
       const k = m.sleepAmt;
-      m.inner.position.y = -({ yak: 0.5, boar: 0.32, sheep: 0.4, hen: 0.22, bunny: 0.1, deer: 0.5, fox: 0.2, camel: 0.8 }[m.type] || 0) * k * m.scale;
+      m.inner.position.y = -({ yak: 0.5, boar: 0.32, sheep: 0.4, hen: 0.22, bunny: 0.1, deer: 0.5, fox: 0.2, camel: 0.8, wolf: 0.28, bear: 0.36, goat: 0.4 }[m.type] || 0) * k * m.scale;
       for (const n of ['legFL', 'legFR', 'legL', 'legR']) if (P[n]) P[n].rotation.x = 1.45 * k;
       for (const n of ['legBL', 'legBR']) if (P[n]) P[n].rotation.x = (m.type === 'bunny' ? 0 : -1.45) * k;
       if (P.head) { P.head.rotation.x = 0.55 * k + Math.sin(m.age * 1.1) * 0.03; P.head.rotation.y = 0.5 * k * (m.id % 2 ? 1 : -1); }
@@ -1566,6 +1962,41 @@ export class MobManager {
     if (m.deadT >= 0) { m.root.rotation.z = Math.min(1, m.deadT * 2.5) * Math.PI / 2; m.mat.emissive.setRGB(0.5, 0, 0); }
   }
 
+  // Wolves, bears and goats: howling, rearing up to roar, swiping, ramming.
+  animBeast(m, P, s, a, dt) {
+    const t = m.age, st = m.state, ns = m.netState;
+    m.inner.rotation.x = 0;
+    m.biteT = Math.max(0, (m.biteT || 0) - dt);
+    const bite = m.biteT > 0 ? Math.sin(m.biteT / 0.35 * Math.PI) : 0;
+    if (m.type === 'wolf') {
+      P.tail.rotation.x = (st === 'attack' || ns === 10 ? -0.05 : st === 'wary' || st === 'flee' ? 0.95 : 0.45) - a * 0.15; P.tail.rotation.y = Math.sin(t * 2.4) * 0.2;
+      if (st === 'howl' || ns === 18) { // sit back and point the nose at the sky
+        m.inner.rotation.x = -0.5; m.inner.position.y = 0.1 * m.scale; P.legBL.rotation.x = P.legBR.rotation.x = -1.1; P.legFL.rotation.x = P.legFR.rotation.x = 0.5;
+        P.head.rotation.x = -0.75 + Math.sin(t * 1.6) * 0.06; P.head.rotation.y = 0; P.tail.rotation.x = 1.2;
+      }
+      if (st === 'stalk') { m.inner.position.y = -0.12 * m.scale; P.head.rotation.x = 0.35; P.tail.rotation.x = 0.05; P.earL.rotation.x = P.earR.rotation.x = -0.3; }
+      if (st === 'pounce') { P.legFL.rotation.x = P.legFR.rotation.x = -1.2; P.legBL.rotation.x = P.legBR.rotation.x = 1.1; P.body.rotation.x = -0.3; }
+      if (st === 'attack' || ns === 10) { P.head.rotation.x = 0.2 - bite * 0.5; P.head.position.z += bite * 2.5; P.earL.rotation.x = P.earR.rotation.x = 0.6; }
+    } else if (m.type === 'bear') {
+      const rear = st === 'roar' || ns === 17 ? 1 : 0;
+      m.rearK = (m.rearK || 0) + (rear - (m.rearK || 0)) * Math.min(1, dt * 5);
+      const k = m.rearK;
+      P.body.rotation.z = Math.sin(s) * 0.05 * a; P.head.rotation.y += Math.sin(s * 0.5) * 0.12 * a; // heavy rolling gait
+      if (k > 0.01) {
+        m.inner.rotation.x = -1.05 * k; m.inner.position.y = 0.34 * k * m.scale;
+        P.legFL.rotation.x = -0.9 * k + Math.sin(t * 9) * 0.3 * k; P.legFR.rotation.x = -0.9 * k - Math.sin(t * 9) * 0.3 * k;
+        P.legBL.rotation.x = P.legBR.rotation.x = 1.05 * k;
+        P.head.rotation.x = 0.75 * k - 0.35 * k + Math.sin(t * 22) * 0.06 * k; P.head.rotation.y *= 1 - k;
+        if (rear && Math.random() < dt * 10 && this._cam && this._cam.distanceTo(m.pos) < 20) this.ctx.fx().emit({ x: m.pos.x + Math.sin(m.yaw) * 0.9, y: m.pos.y + 2, z: m.pos.z + Math.cos(m.yaw) * 0.9, vx: Math.sin(m.yaw) * 1.5, vy: 0.3, vz: Math.cos(m.yaw) * 1.5, life: 0.5, color: [0.9, 0.92, 0.95], grav: 0, drag: 2, glow: false, size: 0.08 });
+      }
+      if (bite) { P.legFL.rotation.x = -1.4 * bite; P.legFL.rotation.z = 0.4 * bite; P.head.rotation.x = 0.3 - bite * 0.3; } // a big paw swipe
+    } else if (m.type === 'goat') {
+      if (st === 'ram' || ns === 19) { P.head.rotation.x = 0.85; P.head.rotation.y = 0; m.inner.position.y = -0.05 * m.scale; P.legFR.rotation.x = -0.7 * Math.max(0, Math.sin(t * 14)); P.legBL.rotation.x = P.legBR.rotation.x = 0.25; }
+      if (st === 'butt') { P.head.rotation.x = 0.95; P.head.rotation.y = 0; }
+      if (a < 0.1 && st === 'idle') P.head.position.y += Math.max(0, Math.sin(t * 7)) * 0.15 * (Math.sin(t * 0.5 + m.id) > 0.7 ? 1 : 0); // chewing
+    }
+  }
+
   animHumanoid(m, P, s, a, dt) {
     const sw = Math.sin(s * 0.9) * 0.9 * a;
     P.legL.rotation.x = sw; P.legR.rotation.x = -sw;
@@ -1589,6 +2020,8 @@ export class MobManager {
       if (Math.random() < dt * 6) this.ctx.fx().emit({ x: m.pos.x + (Math.random() - 0.5) * 0.5, y: m.pos.y + Math.random() * 0.6, z: m.pos.z + (Math.random() - 0.5) * 0.5, vx: 0, vy: 0.3, vz: 0, life: 0.9, color: [0.1, 0.08, 0.14], grav: -0.3, drag: 1, glow: false, size: 0.16 });
     } else if (m.type === 'villager') {
       this.animVillager(m, P, s, a, dt);
+      if (m.state === 'wave' || m.netState === 20) { P.armR.rotation.x = -2.8; P.armR.rotation.z = -0.35 + Math.sin(m.age * 12) * 0.4; P.head.rotation.z = 0.1; }
+      else if (m.glare) { P.armL.rotation.x = P.armR.rotation.x = -1.25; P.armL.rotation.z = -0.75; P.armR.rotation.z = 0.75; P.head.rotation.x -= 0.12; } // arms folded
     } else if (m.type === 'alien') {
       this.animSmoker(m, P, dt);
       if (m.talkT > 0) P.head.rotation.x += Math.sin(m.age * 6) * 0.05;
@@ -1748,9 +2181,18 @@ export class MobManager {
       if (m.hp <= 0) { m.deadT = 0; this.deathDrops(m); }
       return;
     }
+    const attacker = from ? this.playerNear(from, 6) : null;
+    if (FIGHTERS.has(m.type) && !m.baby && attacker && m.hp > 0) { // wolves, bears and goats fight back; a wolf's pack joins in
+      m.foe = attacker.id; m.state = m.type === 'goat' ? 'ram' : 'attack'; m.timer = m.type === 'goat' ? 0.5 : 10; m.tame = false;
+      if (m.type === 'wolf') for (const o of this.mobs.values()) if (o !== m && o.type === 'wolf' && o.deadT < 0 && !o.baby && o.pos.distanceTo(m.pos) < 18) { o.foe = m.foe; o.state = 'attack'; o.timer = 10; }
+      this.mobSound(m);
+      return;
+    }
+    if (m.type === 'monkey' && attacker) // the whole troop goes ape
+      for (const o of this.mobs.values()) if (o.type === 'monkey' && o.deadT < 0 && o.pos.distanceTo(m.pos) < 16) { o.angryT = 25; o.foe = attacker.id; o.throwCD = Math.min(o.throwCD ?? 1, 0.3 + Math.random() * 1.2); }
     m.state = 'flee'; m.timer = 4; m.fleeFrom = from ? from.clone() : null; m.tame = false;
     // Panic spreads through the herd.
-    for (const o of this.mobs.values()) if (o !== m && o.deadT < 0 && (o.herd && o.herd === m.herd || o.type === m.type) && o.pos.distanceTo(m.pos) < 12) { o.state = 'flee'; o.timer = 3 + Math.random() * 2; o.fleeFrom = m.fleeFrom || m.pos.clone(); }
+    for (const o of this.mobs.values()) if (o !== m && o.deadT < 0 && !BUSY.has(o.state) && o.type !== 'monkey' && (o.herd && o.herd === m.herd || o.type === m.type) && o.pos.distanceTo(m.pos) < 12) { o.state = 'flee'; o.timer = 3 + Math.random() * 2; o.fleeFrom = m.fleeFrom || m.pos.clone(); }
     this.mobSound(m);
     if (m.rider) { this.ctx.dismount(m); }
     if (m.hp <= 0) {
@@ -1760,6 +2202,8 @@ export class MobManager {
       this.deathDrops(m);
     }
   }
+  playerNear(pos, r) { let best = null, bd = r; for (const p of this.ctx.players()) { const d = p.pos.distanceTo(pos); if (d < bd) { bd = d; best = p; } } return best; }
+  sayOk() { const n = performance.now(); if (n - (this.sayAt || 0) < 7000) return false; this.sayAt = n; return true; }
   deathDrops(m) {
     this.ctx.onKill && this.ctx.onKill(m);
     if (m.noDrop || m.baby) return;
@@ -1858,7 +2302,7 @@ export class MobManager {
   }
 
   // ----- network snapshot -----
-  stateCode(m) { return m.deadT >= 0 ? 5 : m.state === 'chase' || m.state === 'charge' ? 10 : m.state === 'graze' ? 2 : m.state === 'flee' ? 3 : m.love > 0 ? 4 : m.state === 'sleep' || m.state === 'sit' || m.state === 'gaze' ? 6 : m.state === 'root' || m.state === 'scratch' ? 7 : m.state === 'freeze' || m.state === 'hide' || m.state === 'still' ? 8 : m.state === 'dust' ? 9 : m.state === 'work' ? 11 : m.state === 'chat' ? 12 : m.state === 'hang' ? 13 : m.state === 'swing' ? 14 : m.state === 'climb' ? 15 : m.state === 'peek' ? 16 : 0; }
+  stateCode(m) { return m.deadT >= 0 ? 5 : m.state === 'chase' || m.state === 'charge' || m.state === 'attack' || m.state === 'butt' ? 10 : m.state === 'graze' ? 2 : m.state === 'flee' ? 3 : m.love > 0 ? 4 : m.state === 'sleep' || m.state === 'sit' || m.state === 'gaze' ? 6 : m.state === 'root' || m.state === 'scratch' ? 7 : m.state === 'freeze' || m.state === 'hide' || m.state === 'still' ? 8 : m.state === 'dust' ? 9 : m.state === 'work' ? 11 : m.state === 'chat' ? 12 : m.state === 'hang' ? 13 : m.state === 'swing' ? 14 : m.state === 'climb' ? 15 : m.state === 'peek' ? 16 : m.state === 'roar' ? 17 : m.state === 'howl' ? 18 : m.state === 'ram' ? 19 : m.state === 'wave' ? 20 : m.state === 'perch' ? 21 : m.state === 'snap' ? 22 : m.state === 'dig' ? 23 : 0; }
   snapshot() {
     const out = [];
     for (const m of this.mobs.values()) out.push([m.id, MOB_TYPES.indexOf(m.type), +m.pos.x.toFixed(2), +m.pos.y.toFixed(2), +m.pos.z.toFixed(2), +m.yaw.toFixed(2), this.stateCode(m), (m.baby ? 1 : 0) | (m.sheared ? 2 : 0) | (m.hurtT > 0 ? 4 : 0) | (m.status.freeze ? 8 : 0) | (m.status.web ? 16 : 0) | (m.status.burn ? 32 : 0) | (m.status.stun ? 64 : 0), m.woolIdx, m.rider || 0]);
@@ -1873,7 +2317,7 @@ export class MobManager {
       if (m.riderLocal) continue;
       m.target.set(x, y, z);
       if (Math.abs(wrap(yaw - m.yaw)) > 0.01 && m.speedVis < 0.3) m.yaw += wrap(yaw - m.yaw) * 0.5;
-      m.netState = st; m.state = ['idle', 'idle', 'graze', 'flee', 'idle', 'idle', 'sleep', m.type === 'boar' ? 'root' : 'scratch', 'freeze', 'dust', m.type === 'shade' ? 'chase' : 'charge', 'work', 'chat', 'hang', 'swing', 'climb', 'peek'][st] || 'idle';
+      m.netState = st; m.state = ['idle', 'idle', 'graze', 'flee', 'idle', 'idle', 'sleep', m.type === 'boar' ? 'root' : 'scratch', 'freeze', 'dust', m.type === 'shade' ? 'chase' : FIGHTERS.has(m.type) ? 'attack' : 'charge', 'work', 'chat', 'hang', 'swing', 'climb', 'peek', 'roar', 'howl', 'ram', 'wave', 'perch', 'snap', 'dig'][st] || 'idle';
       if (st === 5 && m.deadT < 0) m.deadT = 0;
       if ((fl & 4) && m.hurtT <= 0) m.hurtT = 0.3;
       m.status = {}; if (fl & 8) m.status.freeze = 1; if (fl & 16) m.status.web = 1; if (fl & 32) m.status.burn = 1; if (fl & 64) m.status.stun = 1;

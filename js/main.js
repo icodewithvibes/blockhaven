@@ -195,6 +195,8 @@ const mobs = new MobManager(scene, {
   npcSpots: pl => npcSpots(pl),
   npcHurt: m => npcHurt(m),
   banter: (a, b) => { if (G.state !== 'playing' || a.pos.distanceTo(G.player.pos) > 16) return; const [x, y] = talk.banter(a, b); say(a, x); setTimeout(() => { if (b.deadT < 0) say(b, y); }, 1800); },
+  npcSay: (m, kind) => { if (G.state !== 'playing' || talk.open || m.pos.distanceTo(G.player.pos) > 20) return; const t = talk.line(m, kind); if (t) say(m, t); },
+  npcGift: m => talk.gift(m),
   itemMesh: id => itemMesh(id),
   hurtPlayer: (p, n, from, knock) => {
     if (p.id === 'me') hurtLocal(n, from, knock);
@@ -1795,7 +1797,7 @@ const talk = new Talk({
   relock: () => { if (G.state === 'playing') lockPointer(); },
   blip: (m, small) => { const al = m && m.type === 'alien'; playTone((al ? 520 : m && m.kid ? 640 : 260) + Math.random() * (al ? 260 : 90), small ? 0.035 : 0.07, al ? 'sine' : 'square', small ? 0.022 : 0.035); },
   click: () => playTone(880, 0.03, 'square', 0.03), playerPos: () => G.player.pos,
-  playerInfo: () => { const id = heldItemId(), it = ITEMS[id]; return { held: id, heldName: id ? nameOf(id) : '', isFood: !!(it && it.kind === 'food'), hp: G.mode === 'survival' ? G.player.health : null, food: G.mode === 'survival' ? surv.food : null, night: dayAmount() < 0.3, high: high.level() }; },
+  playerInfo: () => { const id = heldItemId(), it = ITEMS[id]; return { held: id, heldName: id ? nameOf(id) : '', isFood: !!(it && it.kind === 'food'), hp: G.mode === 'survival' ? G.player.health : null, food: G.mode === 'survival' ? surv.food : null, night: dayAmount() < 0.3, high: high.level(), speed: G.player.speed || 0, flying: !!G.player.flying, wet: !!G.player.headInWater }; },
   getHigh: () => high.start(), highLevel: () => high.level(),
 });
 const high = new High({ canvas: () => renderer.domElement, fx: () => fx, look: () => lookDir(new THREE.Vector3()), toast, tone: (f, d, t, v) => playTone(f, d, t, v) });

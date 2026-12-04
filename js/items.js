@@ -21,6 +21,11 @@ const defs = [
   [117, 'Fish Spawn Egg', 'spawn', 'fish', ['#e8803a', '#5a8ac8']],
   [118, 'Butterfly Spawn Egg', 'spawn', 'butterfly', ['#f08a20', '#5ab0f0']],
   [119, 'Monkey Spawn Egg', 'spawn', 'monkey', ['#6a4428', '#d8b48a']],
+  [186, 'Wolf Spawn Egg', 'spawn', 'wolf', ['#7a7a82', '#e8b830']],
+  [187, 'Bear Spawn Egg', 'spawn', 'bear', ['#6a4a2e', '#b89a78']],
+  [188, 'Goat Spawn Egg', 'spawn', 'goat', ['#ecebe4', '#a89a80']],
+  [189, 'Crab Spawn Egg', 'spawn', 'crab', ['#d8482a', '#f0a080']],
+  [190, 'Parrot Spawn Egg', 'spawn', 'parrot', ['#e0302a', '#2a6ad8']],
   [110, 'Doom Shard', 'shard', null, ['#3dff6a', '#0b5a22']],
   [111, 'Golem Heart', 'trophy', null, ['#ff8a2a', '#6a6a70']],
   [112, 'Queen\x27s Fang', 'trophy', null, ['#f2efe0', '#7a1a6a']],
@@ -38,7 +43,7 @@ export const IT = {
   RAW_RABBIT: 178, COOKED_RABBIT: 179, RAW_VENISON: 180, COOKED_VENISON: 181, RAW_CAMEL: 182, COOKED_CAMEL: 183, RAW_FISH: 184, COOKED_FISH: 185,
 };
 // Which raw meat each animal drops.
-export const MEAT_OF = { hen: IT.RAW_CHICKEN, boar: IT.RAW_PORK, yak: IT.RAW_YAK, sheep: IT.RAW_MUTTON, bunny: IT.RAW_RABBIT, deer: IT.RAW_VENISON, camel: IT.RAW_CAMEL, fish: IT.RAW_FISH, penguin: IT.RAW_FISH };
+export const MEAT_OF = { hen: IT.RAW_CHICKEN, boar: IT.RAW_PORK, yak: IT.RAW_YAK, sheep: IT.RAW_MUTTON, bunny: IT.RAW_RABBIT, deer: IT.RAW_VENISON, camel: IT.RAW_CAMEL, fish: IT.RAW_FISH, penguin: IT.RAW_FISH, goat: IT.RAW_MUTTON, crab: IT.RAW_FISH };
 const MAT = [
   [IT.STICK, 'Stick', 'stick', ['#9a6a3a', '#6a4424']], [IT.COAL, 'Coal', 'lump', ['#2a2a2e', '#56565e']],
   [IT.IRON_INGOT, 'Iron Ingot', 'ingot', ['#d8d8dc', '#9a9aa2']], [IT.GOLD_INGOT, 'Gold Ingot', 'ingot', ['#ffd84a', '#c89a1a']],

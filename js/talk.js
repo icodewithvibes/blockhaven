@@ -72,9 +72,19 @@ const ROAST = {
   look: ['Ugly ahh boi.', 'Bro lookin like a default skin ahh.', 'Nah cuz you built like a fridge with legs.', 'Who let blockhead in here?', 'Your hairline got a respawn timer fr.',
     'Bro walk like he got lag in real life.', 'You smell like a wet yak, no cap.', 'Lookin like the tutorial guy ahh.', 'That fit came out the starter chest huh.',
     'Bro face got corners. Like, more than usual.', 'You look like you lose arguments to chickens.', 'Square head ahh, square life ahh.', 'You got a face for the Nether, fam.',
-    'Bro look like he trade sticks for a living.', 'Even the Shades be like "nah not him".', 'Nah you lookin crusty today. Like, crustier.', 'Is that your face or did a creeper sneeze?'],
-  empty: ['Walkin round with no tools? Broke ahh.', 'Empty hands? Bro came to the village to window shop.', 'Bro really out here with no gear. Brave or broke?'],
-  wood: ['A WOODEN pickaxe? In this economy?', 'Wood tools? Lil bro still in the tutorial.'],
+    'Bro look like he trade sticks for a living.', 'Even the Shades be like "nah not him".', 'Nah you lookin crusty today. Like, crustier.', 'Is that your face or did a creeper sneeze?',
+    'You look like your mom hit "random" on the character screen and just left it.', 'Your head so square you could tile a floor with it.', 'Bro face got low render distance.',
+    'You got NPC energy and you ain\'t even an NPC. I would know.', 'That outfit look like it lost a fight with a sheep. And the sheep was sheared.', 'Lookin like the "before" picture.',
+    'Your drip got a durability bar and it\'s in the red.', 'If ugly was ore you\'d be a diamond vein, fam.', 'Bro walk in here like he own the place. You don\'t even own a bed.',
+    'You got that "fell in lava and came back anyway" face.', 'You built like a dirt house somebody forgot to finish.', 'Even your shadow walk a few steps behind you. Embarrassed.'],
+  empty: ['Walkin round with no tools? Broke ahh.', 'Empty hands? Bro came to the village to window shop.', 'Bro really out here with no gear. Brave or broke?', 'Them hands empty like your bank account.', 'You punch trees for a livin? Respect. Kinda. Not really.'],
+  wood: ['A WOODEN pickaxe? In this economy?', 'Wood tools? Lil bro still in the tutorial.', 'Wood gear in this day and age? Your grandpa\'s grandpa had stone, bro.', 'That tool gon break before your heart do.'],
+  pick: ['Nice pickaxe. Mine your business with it.', 'That pick seen more dirt than your bathtub.', 'You found any diamonds yet or you just dig holes to feel somethin?'],
+  axe: ['Don\'t even THINK about choppin my house.', 'Axe out in the village? You a lumberjack or a menace?', 'Put the axe away, you scarin the sheep.'],
+  block: ['Why you carryin {item} round? You buildin a personality?', 'Put the {item} down, lil architect.', 'Bro holdin {item} like it\'s a trophy. It ain\'t.'],
+  fly: ['Look at Mr. Creative Mode floatin round. Walk like the rest of us.', 'Bro flyin cuz the ground rejected him.', 'Get down from there, you ain\'t a bird, you a brick with ambition.'],
+  swim: ['You swimmin or drownin? From here it look like both.', 'Bro gon smell like wet yak for a week.'],
+  again: ['You AGAIN? Bro you live here now?', 'You keep comin back. You lonely or somethin?', 'Every day with you. Pay rent.'],
   dirt: ['Holdin dirt like it\'s a family heirloom.', 'Why you got dirt in your hand, you plantin yourself?'],
   sword: ['Put the sword down, Mr. Main Character.', 'Ooh scary sword. Anyway.'],
   food: ['You gon share that or nah?', 'You hungry or you just like holdin snacks?'],
@@ -84,8 +94,10 @@ const ROAST = {
   grudge: ['Oh it\'s the guy who hit me. Weak ahh punch btw.', 'You hit me and didn\'t even say sorry. Disrespectful ahh.', 'My grandma hit harder and she\'s ninety.', 'Keep walkin, Mr. Punchy.'],
   liked: ['There go my favorite person. Still ugly tho.', 'Ayy it\'s the helper! Love you. Your face, no.', 'You a real one. Fit still mid though.'],
   high: ['Why your eyes so red, bro?', 'You been hangin with the green guy, huh? I can tell.', 'Bro is SO cooked right now.', 'You smell like the green guy\'s campfire.'],
-  cave: ['YOU FACE FLAT. HA.', 'You ugly. Me uglier. We friend.', 'You smell like no-cave.', 'Ha! Tiny club. Is... no club. Ha!', 'UGH. You walk funny.'],
-  adv: ['Scanning... drip level: zero.', 'My toaster has more processing power than you.', 'Your fashion is four hundred years out of date.', 'Analysis complete: you are mid.', 'Did you dress in the dark? Our sensors say yes.'],
+  cave: ['YOU FACE FLAT. HA.', 'You ugly. Me uglier. We friend.', 'You smell like no-cave.', 'Ha! Tiny club. Is... no club. Ha!', 'UGH. You walk funny.',
+    'You head shaped like rock. Not good rock. Bad rock.', 'Mammoth see you, mammoth laugh.', 'You hair look like fire went out on it.', 'Me draw you on wall. Wall cry.'],
+  adv: ['Scanning... drip level: zero.', 'My toaster has more processing power than you.', 'Your fashion is four hundred years out of date.', 'Analysis complete: you are mid.', 'Did you dress in the dark? Our sensors say yes.',
+    'Our AI tried to generate a worse outfit. It crashed.', 'You run at about two frames per second, socially.', 'Facial recognition failed. It refused to.', 'Bold of you to leave the house in version one-point-oh.'],
 };
 const ROASTY = { grumpy: 0.6, braggart: 0.55, gossip: 0.45, dramatic: 0.35, cheerful: 0.2, philosopher: 0.25, sleepy: 0.2, nervous: 0.1 };
 const WORKING = {
@@ -100,6 +112,35 @@ const BANTER = [
 ];
 const CAVE_BANTER = [['Fire?', 'FIRE.'], ['Me hungry.', 'Me also hungry. We hunt?'], ['Ugh.', 'Ugh ugh.'], ['Rock?', 'NICE rock.']];
 const ADV_BANTER = [['Did you push to main again?', 'Only on Fridays.'], ['My visor is lagging.', 'Have you tried turning your face off and on?'], ['The primitives are back.', 'Be nice, they invented the block.']];
+// Reactions: greeting you, kids tagging along, presents, Shade warnings, and calling out what you're doing.
+const REACT = {
+  greet: ['Ayy look who it is!', 'Yo! You back? Thought the Shades ate you.', 'Heyyy, welcome back. Still ugly but welcome.', 'Oh it\'s you! Wipe your feet.', 'There they go! The legend! The myth! The mid!'],
+  gift: ['Here, I made you somethin. Don\'t get weird about it.', 'For my favorite helper. Still ugly, but helpful.', 'Take this. You earned it. Don\'t tell the others.'],
+  shade: ['SHADE! Get inside, everybody!', 'Yo there\'s a Shade by the trees, RUN!', 'Nope nope nope, I\'m goin home.', 'Lock your doors, the Shades out!'],
+  grudge: ['Stay over there.', 'Back up, Mr. Punchy.', 'I\'m watchin you.', 'Don\'t come near me, I bruise easy.'],
+  kid: ['Can I come with you?! I\'m coming with you.', 'Are you an adventurer? I\'m your sidekick now.', 'I\'m following you. You can\'t stop me.'],
+  kidtag: ['Where we goin?', 'Are we there yet?', 'This is so cool. You\'re kinda slow though.', 'Can I hold your sword? ...no? Okay.', 'My mom says you look weird. I think you look AWESOME.'],
+  kidbye: ['Mom\'s callin me. Bye!', 'Okay I\'m bored. Bye!', 'Gotta go, it\'s snack time!'],
+  stare: ['Why you starin at me like that? I ain\'t a crafting table.', 'Take a picture, it last longer.', 'Bro lookin at me like I owe him iron.', 'Blink, weirdo.', 'You keep starin, I\'m chargin rent.'],
+  sprint: ['Why you runnin? Ain\'t nobody chasin you. Nobody want you.', 'Slow down, Speedy, it\'s a village not a racetrack!', 'Bro sprintin like the Shades got his address.', 'Walk! You gon trample the flowers!'],
+  fly: ['Look at Mr. Creative Mode up there!', 'Get down here and walk like a normal person!', 'Bro flyin cuz the ground rejected him.'],
+  swim: ['You swimmin or drownin?', 'Don\'t pee in the well!', 'Bro out there doin laps like it\'s the olympics.'],
+};
+const REACT_CAVE = {
+  greet: ['UGH! You back! Me happy. Face still flat.', 'FRIEND! Me wave! See? WAVE!'], gift: ['Me give you thing! Is good thing! Maybe.'],
+  shade: ['DARK MAN! HIDE!', 'Shadow thing! Me go cave!'], grudge: ['YOU. STAY THERE.', 'Me remember hit. Me remember FOREVER.'],
+  kid: ['Me come too! Me brave!'], kidtag: ['We hunt? We hunt mammoth?', 'You walk weird. Me copy.'], kidbye: ['Me go. Mom make fire.'],
+  stare: ['WHY YOU LOOK?!', 'You look, me look. Who win?'], sprint: ['WHY RUN? Mammoth coming?!'], fly: ['YOU FLY?! YOU BIRD?!'], swim: ['You in water! Water cold! Why!'],
+};
+const REACT_ADV = {
+  greet: ['Welcome back. Your visitor badge is... nonexistent.', 'Hello again. Our scanners missed you. They did not.'], gift: ['A token of appreciation. It is tracked. Do not sell it.'],
+  shade: ['Hostile detected. Initiating panic protocol.', 'Shade proximity alert! Everyone indoors!'], grudge: ['Maintain a distance of four meters, please.', 'Your assault is on file. Permanently.'],
+  kid: ['Requesting permission to follow. Permission granted. By me.'], kidtag: ['Logging your route. For science.', 'Your stride is inefficient. I love it.'], kidbye: ['Curfew alarm. Logging off!'],
+  stare: ['Unauthorised staring detected.', 'Please stop scanning me with your eyes. That is my job.'], sprint: ['Speed limit in the sector is a brisk walk.'], fly: ['Unlicensed flight detected.'], swim: ['Water quality just dropped forty percent.'],
+};
+// Parrots repeat what they've heard around the village.
+const PARROT = ['SQUAWK! UGLY AHH BOI!', 'Pretty bird! PRETTY BIRD!', 'BRAWK! Who let blockhead in?', 'Hello! HELLO! ...goodbye.', 'SQUAWK! Broke ahh!', 'Cracker? CRACKER?!', 'BAWK! Weak ahh punch!', 'Ooh ooh AAH! ...wrong animal.', 'RAWK! Wipe your feet!'];
+const GIFTS = { farmer: IT.BREAD, baker: IT.BREAD, fisher: IT.COOKED_FISH, smith: IT.IRON_INGOT, librarian: IT.APPLE, cleric: IT.GOLDEN_APPLE, shepherd: IT.COOKED_MUTTON, kid: IT.BERRIES };
 const DIRS = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'];
 const dirName = (dx, dz) => DIRS[((Math.round(Math.atan2(dz, dx) / (Math.PI / 4)) % 8) + 8) % 8];
 
@@ -258,13 +299,40 @@ export class Talk {
     if (pr.civ === 2) return this.pick(ROAST.adv);
     const opts = [];
     if (!P.held) opts.push(...ROAST.empty); else if (n.includes('wooden')) opts.push(...ROAST.wood); else if (n === 'dirt' || n.includes('dirt')) opts.push(...ROAST.dirt);
-    else if (n.includes('sword')) opts.push(...ROAST.sword); else if (P.food != null && P.isFood) opts.push(...ROAST.food);
+    else if (n.includes('sword')) opts.push(...ROAST.sword); else if (n.includes('pickaxe')) opts.push(...ROAST.pick); else if (n.includes('axe')) opts.push(...ROAST.axe);
+    else if (P.isFood) opts.push(...ROAST.food); else if (P.held < 100) opts.push(...ROAST.block.map(x => x.replace('{item}', n)));
+    if (P.flying) opts.push(...ROAST.fly); if (P.wet) opts.push(...ROAST.swim);
+    if ((this.state.met[m.vid] || 0) > 4) opts.push(...ROAST.again);
     if (P.hp != null && P.hp <= 6) opts.push(...ROAST.hurt);
     if (P.food != null && P.food <= 6) opts.push(...ROAST.hungry);
     if (P.high > 0.25) opts.push(...ROAST.high);
     if (P.night) opts.push(...ROAST.night);
     if (asked || !opts.length || Math.random() < 0.5) opts.push(...ROAST.look, ...ROAST.look);
     return this.pick(opts);
+  }
+  // A reaction to something you just did, in their own voice (see REACT). 'notice' works out what they see.
+  line(m, kind) {
+    if (m.type === 'parrot') return this.pick(PARROT);
+    if (m.type !== 'villager') return null;
+    const pr = this.profile(m), P = this.ctx.playerInfo ? this.ctx.playerInfo() : {}, civ = pr.civ;
+    if (kind === 'notice') {
+      if (P.flying) kind = 'fly'; else if (P.wet) kind = 'swim'; else if (P.speed > 5.5) kind = 'sprint';
+      else return civ === 0 && Math.random() < (ROASTY[pr.trait] ?? 0.3) + 0.2 ? this.roast(m) : null;
+    }
+    const L = (civ === 1 ? REACT_CAVE : civ === 2 ? REACT_ADV : REACT)[kind] || REACT[kind];
+    if (!L) return null;
+    m.said = m.said || {};
+    const i = (m.said['r' + kind] = (m.said['r' + kind] ?? pr.h) + 1) % L.length;
+    return L[i];
+  }
+  // Someone you did a favour for brings you a little something now and then.
+  gift(m) {
+    const q = this.questOf(m);
+    if (!q || q.state !== 'done') return null;
+    const k = 'gift:' + m.vid, now = Date.now();
+    if (now - (this.state.flags[k] || 0) < 600000) return null;
+    this.state.flags[k] = now;
+    return GIFTS[m.prof] || IT.APPLE;
   }
   // What they shout when you hit them.
   hurtLine(m) {
