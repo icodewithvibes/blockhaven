@@ -23,7 +23,7 @@ import { BossManager, BOSS_INFO } from './bosses.js';
 import { DomainRift } from './domain.js';
 import { Watchers } from './watchers.js';
 import { Ambient } from './ambient.js';
-import { Pad } from './gamepad.js';
+import { Pad, glyph } from './gamepad.js';
 import { chestLoot, doomPos, ITEM_DOOM_SHARD, structuresIn, villagePlan, inVillage } from './structures.js';
 import { hash3 } from './noise.js';
 import { Talk } from './talk.js';
@@ -919,17 +919,17 @@ function respawn() {
 // ---------------- Input ----------------
 const keys = new Set();
 // PS5 / standard controllers (js/gamepad.js). On iPhone there is no mouse lock, so a controller in use counts as "locked".
-const padMenuBack = () => { if (!$('scrInv').classList.contains('hidden')) closeInventory(false); else showScreen(null); $('clickToPlay').classList.add('hidden'); };
 const pad = new Pad({
   toast: m => toast(m),
   hasMouseLock: () => document.pointerLockElement === canvas,
   activated: () => { if (G.state === 'playing' && isNoScreen()) $('clickToPlay').classList.add('hidden'); },
   playing: () => G.state === 'playing' && isNoScreen() && !talk.open,
-  menuOpen: () => G.state === 'playing' && !isNoScreen(),
+  // the menu the pad drives: a villager conversation, else whichever screen is open (not the loading screen)
+  menuRoot: () => talk.open ? $('talk') : document.querySelector('.screen:not(.hidden):not(#scrLoading)'),
+  closeInv: () => { closeInventory(false); $('clickToPlay').classList.add('hidden'); },
   paused: () => !$('scrPause').classList.contains('hidden'),
   pause: () => { if (document.pointerLockElement) { G.expectUnlock = true; document.exitPointerLock(); } openPause(); },
   resume: () => { showScreen(null); $('clickToPlay').classList.add('hidden'); },
-  back: padMenuBack,
   player: () => G.player, sens: () => settings.sens, invertY: () => settings.invertY,
   setBreak: v => { G.mouseL = v; if (v) G.breakCD = 0; },
   setPlace: v => { G.mouseR = v; if (v) G.placeCD = 0; },
@@ -1957,6 +1957,20 @@ const HEART = (() => {
 // ---------------- Guide ----------------
 const GUIDE = {
   Journey: () => journey.guideHTML(),
+  '🎮 Controller': () => {
+    const row = (b, t) => `<tr><td>${b}</td><td>${t}</td></tr>`;
+    return `<h3>PS5 DualSense (and other controllers)</h3><p>Pair it in your phone's or computer's Bluetooth settings (hold PS + Create until the light flashes), then press any button. The key hints change to PlayStation buttons while you play with it.</p>
+    <table class="padtable">${[
+      [glyph('ls'), 'Move'], [glyph('rs'), 'Look around'], [glyph('L3'), 'Sprint (click the left stick)'], [glyph('R3'), 'Switch camera'],
+      [glyph('x'), 'Jump · double-tap to fly'], [glyph('o'), 'Sneak / fly down'], [glyph('R2'), 'Break blocks, attack'], [glyph('L2'), 'Place blocks, use doors, beds, chests, talk'],
+      [glyph('L1') + ' ' + glyph('R1'), 'Hotbar slot'], [glyph('tri'), 'Inventory & crafting'], [glyph('sq'), 'Transform (heroes with forms)'],
+      [glyph('up') + glyph('right') + glyph('down') + glyph('left'), 'Hero abilities 1–4'], [glyph('opt'), 'Pause menu (touchpad click too)'], [glyph('create'), 'Big map'],
+    ].map(([b, t]) => row(b, t)).join('')}</table>
+    <h3>In menus</h3><table class="padtable">${[
+      [glyph('up') + glyph('down') + ' / ' + glyph('ls'), 'Move the highlight'], [glyph('x'), 'Select · pick up / put down'], [glyph('sq'), 'Split a stack'],
+      [glyph('o'), 'Back / close'], [glyph('L1') + ' ' + glyph('R1'), 'Switch tabs'], [glyph('rs'), 'Scroll'], [glyph('up') + ' ' + glyph('right'), 'Left/right changes sliders and choices'],
+    ].map(([b, t]) => row(b, t)).join('')}</table>`;
+  },
   Controls: () => `
     <h3>Moving</h3><p><b>WASD</b> move · <b>Space</b> jump / swim up · <b>Shift</b> sneak / fly down · <b>Double-tap W</b> or hold <b>R</b> to sprint · <b>Double-tap Space</b> to fly (Creative, or heroes who fly)</p>
     <h3>Breaking &amp; placing (Chromebook friendly)</h3>
