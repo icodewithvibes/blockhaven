@@ -1,0 +1,209 @@
+// Lightweight visual effects: glowing particles, shockwave rings, lightning, beams,
+// projectiles and after-images. Everything is pooled and capped to stay GPU-cheap.
+import * as THREE from '../vendor/three.module.min.js';
+
+const MAXP = 700;
+
+export class FX {
+  constructor(scene, world) {
+    this.scene = scene; this.getWorld = world;
+    // Glow particles (additive) and solid particles (normal blending).
+    this.glow = this.makePoints(0.17, THREE.AdditiveBlending);
+    this.solid = this.makePoints(0.12, THREE.NormalBlending);
+    this.rings = []; this.bolts = []; this.beams = []; this.projectiles = []; this.timers = [];
+    this.flash = 0;
+    this.ringGeo = new THREE.RingGeometry(0.85, 1, 28).rotateX(-Math.PI / 2);
+    this.beamGeo = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
+  }
+  makePoints(size, blending) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAXP * 3), 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(MAXP * 3), 3));
+    const mat = new THREE.PointsMaterial({ size, vertexColors: true, blending, transparent: blending !== THREE.NormalBlending, depthWrite: blending === THREE.NormalBlending });
+    const pts = new THREE.Points(geo, mat); pts.frustumCulled = false; pts.renderOrder = 2;
+    this.scene.add(pts);
+    return { pts, geo, list: [] };
+  }
+
+  // p: {x,y,z,vx,vy,vz,life,color:[r,g,b],grav,drag,glow,fade}
+  emit(p) {
+    const sys = p.glow ? this.glow : this.solid;
+    if (sys.list.length >= MAXP) sys.list.shift();
+    p.max = p.life; sys.list.push(p);
+  }
+  burst(x, y, z, color, n, speed = 3, opt = {}) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, u = Math.random() * 2 - 1, s = speed * (0.4 + Math.random() * 0.6), r = Math.sqrt(1 - u * u);
+      const c = Array.isArray(color[0]) ? color[i % color.length] : color;
+      this.emit({ x, y, z, vx: Math.cos(a) * r * s, vy: u * s + (opt.up || 0), vz: Math.sin(a) * r * s, life: (opt.life || 0.6) * (0.6 + Math.random() * 0.8), color: c, grav: opt.grav ?? 4, drag: opt.drag ?? 2, glow: opt.glow ?? true });
+    }
+  }
+
+  ring(x, y, z, color, maxR = 4, dur = 0.5) {
+    const m = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(...color), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    m.position.set(x, y, z); this.scene.add(m);
+    this.rings.push({ m, t: 0, dur, maxR });
+  }
+
+  // Jagged lightning between two points.
+  bolt(a, b, color, dur = 0.25, jag = 0.6, branches = 2, width) {
+    const pts = [];
+    const seg = (p, q, depth, j) => {
+      const n = Math.max(3, Math.floor(p.distanceTo(q) / 1.2));
+      let prev = p.clone();
+      for (let i = 1; i <= n; i++) {
+        const t = i / n, cur = p.clone().lerp(q, t);
+        if (i < n) cur.add(new THREE.Vector3((Math.random() - 0.5) * j, (Math.random() - 0.5) * j, (Math.random() - 0.5) * j));
+        pts.push(prev.x, prev.y, prev.z, cur.x, cur.y, cur.z);
+        if (depth > 0 && Math.random() < 0.18) {
+          const end = cur.clone().add(new THREE.Vector3((Math.random() - 0.5) * 4, -Math.random() * 3, (Math.random() - 0.5) * 4));
+          seg(cur, end, depth - 1, j * 0.6);
+        }
+        prev = cur;
+      }
+    };
+    seg(a, b, branches, jag);
+    // Build each segment as two crossed glowing strips so bolts have real thickness from any angle.
+    const w = width ?? Math.min(0.1, 0.04 + jag * 0.04);
+    const P = new THREE.Vector3(), Q = new THREE.Vector3(), D = new THREE.Vector3(), U1 = new THREE.Vector3(), U2 = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0);
+    // Two layers: a hot, nearly white core and a wide soft halo in the power colour.
+    const build = (ww) => {
+      const pos = [], idx = [];
+      for (let i = 0; i < pts.length; i += 6) {
+        P.set(pts[i], pts[i + 1], pts[i + 2]); Q.set(pts[i + 3], pts[i + 4], pts[i + 5]);
+        D.subVectors(Q, P).normalize();
+        U1.crossVectors(D, Math.abs(D.y) > 0.9 ? X : UP).normalize().multiplyScalar(ww);
+        U2.crossVectors(D, U1).normalize().multiplyScalar(ww);
+        for (const U of [U1, U2]) {
+          const b0 = pos.length / 3;
+          pos.push(P.x - U.x, P.y - U.y, P.z - U.z, P.x + U.x, P.y + U.y, P.z + U.z, Q.x + U.x, Q.y + U.y, Q.z + U.z, Q.x - U.x, Q.y - U.y, Q.z - U.z);
+          idx.push(b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3);
+        }
+      }
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx);
+      return geo;
+    };
+    for (let i = 0; i < pts.length; i += 12) if (this.glow.list.length < MAXP - 50) this.emit({ x: pts[i + 3], y: pts[i + 4], z: pts[i + 5], vx: 0, vy: 0, vz: 0, life: dur * 1.2, color, grav: 0, drag: 0, glow: true });
+    const core = [color[0] * 0.45 + 0.55, color[1] * 0.45 + 0.55, color[2] * 0.45 + 0.55];
+    const mk = (geo, col, op) => {
+      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: new THREE.Color(...col), transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+      m.frustumCulled = false; m.renderOrder = 3; m.userData.base = op;
+      return m;
+    };
+    const m = mk(build(w * 0.55), core, 1);
+    m.add(mk(build(w * 2.4), color, 0.45));
+    this.scene.add(m);
+    this.bolts.push({ m, t: 0, dur });
+  }
+
+  // Thick glowing beam (cylinder) from a to b for dur seconds.
+  beam(a, b, color, width = 0.12, dur = 0.08) {
+    const m = new THREE.Mesh(this.beamGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(...color), transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false }));
+    m.position.copy(a); m.lookAt(b); m.scale.set(width, width, a.distanceTo(b));
+    this.scene.add(m);
+    this.beams.push({ m, t: 0, dur });
+  }
+
+  // proj: {pos, vel, grav, mesh, trail(fx,proj), onHit(hit,proj), life, owner}
+  projectile(p) { if (p.mesh) { p.mesh.position.copy(p.pos); this.scene.add(p.mesh); } p.life = p.life ?? 4; this.projectiles.push(p); }
+
+  after(sec, fn) { this.timers.push({ t: sec, fn }); }
+
+  update(dt) {
+    const world = this.getWorld();
+    for (const sys of [this.glow, this.solid]) {
+      const pos = sys.geo.attributes.position.array, col = sys.geo.attributes.color.array;
+      let n = 0;
+      const L = sys.list;
+      for (let i = L.length - 1; i >= 0; i--) {
+        const p = L[i]; p.life -= dt;
+        if (p.life <= 0) { L.splice(i, 1); continue; }
+        const dr = Math.max(0, 1 - p.drag * dt);
+        p.vx *= dr; p.vz *= dr; p.vy = p.vy * dr - p.grav * dt;
+        p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+        if (!p.glow && world && world.isSolid(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z))) { p.y = Math.floor(p.y) + 1.02; p.vy = 0; p.vx *= 0.4; p.vz *= 0.4; }
+      }
+      for (const p of L) {
+        const f = p.glow ? Math.min(1, p.life / p.max * 1.5) : 1;
+        pos[n * 3] = p.x; pos[n * 3 + 1] = p.y; pos[n * 3 + 2] = p.z;
+        col[n * 3] = p.color[0] * f; col[n * 3 + 1] = p.color[1] * f; col[n * 3 + 2] = p.color[2] * f; n++;
+      }
+      sys.geo.setDrawRange(0, n);
+      sys.geo.attributes.position.needsUpdate = sys.geo.attributes.color.needsUpdate = true;
+    }
+    for (let i = this.rings.length - 1; i >= 0; i--) {
+      const r = this.rings[i]; r.t += dt; const k = r.t / r.dur;
+      if (k >= 1) { this.scene.remove(r.m); r.m.material.dispose(); this.rings.splice(i, 1); continue; }
+      const s = 0.3 + (1 - (1 - k) * (1 - k)) * r.maxR; r.m.scale.set(s, 1, s); r.m.material.opacity = 1 - k;
+    }
+    for (const arr of [this.bolts, this.beams]) for (let i = arr.length - 1; i >= 0; i--) {
+      const b = arr[i]; b.t += dt;
+      if (b.t >= b.dur) {
+        this.scene.remove(b.m);
+        b.m.traverse(o => { if (o.isMesh) { o.material.dispose(); if (o.geometry !== this.beamGeo) o.geometry.dispose(); } });
+        arr.splice(i, 1); continue;
+      }
+      const flick = (1 - b.t / b.dur) * (0.6 + Math.random() * 0.4);
+      b.m.traverse(o => { if (o.isMesh) o.material.opacity = flick * (o.userData.base ?? 0.8); });
+    }
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const p = this.projectiles[i]; p.life -= dt;
+      p.vel.y -= (p.grav || 0) * dt;
+      const step = p.vel.length() * dt;
+      const dir = p.vel.clone().normalize();
+      const hit = world && world.raycast(p.pos, dir, step + 0.05);
+      const mobHit = p.hitMob ? p.hitMob(p.pos, dir, step + 0.3) : null;
+      if (hit || mobHit || p.life <= 0) {
+        if (p.mesh) { this.scene.remove(p.mesh); p.mesh.geometry.dispose(); p.mesh.material.dispose(); }
+        this.projectiles.splice(i, 1);
+        if (p.onHit) p.onHit(hit, p, mobHit);
+        continue;
+      }
+      p.pos.addScaledVector(p.vel, dt);
+      if (p.mesh) { p.mesh.position.copy(p.pos); p.mesh.rotation.x += dt * 8; p.mesh.rotation.y += dt * 5; }
+      if (p.trail) p.trail(this, p, dt);
+    }
+    for (let i = this.timers.length - 1; i >= 0; i--) { const t = this.timers[i]; t.t -= dt; if (t.t <= 0) { this.timers.splice(i, 1); t.fn(); } }
+    this.flash = Math.max(0, this.flash - dt * 3);
+  }
+}
+
+// Ghost copies of a player model for speed after-images.
+export class AfterImages {
+  constructor(scene, n = 7) {
+    this.scene = scene; this.pool = []; this.i = 0; this.n = n; this.timer = 0;
+  }
+  spawn(model, color) {
+    let g = this.pool[this.i];
+    if (!g || g.src !== model) {
+      if (g) { this.scene.remove(g.root); g.mat.dispose(); }
+      const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(...color), transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false });
+      const root = model.root.clone(true);
+      root.traverse(o => { if (o.isMesh) o.material = mat; if (o.isSprite) o.visible = false; });
+      g = this.pool[this.i] = { root, mat, src: model, life: 0 };
+      this.scene.add(root);
+    }
+    g.mat.color.setRGB(...color);
+    // Copy the live pose.
+    const a = [], b = [];
+    model.root.traverse(o => a.push(o)); g.root.traverse(o => b.push(o));
+    for (let k = 0; k < a.length && k < b.length; k++) { b[k].position.copy(a[k].position); b[k].rotation.copy(a[k].rotation); b[k].scale.copy(a[k].scale); }
+    g.root.visible = true; g.life = 0.35;
+    this.i = (this.i + 1) % this.n;
+  }
+  update(dt, camera) {
+    for (const g of this.pool) {
+      if (!g || !g.root.visible) continue;
+      g.life -= dt;
+      // Fade in briefly (so the newest copy doesn't cover the runner), then fade out.
+      // Copies right in front of the camera fade away so they never smear the view.
+      if (g.life <= 0) { g.root.visible = false; continue; }
+      let near = 1;
+      if (camera) near = Math.min(1, Math.max(0, (g.root.position.distanceTo(camera.position) - 1.5) / 2.5));
+      g.mat.opacity = Math.min(1, (0.35 - g.life) / 0.06) * (g.life / 0.35) * 0.32 * near;
+    }
+  }
+  disposeFor(model) {
+    this.pool.forEach((g, k) => { if (g && g.src === model) { this.scene.remove(g.root); g.mat.dispose(); this.pool[k] = null; } });
+  }
+}

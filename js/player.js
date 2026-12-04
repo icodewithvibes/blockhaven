@@ -1,0 +1,128 @@
+// Local player: movement, collision, swimming, flying, sneaking, fall damage.
+import * as THREE from '../vendor/three.module.min.js';
+import { B, SOLID } from './blocks.js';
+
+const HALF = 0.3, EPS = 1e-4;
+
+export class Player {
+  constructor() {
+    this.pos = new THREE.Vector3(); this.vel = new THREE.Vector3();
+    this.yaw = 0; this.pitch = 0;
+    this.onGround = false; this.flying = false; this.sneak = false; this.sprint = false;
+    this.inWater = false; this.headInWater = false;
+    this.health = 20; this.maxFallY = null; this.walkDist = 0; this.speed = 0; this.moveYaw = 0;
+    this.lastStepDist = 0; this.onDamage = null; this.onStep = null;
+    this.runSpeed = null; this.flySpeed = null; this.waterWalk = false; this.canFly = false; this.autoStep = false; this.noFall = false;
+  }
+  get height() { return this.sneak && !this.flying ? 1.5 : 1.8; }
+  get eye() { return this.sneak && !this.flying ? 1.27 : 1.62; }
+
+  collides(world, x, y, z, h = this.height) {
+    const x0 = Math.floor(x - HALF), x1 = Math.floor(x + HALF - EPS);
+    const y0 = Math.floor(y), y1 = Math.floor(y + h - EPS);
+    const z0 = Math.floor(z - HALF), z1 = Math.floor(z + HALF - EPS);
+    for (let yy = y0; yy <= y1; yy++) for (let zz = z0; zz <= z1; zz++) for (let xx = x0; xx <= x1; xx++)
+    { const id = world.getBlock(xx, yy, zz); if (SOLID[id] || (this.waterWalk && id === B.WATER && yy + 1 <= y + 0.05 && this.speed > 7 && world.getBlock(xx, yy + 1, zz) !== B.WATER)) return true; }
+    return false;
+  }
+  supported(world, x, z) {
+    const y = Math.floor(this.pos.y - 0.05);
+    const x0 = Math.floor(x - HALF), x1 = Math.floor(x + HALF - EPS), z0 = Math.floor(z - HALF), z1 = Math.floor(z + HALF - EPS);
+    for (let zz = z0; zz <= z1; zz++) for (let xx = x0; xx <= x1; xx++) if (world.isSolid(xx, y, zz)) return true;
+    return false;
+  }
+
+  moveAxis(world, a, amt) {
+    if (amt === 0) return false;
+    const p = this.pos, old = p[a];
+    p[a] += amt;
+    if (!this.collides(world, p.x, p.y, p.z)) return false;
+    if (a !== 'y' && this.autoStep && this.onGround && !this.collides(world, p.x, p.y + 1.01, p.z)) { p.y += 1.01; return false; }
+    const h = this.height;
+    if (a === 'y') p.y = amt < 0 ? Math.floor(p.y) + 1 : Math.floor(p.y + h) - h - EPS;
+    else if (amt > 0) p[a] = Math.floor(p[a] + HALF) - HALF - EPS;
+    else p[a] = Math.floor(p[a] - HALF) + 1 + HALF + EPS;
+    if (this.collides(world, p.x, p.y, p.z)) p[a] = old;
+    return true;
+  }
+
+  update(dt, world, input, survival) {
+    const p = this.pos, v = this.vel;
+    const feet = world.getBlock(Math.floor(p.x), Math.floor(p.y + 0.4), Math.floor(p.z));
+    this.inWater = feet === B.WATER;
+    this.headInWater = world.getBlock(Math.floor(p.x), Math.floor(p.y + this.eye), Math.floor(p.z)) === B.WATER;
+    this.sneak = input.sneak && !this.flying;
+
+    const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
+    const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
+    let wx = fx * input.fwd + rx * input.strafe, wz = fz * input.fwd + rz * input.strafe;
+    const wl = Math.hypot(wx, wz);
+    if (wl > 0) { wx /= wl; wz /= wl; }
+    if (input.fwd <= 0 || this.sneak) this.sprint = false; else if (input.sprint) this.sprint = true;
+
+    let speed;
+    if (this.flying) speed = this.flySpeed ? this.flySpeed[this.sprint ? 1 : 0] : this.sprint ? 21 : 10.9;
+    else if (this.inWater) speed = 2.6;
+    else if (this.sneak) speed = 1.3;
+    else if (this.runSpeed) speed = this.runSpeed[this.sprint ? 1 : 0];
+    else speed = this.sprint ? 5.6 : 4.3;
+
+    if (this.flying) {
+      const k = Math.min(1, dt * 10);
+      v.x += (wx * speed - v.x) * k; v.z += (wz * speed - v.z) * k;
+      const vy = ((input.jump ? 1 : 0) - (input.sneak ? 1 : 0)) * 8;
+      v.y += (vy - v.y) * k;
+    } else {
+      const under = world.getBlock(Math.floor(p.x), Math.floor(p.y - 0.1), Math.floor(p.z));
+      const acc = this.onGround ? (under === B.ICE ? 1.6 : this.runSpeed ? 9 : 14) : this.inWater ? 6 : this.runSpeed ? 5 : 2.5;
+      const k = Math.min(1, acc * dt);
+      v.x += (wx * speed - v.x) * k; v.z += (wz * speed - v.z) * k;
+      if (this.inWater) {
+        v.y -= 9 * dt; v.y *= Math.max(0, 1 - dt * 2.5);
+        if (input.jump) v.y = Math.min(v.y + 26 * dt, 3.6);
+        if (v.y < -3.5) v.y = -3.5;
+      } else {
+        v.y -= 28 * dt; if (v.y < -55) v.y = -55;
+        if (input.jump && this.onGround) { v.y = 8.6; this.onGround = false; }
+      }
+    }
+
+    const steps = Math.max(1, Math.ceil(Math.max(Math.abs(v.x), Math.abs(v.y), Math.abs(v.z)) * dt / 0.25));
+    const sdt = dt / steps;
+    const wasGround = this.onGround;
+    let landed = false;
+    const sx = p.x, sz = p.z;
+    for (let i = 0; i < steps; i++) {
+      const edge = this.sneak && wasGround;
+      const ox = p.x;
+      if (this.moveAxis(world, 'x', v.x * sdt)) v.x = 0;
+      if (edge && !this.supported(world, p.x, p.z)) { p.x = ox; v.x = 0; }
+      const oz = p.z;
+      if (this.moveAxis(world, 'z', v.z * sdt)) v.z = 0;
+      if (edge && !this.supported(world, p.x, p.z)) { p.z = oz; v.z = 0; }
+      const vy = v.y * sdt;
+      if (this.moveAxis(world, 'y', vy)) { if (vy < 0) landed = true; v.y = 0; }
+    }
+    this.onGround = landed || (v.y <= 0 && this.collides(world, p.x, p.y - 0.02, p.z));
+    if (this.onGround && this.flying) this.flying = false;
+
+    // Fall damage.
+    if (this.onGround || this.inWater || this.flying) {
+      if (this.maxFallY !== null && survival && !this.inWater && !this.flying && !this.noFall) {
+        const fall = this.maxFallY - p.y;
+        if (fall > 3.5 && this.onDamage) this.onDamage(Math.floor(fall - 3));
+      }
+      this.maxFallY = null;
+    } else {
+      this.maxFallY = this.maxFallY === null ? p.y : Math.max(this.maxFallY, p.y);
+    }
+
+    const moved = Math.hypot(p.x - sx, p.z - sz);
+    this.speed = moved / Math.max(dt, 1e-4);
+    if (moved > 0.001) this.moveYaw = Math.atan2(-(p.x - sx), -(p.z - sz));
+    if (this.onGround) {
+      this.walkDist += moved;
+      if (this.walkDist - this.lastStepDist > 1.7 && this.onStep) { this.lastStepDist = this.walkDist; this.onStep(); }
+    }
+  }
+}

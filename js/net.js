@@ -1,0 +1,193 @@
+// Online play over WebRTC (PeerJS). One player hosts; friends join with a 5-letter code.
+// The host owns the world: it sends the seed + all block edits and relays everything.
+const PREFIX = 'blockhaven-v1-';
+const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function loadLib() {
+  if (window.peerjs || window.Peer) return Promise.resolve();
+  return new Promise((res, rej) => {
+    const s = document.createElement('script'); s.src = 'vendor/peerjs.min.js';
+    s.onload = res; s.onerror = () => rej(new Error('Could not load networking library'));
+    document.head.appendChild(s);
+  });
+}
+const PeerCls = () => (window.peerjs && window.peerjs.Peer) || window.Peer;
+
+export class Net {
+  constructor(hooks) {
+    this.h = hooks; this.peer = null; this.role = 'off';
+    this.clients = new Map(); // host side: id -> { conn, name, skin, slim, st }
+    this.hostConn = null; this.code = null; this.sendT = 0; this.timeT = 0; this.myId = 'host';
+  }
+  get online() { return this.role !== 'off'; }
+
+  async host() {
+    await loadLib();
+    const Peer = PeerCls();
+    for (let tries = 0; tries < 4; tries++) {
+      const code = Array.from({ length: 5 }, () => ALPHA[Math.floor(Math.random() * ALPHA.length)]).join('');
+      try {
+        await new Promise((res, rej) => {
+          const p = new Peer(PREFIX + code, { debug: 1 });
+          const to = setTimeout(() => { p.destroy(); rej(new Error('Timed out reaching the matchmaking server')); }, 15000);
+          p.on('open', () => { clearTimeout(to); this.peer = p; res(); });
+          p.on('error', e => { clearTimeout(to); p.destroy(); rej(e); });
+        });
+        this.code = code; this.role = 'host'; this.myId = 'host';
+        this.peer.on('connection', c => this.acceptClient(c));
+        this.peer.on('error', e => console.warn('peer error', e));
+        this.peer.on('disconnected', () => { try { this.peer.reconnect(); } catch { } });
+        return code;
+      } catch (e) {
+        if (e && e.type === 'unavailable-id') continue;
+        throw e;
+      }
+    }
+    throw new Error('Could not get a room code');
+  }
+
+  acceptClient(conn) {
+    conn.on('data', m => this.onHostData(conn, m));
+    conn.on('close', () => this.dropClient(conn.peer));
+    conn.on('error', () => this.dropClient(conn.peer));
+  }
+  dropClient(id) {
+    const c = this.clients.get(id); if (!c) return;
+    this.clients.delete(id);
+    this.h.removeRemote(id);
+    this.h.chat(null, `${c.name} left the game`);
+    this.broadcast({ t: 'leave', id });
+  }
+  broadcast(m, except) { for (const [id, c] of this.clients) if (id !== except && c.conn.open) c.conn.send(m); }
+
+  onHostData(conn, m) {
+    const id = conn.peer;
+    switch (m.t) {
+      case 'hello': {
+        const name = String(m.name || 'Player').slice(0, 16);
+        const info = { conn, name, skin: m.skin, slim: !!m.slim, st: null };
+        const w = this.h.getWorldInfo();
+        const players = [{ id: 'host', ...this.h.getProfile(), st: this.h.getState() }];
+        for (const [cid, c] of this.clients) players.push({ id: cid, name: c.name, skin: c.skin, slim: c.slim, st: c.st });
+        conn.send({ t: 'welcome', id, seed: w.seed, mode: w.mode, time: w.time, players });
+        const edits = w.edits;
+        for (let i = 0; i < edits.length; i += 16000) conn.send({ t: 'edits', e: edits.slice(i, i + 16000) });
+        conn.send({ t: 'ready' });
+        this.clients.set(id, info);
+        this.h.addRemote(id, name, info.skin, info.slim);
+        this.broadcast({ t: 'join', id, name, skin: info.skin, slim: info.slim }, id);
+        this.h.chat(null, `${name} joined the game`);
+        this.broadcast({ t: 'chat', name: null, text: `${name} joined the game` }, id);
+        break;
+      }
+      case 'state': {
+        const c = this.clients.get(id); if (!c) return;
+        c.st = m.s; this.h.remoteState(id, m.s);
+        this.broadcast({ t: 'state', id, s: m.s }, id);
+        break;
+      }
+      case 'block':
+        if (this.h.applyBlock(m.x, m.y, m.z, m.b)) this.broadcast({ t: 'block', x: m.x, y: m.y, z: m.z, b: m.b }, id);
+        break;
+      case 'chat': {
+        const c = this.clients.get(id); if (!c) return;
+        const text = String(m.text).slice(0, 200);
+        this.h.chat(c.name, text);
+        this.broadcast({ t: 'chat', name: c.name, text }, id);
+        break;
+      }
+      case 'skin': {
+        const c = this.clients.get(id); if (!c) return;
+        c.skin = m.skin; c.slim = !!m.slim;
+        this.h.remoteSkin(id, m.skin, c.slim);
+        this.broadcast({ t: 'skin', id, skin: m.skin, slim: c.slim }, id);
+        break;
+      }
+      default:
+        if (this.clients.has(id) && this.h.custom(m, id)) this.broadcast({ ...m, from: id }, id);
+    }
+  }
+
+  async join(code) {
+    await loadLib();
+    const Peer = PeerCls();
+    code = code.trim().toUpperCase();
+    this.peer = new Peer({ debug: 1 });
+    await new Promise((res, rej) => {
+      const to = setTimeout(() => rej(new Error('Timed out. Check the code and that the host is online.')), 20000);
+      this.peer.on('error', e => { clearTimeout(to); rej(new Error(e.type === 'peer-unavailable' ? 'No game found with that code.' : (e.message || 'Connection error'))); });
+      this.peer.on('open', () => {
+        const conn = this.peer.connect(PREFIX + code, { reliable: true, serialization: 'json' });
+        conn.on('open', () => {
+          clearTimeout(to);
+          this.hostConn = conn; this.role = 'client'; this.code = code; this.myId = this.peer.id;
+          conn.send({ t: 'hello', ...this.h.getProfile() });
+          res();
+        });
+        conn.on('data', m => this.onClientData(m));
+        conn.on('close', () => { if (this.role === 'client') { this.role = 'off'; this.h.onDisconnect('The host closed the game.'); } });
+        conn.on('error', () => { });
+      });
+    });
+  }
+
+  onClientData(m) {
+    switch (m.t) {
+      case 'welcome': this.h.onWelcome(m); break;
+      case 'edits': this.h.onEdits(m.e); break;
+      case 'ready': this.h.onReady(); break;
+      case 'join': this.h.addRemote(m.id, m.name, m.skin, m.slim); this.h.chat(null, `${m.name} joined the game`); break;
+      case 'leave': this.h.removeRemote(m.id); break;
+      case 'state': this.h.remoteState(m.id, m.s); break;
+      case 'block': this.h.applyBlock(m.x, m.y, m.z, m.b); break;
+      case 'chat': this.h.chat(m.name, m.text); break;
+      case 'skin': this.h.remoteSkin(m.id, m.skin, m.slim); break;
+      case 'time': this.h.setTime(m.v); break;
+      default: this.h.custom(m, m.from || 'host');
+    }
+  }
+
+  sendBlock(x, y, z, b) {
+    const m = { t: 'block', x, y, z, b };
+    if (this.role === 'host') this.broadcast(m);
+    else if (this.role === 'client' && this.hostConn.open) this.hostConn.send(m);
+  }
+  sendChat(text) {
+    if (this.role === 'host') this.broadcast({ t: 'chat', name: this.h.getProfile().name, text });
+    else if (this.role === 'client') this.hostConn.send({ t: 'chat', text });
+  }
+  sendSkin() {
+    const p = this.h.getProfile();
+    if (this.role === 'host') this.broadcast({ t: 'skin', id: 'host', skin: p.skin, slim: p.slim });
+    else if (this.role === 'client') this.hostConn.send({ t: 'skin', skin: p.skin, slim: p.slim });
+  }
+
+  update(dt) {
+    if (!this.online) return;
+    this.sendT += dt; this.timeT += dt;
+    if (this.sendT >= 1 / 15) {
+      this.sendT = 0;
+      const s = this.h.getState();
+      if (this.role === 'host') this.broadcast({ t: 'state', id: 'host', s });
+      else if (this.hostConn && this.hostConn.open) this.hostConn.send({ t: 'state', s });
+    }
+    if (this.role === 'host' && this.timeT > 3) { this.timeT = 0; this.broadcast({ t: 'time', v: this.h.getWorldTime() }); }
+  }
+
+  sendCustom(m) {
+    if (this.role === 'host') this.broadcast({ ...m, from: 'host' });
+    else if (this.role === 'client' && this.hostConn && this.hostConn.open) this.hostConn.send(m);
+  }
+  sendTo(id, m) { const c = this.clients.get(id); if (c && c.conn.open) c.conn.send(m); }
+
+  playerCount() { return this.role === 'host' ? this.clients.size + 1 : 0; }
+
+  close() {
+    this.role = 'off';
+    try { if (this.hostConn) this.hostConn.close(); } catch { }
+    for (const c of this.clients.values()) try { c.conn.close(); } catch { }
+    this.clients.clear(); this.hostConn = null;
+    if (this.peer) { try { this.peer.destroy(); } catch { } this.peer = null; }
+    this.code = null;
+  }
+}

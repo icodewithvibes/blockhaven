@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Blockhaven</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud" class="hidden">
+  <div id="crosshair"></div>
+  <div id="stats"></div>
+  <div id="roomTag" class="hidden"></div>
+  <div id="underwater" class="hidden"></div>
+  <div id="hurt"></div>
+  <div id="flash"></div>
+  <div id="powerTag"></div>
+  <div id="bottom">
+    <div id="heldName"></div>
+    <div id="hearts"></div>
+    <div id="hotbar"></div>
+  </div>
+  <div id="chatLog"></div>
+  <input id="chatInput" class="hidden" maxlength="200" autocomplete="off" spellcheck="false">
+</div>
+<div id="toast"></div>
+
+<div id="clickToPlay" class="overlay hidden"><div class="panel small"><b>Click to play</b><p class="muted">Esc opens the menu</p></div></div>
+
+<div id="scrTitle" class="screen">
+  <h1 class="logo">BLOCKHAVEN</h1>
+  <p class="sub">voxel sandbox · built light for Chromebooks</p>
+  <div class="panel">
+    <label class="field">Your name <input id="nameInput" maxlength="16" spellcheck="false"></label>
+    <button id="btnContinue">Continue World</button>
+    <button id="btnNew">New World</button>
+    <button id="btnJoinMenu">Join a Friend</button>
+    <div class="row"><button id="btnSkinT">Skin</button><button id="btnSettingsT">Settings</button></div>
+    <button id="btnHelpT" class="ghost">Controls</button>
+  </div>
+  <p class="foot">An original fan project. Not affiliated with Mojang or Microsoft.</p>
+</div>
+
+<div id="scrNew" class="screen hidden">
+  <h2>New World</h2>
+  <div class="panel">
+    <label class="field">Seed (blank = random) <input id="seedInput" maxlength="32" spellcheck="false"></label>
+    <label class="field">Game mode
+      <select id="modeInput"><option value="creative">Creative (fly, unlimited blocks)</option><option value="survival">Survival (health, mining, crafting)</option></select>
+    </label>
+    <p class="muted warn" id="overwriteWarn">This replaces your saved world.</p>
+    <button id="btnCreate">Create World</button>
+    <button id="btnNewBack" class="ghost">Back</button>
+  </div>
+</div>
+
+<div id="scrJoin" class="screen hidden">
+  <h2>Join a Friend</h2>
+  <div class="panel">
+    <label class="field">Room code <input id="codeInput" maxlength="5" spellcheck="false" style="text-transform:uppercase;letter-spacing:4px"></label>
+    <button id="btnJoin">Join</button>
+    <p id="joinStatus" class="muted"></p>
+    <button id="btnJoinBack" class="ghost">Back</button>
+  </div>
+</div>
+
+<div id="scrPause" class="screen hidden dim">
+  <h2>Game Menu</h2>
+  <div class="panel">
+    <button id="btnResume">Back to Game</button>
+    <button id="btnHost">Open to Friends (Online)</button>
+    <div id="hostInfo" class="hidden"><p>Room code: <b id="hostCode" class="code"></b></p><p class="muted">Friends pick “Join a Friend” and type this code.</p></div>
+    <div class="row"><button id="btnSkinP">Skin</button><button id="btnSettingsP">Settings</button></div>
+    <div class="row"><button id="btnCamP">Camera: 1st person</button><button id="btnModeP">Mode</button></div>
+    <button id="btnHelpP" class="ghost">Controls</button>
+    <button id="btnQuit">Save &amp; Quit to Title</button>
+  </div>
+</div>
+
+<div id="scrSettings" class="screen hidden dim">
+  <h2>Settings</h2>
+  <div class="panel wide">
+    <div class="grid2">
+      <label class="field">Render distance <span id="v_renderDist"></span><input type="range" id="s_renderDist" min="2" max="10" step="1"></label>
+      <label class="field">Resolution
+        <select id="s_res"><option value="360">360p (fastest)</option><option value="450">450p</option><option value="540">540p (recommended)</option><option value="720">720p</option><option value="0">Native</option></select></label>
+      <label class="field">Max FPS
+        <select id="s_fpsCap"><option value="30">30 (battery saver)</option><option value="45">45</option><option value="60">60</option><option value="0">Unlimited</option></select></label>
+      <label class="field">Field of view <span id="v_fov"></span><input type="range" id="s_fov" min="50" max="100" step="1"></label>
+      <label class="field">Mouse sensitivity <span id="v_sens"></span><input type="range" id="s_sens" min="0.2" max="3" step="0.05"></label>
+      <label class="field">Volume <span id="v_volume"></span><input type="range" id="s_volume" min="0" max="1" step="0.05"></label>
+      <label class="check"><input type="checkbox" id="s_showFps"> Show FPS / stats</label>
+      <label class="check"><input type="checkbox" id="s_showCoords"> Show coordinates</label>
+      <label class="check"><input type="checkbox" id="s_bob"> View bobbing</label>
+      <label class="check"><input type="checkbox" id="s_particles"> Particles</label>
+      <label class="check"><input type="checkbox" id="s_pixelated"> Sharp pixel upscaling</label>
+      <label class="check"><input type="checkbox" id="s_invertY"> Invert mouse Y</label>
+    </div>
+    <button id="btnSettingsDone">Done</button>
+  </div>
+</div>
+
+<div id="scrSkin" class="screen hidden dim">
+  <h2>Skin</h2>
+  <div class="panel wide">
+    <div class="skinrow">
+      <canvas id="skinPreview" width="204" height="198"></canvas>
+      <div class="skinctl">
+        <p class="muted">Any standard 64×64 or 64×32 player skin PNG works (classic or slim arms, with all outer layers). Drop a file here, paste an image, or pick one:</p>
+        <button id="btnSkinFile">Upload skin PNG…</button>
+        <input type="file" id="skinFile" accept="image/png,image/*" class="hidden">
+        <label class="field">…or image URL <input id="skinUrl" placeholder="https://…/skin.png" spellcheck="false"></label>
+        <button id="btnSkinUrl">Load from URL</button>
+        <label class="field">Arm model
+          <select id="skinModel"><option value="auto">Auto-detect</option><option value="classic">Classic (4px arms)</option><option value="slim">Slim (3px arms)</option></select></label>
+        <label class="field">Power <select id="powerSel"></select></label>
+        <p id="powerDesc" class="muted"></p>
+        <div class="row"><button id="btnSkinReset" class="ghost">Default skin</button><button id="btnSkin3D" class="ghost">View in 3D</button></div>
+        <p id="skinStatus" class="muted"></p>
+      </div>
+    </div>
+    <div class="invtitle small">Hero skins: click one to wear it (sets the matching power too)</div>
+    <div id="skinPresets"></div>
+    <button id="btnSkinDone">Done</button>
+  </div>
+</div>
+
+<div id="scrInv" class="screen hidden dim">
+  <div class="panel inv">
+    <div id="invTitle" class="invtitle">Inventory</div>
+    <div id="invPalette" class="slots"></div>
+    <div id="invMain" class="slots"></div>
+    <div class="invtitle small">Hotbar</div>
+    <div id="invHot" class="slots"></div>
+    <div id="craftBox"><div class="invtitle small">Crafting</div><div id="craftList"></div></div>
+    <p class="muted">E or Esc to close</p>
+  </div>
+  <div id="cursorStack" class="slot floating hidden"></div>
+</div>
+
+<div id="scrDeath" class="screen hidden red">
+  <h2>You died!</h2>
+  <div class="panel"><button id="btnRespawn">Respawn</button></div>
+</div>
+
+<div id="scrLoading" class="screen hidden"><h2 id="loadingText">Generating world…</h2></div>
+
+<div id="scrHelp" class="screen hidden dim">
+  <h2>Controls</h2>
+  <div class="panel wide help">
+    <div><b>WASD</b> move · <b>Space</b> jump / swim up · <b>Shift</b> sneak / fly down</div>
+    <div><b>Double-tap W</b> or hold <b>R</b> sprint · <b>Double-tap Space</b> fly (Creative)</div>
+    <div><b>Click</b> break · <b>Two-finger click</b> (right click) place · <b>Q</b> also places</div>
+    <div><b>1–9</b> / scroll pick slot · <b>E</b> inventory · <b>T</b> chat · <b>V</b> camera view · <b>Esc</b> menu</div>
+    <div>Chat commands: <code>/time day</code> <code>/time night</code> <code>/gamemode creative|survival</code> <code>/tp x y z</code> <code>/seed</code></div>
+    <button id="btnHelpDone">Done</button>
+  </div>
+</div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
