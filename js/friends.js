@@ -65,7 +65,7 @@ export class Friends {
     const rem = c.remotes();
     for (const id of [...this.marks.keys()]) if (!rem.has(id)) this.drop(id);
     if (!me) return;
-    const W = innerWidth, H = innerHeight, v = new THREE.Vector3(), t = performance.now() / 1000;
+    const W = innerWidth, H = innerHeight, v = this.v || (this.v = new THREE.Vector3()), t = performance.now() / 1000;
     for (const r of rem.values()) {
       if (!r.seen) continue;
       const m = this.marks.get(r.id) || this.make(r);

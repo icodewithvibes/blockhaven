@@ -59,7 +59,7 @@ export class Minimap {
     const c = this.ctx, p = c.player(), w = c.world(); if (!p || !w) return;
     const n = Math.floor((this.R * 2) / this.step) + 1;
     if (this.tc.width !== n) { this.tc.width = this.tc.height = n; }
-    this.job = { cx: Math.floor(p.pos.x), cz: Math.floor(p.pos.z), top: Math.min(H - 1, Math.floor(p.pos.y) + 40), n, row: 0, data: this.tg.createImageData(n, n), prevY: new Float32Array(n).fill(NaN) };
+    this.job = { cx: Math.floor(p.pos.x), cz: Math.floor(p.pos.z), top: Math.min(H - 1, Math.floor(p.pos.y) + 24), n, row: 0, data: this.tg.createImageData(n, n), prevY: new Float32Array(n).fill(NaN) };
   }
   stepJob(rows) {
     const j = this.job, w = this.ctx.world(); if (!j || !w) return;
@@ -89,8 +89,11 @@ export class Minimap {
     const p = c.player();
     this.t += dt;
     const moved = this.img ? Math.hypot(p.pos.x - this.img.cx, p.pos.z - this.img.cz) : 1e9;
-    if (!this.job && (moved > this.R * 0.3 || this.t > 4)) this.startJob();
-    if (this.job) this.stepJob(this.big ? 10 : 12);
+    // Keep it cheap: rebuild terrain only after you've moved a fair way (or every 10 s), a few rows per frame,
+    // and redraw the canvas at ~15 fps.
+    if (!this.job && (moved > this.R * 0.35 || this.t > 10)) this.startJob();
+    if (this.job) this.stepJob(this.big ? 3 : 4);
+    this.drawT = (this.drawT || 0) - dt; if (this.drawT > 0) return; this.drawT = 1 / 15;
     this.draw();
   }
   draw() {
@@ -130,7 +133,7 @@ export class Minimap {
     g.beginPath(); g.moveTo(0, -a); g.lineTo(a * 0.7, a * 0.75); g.lineTo(0, a * 0.35); g.lineTo(-a * 0.7, a * 0.75); g.closePath(); g.stroke(); g.fill();
     g.restore();
     // Soft vignette at the rim.
-    const grd = g.createRadialGradient(half, half, half * 0.75, half, half, half);
-    grd.addColorStop(0, 'rgba(0,0,0,0)'); grd.addColorStop(1, 'rgba(0,0,0,0.45)'); g.fillStyle = grd; g.fillRect(0, 0, W, W);
+    if (!this.grd || this.grdW !== W) { this.grd = g.createRadialGradient(half, half, half * 0.75, half, half, half); this.grd.addColorStop(0, 'rgba(0,0,0,0)'); this.grd.addColorStop(1, 'rgba(0,0,0,0.45)'); this.grdW = W; }
+    g.fillStyle = this.grd; g.fillRect(0, 0, W, W);
   }
 }
