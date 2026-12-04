@@ -805,7 +805,7 @@ export class MobManager {
         }
         break;
       case 'wander':
-        if (goTo(m.goal[0], m.goal[1], speed * (herdFar ? 1.3 : 1)) || m.timer <= 0) { m.state = 'idle'; m.timer = 1 + Math.random() * 3; }
+        if (!m.goal || goTo(m.goal[0], m.goal[1], speed * (herdFar ? 1.3 : 1)) || m.timer <= 0) { m.state = 'idle'; m.timer = 1 + Math.random() * 3; }
         break;
       case 'graze': case 'scratch': case 'dust':
         if (m.state === 'scratch' && Math.random() < dt * 1.5) m.peckT = 0.6;
