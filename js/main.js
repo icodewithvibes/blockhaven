@@ -181,7 +181,7 @@ const mobs = new MobManager(scene, {
   world: () => G.world, fx: () => fx,
   players: () => {
     const l = [];
-    if (G.world && G.state !== 'title') l.push({ id: 'me', pos: G.player.pos, holding: heldItemId(), speed: G.player.speed, creative: G.mode !== 'survival' });
+    if (G.world && G.state !== 'title') l.push({ id: 'me', pos: G.player.pos, holding: heldItemId(), speed: G.player.speed, creative: G.mode !== 'survival', look: lookDir(new THREE.Vector3()) });
     for (const r of G.remotes.values()) if (r.seen) l.push({ id: r.id, pos: r.pos, holding: r.holding || 0, speed: r.speed });
     return l;
   },

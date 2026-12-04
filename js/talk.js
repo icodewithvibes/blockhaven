@@ -158,7 +158,7 @@ export class Talk {
     const pr = this.profile(m);
     this.mob = m; this.pr = pr; m.talkT = 1e9; m.state = 'talk';
     this.ctx.releasePointer(); this.open = true; this.el.classList.remove('hidden');
-    if (m.type === 'alien') { this.go(this.withBlunt(this.ctx.alienTree(m, pr, this))); return; }
+    if (m.type === 'alien') { const n = this.withBlunt(this.ctx.alienTree(m, pr, this)); m.react = { kind: 'wave', t: 0, dur: 2 }; this.go(n); return; } // he waves you over
     const T = this.voice(pr), met = this.state.met[m.vid];
     this.state.met[m.vid] = (met || 0) + 1;
     let hi = met ? T.hi[(met + pr.h) % T.hi.length] : `${T.hi[pr.h % T.hi.length]} ${pr.civ === 1 ? `Me ${pr.name}. Me ${pr.title.toLowerCase()}.` : `I'm ${pr.name}, the ${pr.title.toLowerCase()} here.`}`;
@@ -300,7 +300,37 @@ export class Talk {
     this.node = node; this.full = node.text; this.typing = 0; this.render();
     this.ctx.blip(this.mob);
   }
-  choose(i) { const o = this.node && this.node.opts[i]; if (!o) return; this.ctx.click(); this.go(o.go ? o.go() : null); }
+  choose(i) {
+    const o = this.node && this.node.opts[i]; if (!o) return; this.ctx.click();
+    const m = this.mob, next = o.go ? o.go() : null;
+    if (m && m.type === 'alien') this.zorpReact(m, o.label, next ? next.text : '');
+    this.go(next);
+  }
+  // Zorp acts out what he says: a gesture picked from what you said and how he answers.
+  zorpReact(m, label, text) {
+    // What you asked decides first; if that says nothing, how he answers does.
+    const pickKind = (t, q) => {
+      const has = (...w) => w.some(x => t.includes(x));
+      if (has('take a hit', 'cough')) return 'laugh';
+      if (has('passes it', 'passes', 'puff puff')) return 'offer';
+      if (has('cooked', 'one at a time', 'whoa whoa')) return 'headshake';
+      if (has('later', 'bye', 'stay chill', 'pass it back')) return 'wave';
+      if (!q && has('saucer', 'fix', 'ship', 'crash')) return 'facepalm';
+      if (has('smoking', 'herb', 'what is that')) return 'show';
+      if (!q && has('alien', 'who are you', 'demon', 'up where')) return 'shrug';
+      if (q && has('*shrugs', 'who knows', 'i dunno')) return 'shrug';
+      if (has('more for me', 'huge hit', '*takes a', 'puff*', 'drag', 'exhale')) return 'puff';
+      if (has('haha', 'hehe', 'lol', 'giggle')) return 'laugh';
+      if (has('moon', 'sky', 'star', 'planet', 'space', 'up there')) return 'point';
+      if (q && has('busted', 'broke', 'crash')) return 'facepalm';
+      if (has('word is', 'chill', 'vibe')) return 'nod';
+      if (has('bring', 'need', 'quest', 'find me') || (q && t.includes('?'))) return 'think';
+      return null;
+    };
+    const kind = pickKind(label.toLowerCase(), false) || pickKind(text.toLowerCase(), true) || 'nod';
+    m.react = { kind, t: 0, dur: kind === 'laugh' ? 2.4 : kind === 'wave' ? 2.2 : 2 };
+    if (kind === 'laugh') for (let i = 0; i < 6; i++) setTimeout(() => this.ctx.blip(m, true), 200 + i * 140);
+  }
   update(dt) {
     if (!this.open) return;
     if (this.mob && (this.mob.deadT >= 0 || this.mob.pos.distanceTo(this.ctx.playerPos()) > 8)) { this.close(); return; }

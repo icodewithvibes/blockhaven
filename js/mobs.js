@@ -15,6 +15,7 @@ const LAND_ANIMALS = ['hen', 'boar', 'yak', 'sheep', 'bunny', 'deer', 'fox', 'fr
 const GRAZERS = new Set(['yak', 'sheep', 'bunny', 'deer', 'camel']);
 const SLEEPERS = new Set(['hen', 'boar', 'yak', 'sheep', 'bunny', 'deer', 'fox', 'camel']);
 const SEA_LEVEL = 28;
+const LOGS = new Set([B.LOG, B.BIRCH_LOG, B.SPRUCE_LOG, B.JUNGLE_LOG, B.ACACIA_LOG]);
 // A field guide for the Guide screen: where each creature lives and what it does.
 export const CREATURES = [
   ['Hen', 'plains, forest, jungle', 'Pecks, scratches and dust-bathes. Lays eggs; feed two to hatch chicks.'],
@@ -561,9 +562,17 @@ export class Mob {
       let room = !world.isSolid(Math.floor(p.x), fy + hh, Math.floor(p.z));
       for (let k = 1; k <= hh; k++) if (world.isSolid(ax, fy + k, az)) room = false;
       const ledge = world.isSolid(ax, fy, az) && room;
-      if (ledge && this.jumpCD <= 0) { v.y = this.info.hop ? 7.5 : 7.2; this.jumpCD = 0.45; this.stuckT = 0; }
-      else if (!ledge) this.stuckT = (this.stuckT || 0) + dt;
-    } else if (!blocked) this.stuckT = Math.max(0, (this.stuckT || 0) - dt);
+      // v = 8.4 peaks at ~1.35 blocks (gravity 26), enough to clear a full block; the old 7.2 peaked just
+      // under 1 block, so mobs bounced against every step forever. If a hop still fails, give up after two
+      // tries and let the AI pick another way instead of bouncing in place.
+      if (ledge && this.jumpCD <= 0 && (this.hopFails || 0) < 2) { v.y = 8.4; this.jumpCD = 0.5; this.hopFails = (this.hopFails || 0) + 1; }
+      else this.stuckT = (this.stuckT || 0) + dt * (ledge ? 2 : 1);
+      if ((this.hopFails || 0) >= 2 && this.jumpCD <= 0) { this.stuckT = Math.max(this.stuckT || 0, 1); this.hopFails = 0; this.jumpCD = 2.5; }
+      this.clearT = 0;
+    } else if (!blocked) {
+      this.stuckT = Math.max(0, (this.stuckT || 0) - dt);
+      if (this.onGround && (this.clearT = (this.clearT || 0) + dt) > 0.4) this.hopFails = 0; // made it over
+    }
     if (p.y < -30) this.deadT = 0.9;
     return blocked;
   }
@@ -879,6 +888,31 @@ export class MobManager {
 
   // ----- hostile night creatures -----
   // Shades stalk you and blink closer in puffs of smoke; Thornbacks paw the ground, then charge in a straight line.
+  // Is this player looking right at the mob? (only the local player sends a look direction)
+  watched(pl, m) {
+    if (!pl.look) return false;
+    const dx = m.pos.x - pl.pos.x, dy = m.pos.y + 1.3 - (pl.pos.y + 1.6), dz = m.pos.z - pl.pos.z, l = Math.hypot(dx, dy, dz) || 1;
+    return (dx * pl.look.x + dy * pl.look.y + dz * pl.look.z) / l > 0.9 - Math.min(0.1, 1.5 / l);
+  }
+  // A spot right behind a tree trunk (on the far side from the player), about `want` blocks from them,
+  // preferring trees on the shade's side.
+  findCover(world, pp, mp, want) {
+    let best = null, bs = 1e9;
+    const toM = Math.atan2(mp.z - pp.z, mp.x - pp.x);
+    for (let i = 0; i < 60; i++) {
+      const a = toM + (Math.random() - 0.5) * 2.4, d = Math.max(4, want + (Math.random() - 0.5) * 6);
+      const x = Math.floor(pp.x + Math.cos(a) * d), z = Math.floor(pp.z + Math.sin(a) * d);
+      let log = false;
+      for (let y = Math.floor(pp.y) - 3; y <= Math.floor(pp.y) + 4 && !log; y++) if (LOGS.has(world.getBlock(x, y, z)) && LOGS.has(world.getBlock(x, y + 1, z))) log = true;
+      if (!log) continue;
+      const cx = x + 0.5, cz = z + 0.5, dl = Math.hypot(cx - pp.x, cz - pp.z) || 1;
+      const hx = cx + (cx - pp.x) / dl * 0.95, hz = cz + (cz - pp.z) / dl * 0.95;
+      if (world.isSolid(Math.floor(hx), Math.floor(pp.y) + 1, Math.floor(hz)) && world.isSolid(Math.floor(hx), Math.floor(pp.y), Math.floor(hz))) continue;
+      const sc = Math.abs(dl - want) + Math.hypot(hx - mp.x, hz - mp.z) * 0.15;
+      if (sc < bs) { bs = sc; best = { x: hx, z: hz }; }
+    }
+    return best;
+  }
   thinkHostile(m, dt, world, players) {
     const info = m.info; m.timer -= dt; m.atkCD = Math.max(0, m.atkCD - dt);
     let near = null, nd = 1e9;
@@ -892,10 +926,36 @@ export class MobManager {
     m.lookAt = near && nd < 16 ? near : null;
     switch (m.state) {
       case 'prowl':
-        if (near && nd < (m.type === 'shade' ? 22 : 14)) { m.state = m.type === 'shade' ? 'chase' : 'stalk'; m.target2 = near; break; }
+        if (near && nd < (m.type === 'shade' ? 26 : 14)) { m.state = m.type === 'shade' ? 'lurk' : 'stalk'; m.target2 = near; m.cover = null; break; }
         if (m.timer <= 0) { m.timer = 2 + Math.random() * 4; m.goal = [m.pos.x + (Math.random() - 0.5) * 12, m.pos.z + (Math.random() - 0.5) * 12]; }
         if (m.goal) { face(m.goal[0], m.goal[1], 3); fwd(); speed = info.speed * 0.4; if (Math.hypot(m.goal[0] - m.pos.x, m.goal[1] - m.pos.z) < 1) m.goal = null; }
         break;
+      // Shades hunt like something out of a nightmare: they slip from tree to tree, hide behind the trunk
+      // and lean out to stare. Look straight at one and it ducks back (or, caught in the open, freezes).
+      // Every time you look away it creeps a tree closer, and once it's close and your back is turned,
+      // it lunges, strikes once and melts back into the trees.
+      case 'lurk': case 'peek': case 'still': {
+        if (m.type !== 'shade') { m.state = 'prowl'; break; }
+        if (!near || nd > 34) { m.state = 'prowl'; m.cover = null; break; }
+        const watched = this.watched(near, m);
+        m.unseenT = watched ? 0 : (m.unseenT || 0) + dt; m.seenT = watched ? (m.seenT || 0) + dt : 0;
+        if (nd < 7 && m.unseenT > 1.2 && m.atkCD <= 0) { m.state = 'chase'; m.cover = null; playTone(55, 0.5, 'sawtooth', 0.05); break; }
+        if (m.state === 'peek') {
+          face(near.pos.x, near.pos.z, 3);
+          if (m.seenT > 0.35) { m.state = 'lurk'; m.cover = null; m.waitT = 0.6 + Math.random(); if (nd < 20) playTone(1800, 0.05, 'sine', 0.01); } // ducks back
+          else if (m.unseenT > 2.2 + (m.id % 3)) { m.state = 'lurk'; m.cover = null; }                                              // creeps closer
+          break;
+        }
+        if (watched) { m.state = 'still'; break; }       // caught in the open: it stops dead and stares
+        m.state = 'lurk';
+        m.waitT = Math.max(0, (m.waitT || 0) - dt); if (m.waitT > 0) break;
+        if (!m.cover) m.cover = this.findCover(world, near.pos, m.pos, m.atkCD > 2 ? 13 : Math.max(5, Math.min(nd - 3.5, 16)));
+        if (m.cover) {
+          if (Math.hypot(m.cover.x - m.pos.x, m.cover.z - m.pos.z) < 0.45 || (m.stuckT || 0) > 0.8) { m.state = 'peek'; m.seenT = 0; m.unseenT = 0; m.stuckT = 0; break; }
+          face(m.cover.x, m.cover.z, 7); fwd(); speed = info.speed * 1.35;
+        } else if (nd > 6.5) { face(near.pos.x, near.pos.z, 6); fwd(); speed = info.speed * 0.8; } // no trees: creep across the open
+        break;
+      }
       case 'chase': // shade
         if (!near || nd > 30) { m.state = 'prowl'; break; }
         face(near.pos.x, near.pos.z, 8); fwd();
@@ -911,7 +971,7 @@ export class MobManager {
             playTone(140, 0.25, 'sawtooth', 0.05);
           }
         }
-        if (nd < 1.7 && m.atkCD <= 0) { m.atkCD = 1.1; m.swingT = 0.35; this.ctx.hurtPlayer && this.ctx.hurtPlayer(near, info.dmg, m.pos, 5); }
+        if (nd < 1.7 && m.atkCD <= 0) { m.atkCD = 5 + Math.random() * 3; m.swingT = 0.35; this.ctx.hurtPlayer && this.ctx.hurtPlayer(near, info.dmg, m.pos, 5); m.state = 'lurk'; m.cover = null; m.waitT = 0.4; break; } // strike once, then back to the trees
         if (nd < 1.1) { const ax = m.pos.x - near.pos.x, az = m.pos.z - near.pos.z, l = Math.hypot(ax, az) || 1; wantX = ax / l * 0.5; wantZ = az / l * 0.5; }
         speed = info.speed * (nd < 5 ? 1.25 : 1);
         break;
@@ -1123,7 +1183,7 @@ export class MobManager {
     };
     const face = (tx, tz) => { m.yaw += wrap(Math.atan2(tx - m.pos.x, tz - m.pos.z) - m.yaw) * Math.min(1, dt * 4); };
     const R = r => (Math.random() - 0.5) * 2 * r;
-    if (m.timer <= 0 || !m.plan || (night && m.plan !== 'home' && !m.kid) || (!night && m.plan === 'home')) {
+    if (m.timer <= 0 || !m.plan || (!m.goal && m.plan !== 'stroll') || (night && m.plan !== 'home' && !m.kid) || (!night && m.plan === 'home')) {
       // The day is split into shifts (offset per person, so not everyone moves at once).
       const shift = Math.floor((performance.now() / 1000 + (m.id * 17.3) % 50) / 50) % 4;
       m.timer = 6 + Math.random() * 6; m.partner = null; m.state = 'idle';
@@ -1444,12 +1504,20 @@ export class MobManager {
       if (m.swingT > 0) { const k = Math.sin(m.swingT / 0.35 * Math.PI); P.armL.rotation.x -= k * 0.8; P.armR.rotation.x -= k * 0.8; }
       P.body.rotation.z = Math.sin(m.age * 2.1) * 0.05; P.head.rotation.z = Math.sin(m.age * 1.7) * 0.12;
       m.inner.position.y = Math.sin(m.age * 2) * 0.03;
+      // Peeking round a trunk: the whole body leans out sideways, head tilted, one hand gripping the bark.
+      // Frozen in the open: dead still, arms limp, head cocked.
+      const side = m.id % 2 ? 1 : -1, peeking = m.state === 'peek' || m.netState === 16;
+      m.peekK = (m.peekK || 0) + ((peeking ? 1 : 0) - (m.peekK || 0)) * Math.min(1, dt * (peeking ? 3 : 10));
+      m.inner.rotation.z = side * 0.42 * m.peekK;
+      if (m.peekK > 0.05) { P.head.rotation.z = -side * 0.5 * m.peekK; (side > 0 ? P.armL : P.armR).rotation.x = -1.6 * m.peekK; (side > 0 ? P.armL : P.armR).rotation.z = side * -0.6 * m.peekK; }
+      if (m.state === 'still' || m.netState === 8) { P.armL.rotation.x = P.armR.rotation.x = 0; P.body.rotation.z = 0; P.head.rotation.z = 0.35; m.inner.position.y = 0; }
       if (Math.random() < dt * 6) this.ctx.fx().emit({ x: m.pos.x + (Math.random() - 0.5) * 0.5, y: m.pos.y + Math.random() * 0.6, z: m.pos.z + (Math.random() - 0.5) * 0.5, vx: 0, vy: 0.3, vz: 0, life: 0.9, color: [0.1, 0.08, 0.14], grav: -0.3, drag: 1, glow: false, size: 0.16 });
     } else if (m.type === 'villager') {
       this.animVillager(m, P, s, a, dt);
     } else if (m.type === 'alien') {
       this.animSmoker(m, P, dt);
       if (m.talkT > 0) P.head.rotation.x += Math.sin(m.age * 6) * 0.05;
+      if (m.react) this.animReact(m, P, dt);
     }
   }
 
@@ -1482,6 +1550,30 @@ export class MobManager {
     } else if (still && m.civ === 0) { P.armL.rotation.x = -0.35; P.armR.rotation.x = -0.35; P.armL.rotation.z = -0.35; P.armR.rotation.z = 0.35; }
     if (m.kid && a > 0.5) m.inner.position.y = Math.abs(Math.sin(s * 0.9)) * 0.12; // skipping
     if (m.state === 'flee') { P.armL.rotation.x = -2.8; P.armR.rotation.x = -2.8; }
+  }
+
+  // Zorp's reactions in conversation, layered on top of his smoking routine.
+  animReact(m, P, dt) {
+    const r = m.react; r.t += dt;
+    if (r.t >= r.dur) { m.react = null; return; }
+    const k = Math.sin(Math.min(1, r.t / r.dur) * Math.PI), e = Math.min(1, k * 2.2), t = m.age, L = (a, b) => a + (b - a) * e;
+    switch (r.kind) {
+      case 'nod': P.head.rotation.x += Math.sin(r.t * 9) * 0.22 * e; break;
+      case 'headshake': P.head.rotation.y += Math.sin(r.t * 11) * 0.4 * e; P.armL.rotation.z = L(P.armL.rotation.z, 0.5); P.armL.rotation.x = L(P.armL.rotation.x, -0.6); break;
+      case 'laugh': // doubled over, shoulders shaking, head thrown back between fits
+        P.body.rotation.x = 0.25 * e + Math.sin(r.t * 22) * 0.05 * e; P.head.rotation.x += (-0.45 + Math.sin(r.t * 22) * 0.08) * e;
+        P.armL.rotation.x = L(P.armL.rotation.x, -0.9); P.armL.rotation.z = L(P.armL.rotation.z, -0.4); m.inner.position.y += Math.abs(Math.sin(r.t * 22)) * 0.02 * e; break;
+      case 'offer': // holds the joint out toward you
+        P.armR.rotation.x = L(P.armR.rotation.x, -1.35); P.armR.rotation.z = L(P.armR.rotation.z, 0.15); P.foreR.rotation.x = L(P.foreR.rotation.x, -0.15); P.joint.rotation.x = L(P.joint.rotation.x, 1.4); P.head.rotation.x += 0.1 * e; break;
+      case 'puff': if (m.hitT !== undefined && m.hitT < 0) m.hitT = 0; m.react = null; break; // takes a real hit
+      case 'wave': P.armL.rotation.x = L(P.armL.rotation.x, -2.7); P.armL.rotation.z = L(P.armL.rotation.z, -0.3) + Math.sin(r.t * 12) * 0.35 * e; break;
+      case 'point': // points up at the sky, head following
+        P.armL.rotation.x = L(P.armL.rotation.x, -2.9); P.armL.rotation.z = L(P.armL.rotation.z, 0.15); P.head.rotation.x += -0.55 * e; break;
+      case 'facepalm': P.armL.rotation.x = L(P.armL.rotation.x, -2.3); P.armL.rotation.z = L(P.armL.rotation.z, 0.75); P.head.rotation.x += 0.35 * e; P.head.rotation.y += Math.sin(r.t * 5) * 0.12 * e; break;
+      case 'shrug': P.armL.rotation.z = L(P.armL.rotation.z, -0.9); P.armL.rotation.x = L(P.armL.rotation.x, -0.5); P.head.rotation.z += 0.3 * e; P.body.position.y += 0.6 * e; break;
+      case 'think': P.armL.rotation.x = L(P.armL.rotation.x, -2.1); P.armL.rotation.z = L(P.armL.rotation.z, 0.55); P.head.rotation.x += 0.15 * e; P.head.rotation.z += 0.2 * e + Math.sin(t * 2) * 0.03; break;
+      case 'show': P.armR.rotation.x = L(P.armR.rotation.x, -1.0); P.foreR.rotation.x = L(P.foreR.rotation.x, -1.2); P.head.rotation.x += 0.3 * e; P.head.rotation.y += -0.3 * e; break;
+    }
   }
 
   // ----- Zorp's smoke routine -----
@@ -1691,7 +1783,7 @@ export class MobManager {
   }
 
   // ----- network snapshot -----
-  stateCode(m) { return m.deadT >= 0 ? 5 : m.state === 'chase' || m.state === 'charge' ? 10 : m.state === 'graze' ? 2 : m.state === 'flee' ? 3 : m.love > 0 ? 4 : m.state === 'sleep' || m.state === 'sit' || m.state === 'gaze' ? 6 : m.state === 'root' || m.state === 'scratch' ? 7 : m.state === 'freeze' || m.state === 'hide' ? 8 : m.state === 'dust' ? 9 : m.state === 'work' ? 11 : m.state === 'chat' ? 12 : m.state === 'hang' ? 13 : m.state === 'swing' ? 14 : m.state === 'climb' ? 15 : 0; }
+  stateCode(m) { return m.deadT >= 0 ? 5 : m.state === 'chase' || m.state === 'charge' ? 10 : m.state === 'graze' ? 2 : m.state === 'flee' ? 3 : m.love > 0 ? 4 : m.state === 'sleep' || m.state === 'sit' || m.state === 'gaze' ? 6 : m.state === 'root' || m.state === 'scratch' ? 7 : m.state === 'freeze' || m.state === 'hide' || m.state === 'still' ? 8 : m.state === 'dust' ? 9 : m.state === 'work' ? 11 : m.state === 'chat' ? 12 : m.state === 'hang' ? 13 : m.state === 'swing' ? 14 : m.state === 'climb' ? 15 : m.state === 'peek' ? 16 : 0; }
   snapshot() {
     const out = [];
     for (const m of this.mobs.values()) out.push([m.id, MOB_TYPES.indexOf(m.type), +m.pos.x.toFixed(2), +m.pos.y.toFixed(2), +m.pos.z.toFixed(2), +m.yaw.toFixed(2), this.stateCode(m), (m.baby ? 1 : 0) | (m.sheared ? 2 : 0) | (m.hurtT > 0 ? 4 : 0) | (m.status.freeze ? 8 : 0) | (m.status.web ? 16 : 0) | (m.status.burn ? 32 : 0) | (m.status.stun ? 64 : 0), m.woolIdx, m.rider || 0]);
@@ -1706,7 +1798,7 @@ export class MobManager {
       if (m.riderLocal) continue;
       m.target.set(x, y, z);
       if (Math.abs(wrap(yaw - m.yaw)) > 0.01 && m.speedVis < 0.3) m.yaw += wrap(yaw - m.yaw) * 0.5;
-      m.netState = st; m.state = ['idle', 'idle', 'graze', 'flee', 'idle', 'idle', 'sleep', m.type === 'boar' ? 'root' : 'scratch', 'freeze', 'dust', m.type === 'shade' ? 'chase' : 'charge', 'work', 'chat', 'hang', 'swing', 'climb'][st] || 'idle';
+      m.netState = st; m.state = ['idle', 'idle', 'graze', 'flee', 'idle', 'idle', 'sleep', m.type === 'boar' ? 'root' : 'scratch', 'freeze', 'dust', m.type === 'shade' ? 'chase' : 'charge', 'work', 'chat', 'hang', 'swing', 'climb', 'peek'][st] || 'idle';
       if (st === 5 && m.deadT < 0) m.deadT = 0;
       if ((fl & 4) && m.hurtT <= 0) m.hurtT = 0.3;
       m.status = {}; if (fl & 8) m.status.freeze = 1; if (fl & 16) m.status.web = 1; if (fl & 32) m.status.burn = 1; if (fl & 64) m.status.stun = 1;
