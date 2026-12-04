@@ -289,6 +289,23 @@ export class PlayerModel {
     } else if (kind === 'claws' || kind === 'pclaws') {
       const long = kind === 'claws', mat = long ? lam('#dfe4ea') : lam('#7d8590');
       for (const [arm, x] of [['rightArm', -1], ['leftArm', 1]]) { const g = holder(arm); for (const z of [-1.3, 0, 1.3]) box(g, mat, x, long ? -14.5 : -11.5, z, 0.45, long ? 9 : 3, 0.35); }
+    } else if (kind === 'zangetsu' || kind === 'dual') {
+      // Zangetsu (Thousand-Year Blood War): a huge dark cleaver with a pale edge and a wrapped hilt.
+      const g = holder('rightArm');
+      box(g, lam('#e8e8e8'), -1, -10.8, 0, 1.3, 3.2, 1.3); box(g, lam('#3a3a40'), -1, -12.8, 0, 1.6, 0.9, 3.4);
+      box(g, lam('#24242a'), -1, -22.5, 0.4, 0.6, 18.5, 4.6); box(g, lam('#cfd5dc'), -1, -22.5, 2.9, 0.5, 18.5, 0.7);
+      if (kind === 'dual') { const h = holder('leftArm'); box(h, lam('#e8e8e8'), 1, -10.8, 0, 1.1, 2.6, 1.1); box(h, lam('#3a3a40'), 1, -12.4, 0, 1.4, 0.7, 2.4); box(h, lam('#1a1a20'), 1, -17.5, 0, 0.45, 9.5, 1.5); box(h, lam('#cfd5dc'), 1, -17.5, 0.85, 0.4, 9.5, 0.35); }
+    } else if (kind === 'tensa') {
+      // Tensa Zangetsu: a slim all-black blade with a manji guard and a trailing chain.
+      const g = holder('rightArm');
+      box(g, lam('#1d1d22'), -1, -10.8, 0, 1.1, 3, 1.1); box(g, lam('#2c2c32'), -1, -12.5, 0, 1.2, 0.6, 3); box(g, lam('#2c2c32'), -1, -12.5, 0, 3, 0.6, 1.2);
+      box(g, lam('#0d0d10'), -1, -20.5, 0, 0.45, 15, 1.7); box(g, lam('#5a5f66'), -1, -20.5, 0.9, 0.4, 15, 0.3);
+      for (let i = 0; i < 4; i++) box(g, lam('#6b6f75'), -1, -9 + i * 1.2, -0.8 - i * 0.6, 0.5, 0.9, 0.5);
+    } else if (kind === 'katana' || kind === 'redblade') {
+      // Nichirin blade: black for Tanjiro, glowing red-hot once the Mark awakens.
+      const g = holder('rightArm'), red = kind === 'redblade';
+      box(g, lam('#1f2a44'), -1, -10.8, 0, 1, 3.4, 1); box(g, lam('#262626'), -1, -12.7, 0, 1.8, 0.5, 2.6);
+      box(g, red ? glow('#ff5a1f') : lam('#141416'), -1, -20, 0, 0.4, 14, 1.2); box(g, red ? glow('#ffc070') : lam('#8a9096'), -1, -20, 0.62, 0.36, 14, 0.25);
     } else if (kind === 'ring') {
       const g = holder('rightArm');
       box(g, glow('#33ff66'), -1, -8.6, 2.2, 1.6, 1.6, 0.8);
@@ -300,7 +317,7 @@ export class PlayerModel {
   // Power / riding poses layered on top of the base animation. Every hero has its own flight and action
   // poses; pose changes cross-fade so nothing snaps. A trailing '2' mirrors the pose (left-hand version).
   applyPose(dt, st, s, m) {
-    const MOVE_TILT = { glide: 1.15, pounce: 1.0, sealeap: 1.25, leap: 0.25, fall: -0.15, climb: 0, surf: 0, takeoff: 0, takeoff_jet: 0, takeoff_float: 0, land_hero: 0, land_smash: 0, land_crouch: 0, land_spider: 0, land_soft: 0 };
+    const MOVE_TILT = { ninja: 0.75, glide: 1.15, pounce: 1.0, sealeap: 1.25, leap: 0.25, fall: -0.15, climb: 0, surf: 0, takeoff: 0, takeoff_jet: 0, takeoff_float: 0, land_hero: 0, land_smash: 0, land_crouch: 0, land_spider: 0, land_soft: 0 };
     const P = this.parts, a = this.anim, PI = Math.PI;
     let pose = st.pose || null, mir = false;
     if (pose && pose.endsWith('2')) { mir = true; pose = pose.slice(0, -1); }
@@ -490,6 +507,67 @@ export class PlayerModel {
         P.body.rotation.x = 0.35 * c * (1 - o) - 0.2 * o; P.head.rotation.x = hx - 0.4 * o; P.rightLeg.rotation.set(-0.5 * c * (1 - o), 0, 0.3 * o); P.leftLeg.rotation.set(-0.2 * c * (1 - o), 0, -0.3 * o); break; }
       case 'beam':
         P.rightArm.rotation.set(-PI / 2 + hx, 0, 0.12); P.leftArm.rotation.set(-PI / 2 + hx, 0, -0.12); break;
+      // ---------- anime ----------
+      case 'powerup': { // transformation: fists clenched at the sides, knees bent, then a roar with the head thrown back
+        const c = ease(k / 0.25), r = ease((k - 0.35) / 0.3), tr = Math.sin(t * 60) * 0.035 * c;
+        P.rightArm.rotation.set(0.3 + tr, 0, -0.6 * c); P.leftArm.rotation.set(0.3 - tr, 0, 0.6 * c);
+        P.body.rotation.x = 0.12 * c - 0.2 * r; P.head.rotation.x = hx - 0.5 * r + tr;
+        P.rightLeg.rotation.set(-0.25 * c, 0, 0.3 * c); P.leftLeg.rotation.set(0.25 * c, 0, -0.3 * c); this.tilt.position.y = 0.9 - 0.12 * c; break; }
+      case 'kame': { // Kamehameha: hands cupped at the hip while it charges, then thrust out together
+        const f = ease((k - 0.5) / 0.12), x = -PI / 2 + hx;
+        P.rightArm.rotation.set(0.55 * (1 - f) + x * f, 0, -0.15 * (1 - f) + 0.22 * f); P.leftArm.rotation.set(0.45 * (1 - f) + x * f, 0, -0.65 * (1 - f) - 0.22 * f);
+        P.body.rotation.y = -0.55 * (1 - f); P.body.rotation.x = 0.1; P.head.rotation.y += 0.4 * (1 - f);
+        P.rightLeg.rotation.set(-0.35, 0, 0.22); P.leftLeg.rotation.set(0.35, 0, -0.22); if (f > 0) bob(40, 0.008); break; }
+      case 'rasengan': { // the ball forms in the right palm with the left hand shaping it, then driven forward
+        const f = ease((k - 0.25) / 0.1);
+        R.rotation.set(-1.15 * (1 - f) + (-PI / 2 + hx) * f, 0, 0.1 * sg); L.rotation.set(-1.0 * (1 - f) + 0.4 * f, 0, (-0.5 * (1 - f) + 0.3 * f) * sg);
+        P.body.rotation.x = 0.15 + 0.2 * f; P.rightLeg.rotation.x = -0.5 * f; P.leftLeg.rotation.x = 0.4 * f; break; }
+      case 'handsign': // hands pressed together in a seal in front of the chest
+        P.rightArm.rotation.set(-1.35, 0, 0.5); P.leftArm.rotation.set(-1.35, 0, -0.5); P.head.rotation.x = hx + 0.1; break;
+      case 'fingers': // Gojo: two fingers raised in front of the face
+        R.rotation.set(-1.95 + hx * 0.5, 0, 0.45 * sg); L.rotation.set(0.1, 0, 0.12 * sg); break;
+      case 'purple': { // Blue in one hand, Red in the other, brought together, then flicked forward
+        const o = 1 - ease(k / 0.55), f = ease((k - 0.6) / 0.1);
+        P.rightArm.rotation.set(-1.5 + hx * 0.5, 0, -1.1 * o + 0.35 * (1 - o)); P.leftArm.rotation.set(-1.5 + hx * 0.5 + 1.3 * f, 0, 1.1 * o - 0.35 * (1 - o));
+        if (f > 0) P.rightArm.rotation.set(-PI / 2 + hx, 0, 0.15); P.body.rotation.x = 0.05; break; }
+      case 'spiritbomb': { // both arms straight up gathering energy, then hurled down
+        const f = ease((k - 1.72) / 0.14), x = (-PI + 0.12) * (1 - f) + (-1.1 + hx) * f;
+        P.rightArm.rotation.set(x, 0, -0.25 * (1 - f)); P.leftArm.rotation.set(x, 0, 0.25 * (1 - f));
+        P.head.rotation.x = hx - 0.55 * (1 - f); P.body.rotation.x = -0.12 * (1 - f) + 0.25 * f; P.rightLeg.rotation.x = 0.2; P.leftLeg.rotation.x = -0.2; break; }
+      case 'it': // Instant Transmission: index and middle finger to the forehead
+        R.rotation.set(-2.55, 0, 0.6 * sg); L.rotation.set(0.05, 0, 0.1 * sg); P.head.rotation.x = hx + 0.15; break;
+      case 'smash': { // pull the fist back, then a full-body punch
+        const w = ease(k / 0.13), f = ease((k - 0.15) / 0.07);
+        R.rotation.set(0.6 * w * (1 - f) + (-PI / 2 + hx) * f, 0, -0.1 * sg); L.rotation.set(-0.5 * f, 0, 0.25 * sg);
+        P.body.rotation.y = sg * (0.55 * w * (1 - f) - 0.45 * f); P.body.rotation.x = 0.15 * f; P.rightLeg.rotation.x = -0.45 * f; P.leftLeg.rotation.x = 0.35 * f; break; }
+      case 'gatling': { // a blur of alternating punches
+        const a = Math.sin(t * 42) * 0.45;
+        P.rightArm.rotation.set(-PI / 2 + hx + a, 0, 0.1 + Math.cos(t * 37) * 0.12); P.leftArm.rotation.set(-PI / 2 + hx - a, 0, -0.1 - Math.cos(t * 33) * 0.12);
+        P.body.rotation.y = Math.sin(t * 42) * 0.12; P.rightLeg.rotation.x = -0.3; P.leftLeg.rotation.x = 0.3; break; }
+      case 'stretch': // both arms flung out ahead to grab
+        P.rightArm.rotation.set(-PI / 2 - 0.25 + hx, 0, 0.08); P.leftArm.rotation.set(-PI / 2 - 0.25 + hx, 0, -0.08); P.body.rotation.x = 0.2; break;
+      case 'bazooka': { // both arms wound back, then both palms slammed forward
+        const w = ease(k / 0.15), f = ease((k - 0.18) / 0.08), x = 0.8 * w * (1 - f) + (-PI / 2 + hx) * f;
+        P.rightArm.rotation.set(x, 0, 0.18 * f); P.leftArm.rotation.set(x, 0, -0.18 * f); P.body.rotation.x = -0.1 * w * (1 - f) + 0.25 * f;
+        P.rightLeg.rotation.x = -0.5 * f; P.leftLeg.rotation.x = 0.4 * f; break; }
+      case 'bigslash': { // a big diagonal sword chop from over the shoulder
+        const f = ease(k / 0.16);
+        R.rotation.set(-2.8 + 2.3 * f, 0, (-0.45 + 0.95 * f) * sg); L.rotation.set(-0.9 * (1 - f), 0, 0.2 * sg);
+        P.body.rotation.y = sg * (0.45 - 0.9 * f); P.body.rotation.x = 0.2 * f; P.rightLeg.rotation.x = -0.4; P.leftLeg.rotation.x = 0.3; break; }
+      case 'cross': { // two crossing slashes
+        const a = ease(k / 0.12), b = ease((k - 0.2) / 0.12), first = k < 0.2, f = first ? a : b;
+        P.rightArm.rotation.set(-2.6 + 2.1 * f, 0, first ? -0.6 + 1.2 * f : 0.6 - 1.2 * f); P.leftArm.rotation.set(-1, 0, -0.3);
+        P.body.rotation.y = first ? 0.4 - 0.8 * f : -0.4 + 0.8 * f; P.rightLeg.rotation.x = -0.4; P.leftLeg.rotation.x = 0.3; break; }
+      case 'thrust': // sword lunge: blade forward, body low and long
+        P.rightArm.rotation.set(-PI / 2 + hx, 0, 0.12); P.leftArm.rotation.set(0.7, 0, 0.3); P.body.rotation.x = 0.35; P.rightLeg.rotation.x = -0.7; P.leftLeg.rotation.x = 0.6; break;
+      case 'flick': { // Delaware Smash: a finger flick with a big recoil
+        const rc = 0.5 * Math.exp(-k * 10); aim(R); R.rotation.x -= rc; L.rotation.set(0.15, 0, 0.12 * sg); P.body.rotation.y = sg * 0.25; break; }
+      case 'kick': { // St. Louis Smash: leaning back, the leg whips up and through
+        const f = ease(k / 0.22);
+        P.rightLeg.rotation.set(-1.7 * f, 0, 0.1); P.leftLeg.rotation.x = 0.25 * f; P.body.rotation.x = -0.35 * f;
+        P.rightArm.rotation.set(0.4, 0, -0.9 * f); P.leftArm.rotation.set(-0.6, 0, 0.9 * f); break; }
+      case 'ninja': // ninja run-leap: leaning hard into it, arms streaming behind
+        P.rightArm.rotation.set(1.25, 0, -0.18); P.leftArm.rotation.set(1.25, 0, 0.18); P.rightLeg.rotation.x = -0.7; P.leftLeg.rotation.x = 0.5; P.head.rotation.x = hx - 0.6; break;
       // ---------- takeoff & landing ----------
       case 'takeoff': case 'takeoff_jet': { // crouch, then spring up: fist to the sky (or boots firing for armour)
         const d = ease(k / 0.13), u = ease((k - 0.11) / 0.2), cr = d * (1 - u);

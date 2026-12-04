@@ -16,7 +16,7 @@ import { MobManager, MOB_INFO, CREATURES, civOf } from './mobs.js';
 import { High } from './high.js';
 import { Journey } from './journey.js';
 import { FX, AfterImages } from './fx.js';
-import { Powers, PowerTrail, POWERS, KITS, ABILITIES, KEYS, kitId, skinColor, powerColor, playVis } from './powers.js';
+import { Powers, PowerTrail, POWERS, KITS, ABILITIES, KEYS, kitId, skinColor, powerColor, playVis, RemoteBeams } from './powers.js';
 import { Sky } from './sky.js';
 import { SunShadow, Post } from './post.js';
 import { BossManager, BOSS_INFO } from './bosses.js';
@@ -131,6 +131,9 @@ const powerCtx = {
   player: () => G.player, world: () => G.world, fx,
   fp: () => G.camMode === 0,
   camPos: () => camera.position,
+  handPosBody,
+  myId: () => net.myId || 'me',
+  remoteBeams: new RemoteBeams(scene),
   color: () => myColor(),
   eye: () => eyePos(new THREE.Vector3()), dir: () => lookDir(new THREE.Vector3()),
   // First person: powers come out of the palm you can see on screen.
@@ -154,6 +157,7 @@ const powerCtx = {
   hurtMobsNear: (x, y, z, r, dmg, knock) => { for (const m of powerCtx.mobsNear(x, y, z, r)) powerCtx.hitMob(m, dmg, knock, [x, y, z]); },
   timeScale: v => { G.timeScale = v; },
   setModelScale: v => { localModel.root.scale.setScalar(v); },
+  setFormSkin: (file, on) => setFormSkin(file, on),
   fovKick: n => { G.fovKick = Math.max(G.fovKick, n); },
   overlay: (name, on) => setOverlay(name, on),
   danger: () => {
@@ -350,12 +354,25 @@ function setMySkin(canvasIn, detected, persist = true) {
   mySkin.dataURL = canvasIn.toDataURL('image/png');
   mySkinColor = skinColor(canvasIn);
   afterImages.disposeFor(localModel);
+  if (persist) baseSkin = null;
   if (persist) localStorage.setItem('bh_skin', JSON.stringify({ data: mySkin.dataURL, slim: detected }));
   localModel.setSkin(mySkin.canvas, mySkin.slim);
   rebuildArm();
   if (heroSel) heroSel.refresh();
   if (net.online) net.sendSkin();
   refreshPowerUI();
+}
+// Transformations wear the form's own skin (cached); powering down puts your chosen suit back.
+let baseSkin = null, formTok = 0;
+const formSkins = new Map();
+function setFormSkin(file, on) {
+  const tok = ++formTok;
+  if (!baseSkin) baseSkin = { canvas: mySkin.canvas, detected: mySkin.detected };
+  const b = baseSkin;
+  if (!on) baseSkin = null;
+  if (!file) { if (mySkin.canvas !== b.canvas) setMySkin(b.canvas, b.detected, false); return; }
+  if (!formSkins.has(file)) formSkins.set(file, loadImage('skins/' + file).then(processSkin));
+  formSkins.get(file).then(r => { if (tok === formTok) setMySkin(r.canvas, r.slim, false); }).catch(() => { });
 }
 function rebuildArm() {
   if (fpArm) { handHolder.remove(fpArm); fpArm.userData.dispose(); }
@@ -384,7 +401,7 @@ const net = new Net({
   getState: () => {
     const p = G.player;
     const s = { p: [+p.pos.x.toFixed(2), +p.pos.y.toFixed(2), +p.pos.z.toFixed(2)], y: +p.yaw.toFixed(3), pi: +p.pitch.toFixed(3), sn: p.sneak ? 1 : 0, sw: G.swingCount,
-      tk: powers.trailKind(p), po: G.riding ? 'sit' : powers.pose(p), pr: powers.prop(), ar: arena.netState(), mk: G.mask ? 1 : 0, c: myColor().map(v => +v.toFixed(2)), h: heldItemId(), sz: +(p.sizeMul || 1).toFixed(2) };
+      tk: powers.trailKind(p), po: G.riding ? 'sit' : powers.pose(p), pr: powers.prop(), ar: arena.netState(), mk: G.mask ? 1 : 0, c: myColor().map(v => +v.toFixed(2)), h: heldItemId(), sz: +((p.sizeMul || 1) * (powers.formScale || 1)).toFixed(2) };
     if (G.riding) { const m = G.riding; s.rd = [m.id, +m.pos.x.toFixed(2), +m.pos.y.toFixed(2), +m.pos.z.toFixed(2), +m.yaw.toFixed(2)]; }
     return s;
   },
@@ -903,6 +920,7 @@ document.addEventListener('keydown', e => {
     if (k === 'b') doomBolt();
     if (k === 'q') { G.keyPlace = true; G.placeCD = 0; }
     const slot = ABIL_KEYS[k]; if (slot !== undefined) powers.press(slot);
+    if (k === 'y') powers.transform();
     if (k === 'z') togglePlaceMode();
   }
   keys.add(k);
@@ -1036,10 +1054,11 @@ function refreshPowerUI() {
 // Ability bar (F G C X) above the hotbar.
 let abKit = null, abT = 0;
 function renderAbilities(dt) {
-  abT -= dt; if (abT > 0 && abKit === powers.id) return; abT = 0.1;
+  const abKey = powers.id + ':' + (powers.form || 0);
+  abT -= dt; if (abT > 0 && abKit === abKey) return; abT = 0.1;
   const bar = $('abilityBar'), sl = powers.slots();
-  if (abKit !== powers.id) {
-    abKit = powers.id;
+  if (abKit !== abKey) {
+    abKit = abKey;
     const c = myColor().map(v => Math.round(v * 255));
     bar.innerHTML = sl.map((a, i) => `<div class="ab" data-i="${i}" title="${a.name}: ${a.desc}"><div class="cd"></div><span class="ic">${a.icon}</span><span class="k">${a.key}</span><span class="nm">${a.name}</span></div>`).join('');
     bar.style.setProperty('--pc', `rgb(${c})`);
@@ -1077,7 +1096,7 @@ heroSel = new HeroSelect({
   skinColor,
   choose: async (g, v, skin) => {
     settings.heroSkin = v.file; settings.power = g.kit; saveSettings();
-    setMySkin(skin.canvas, skin.slim, true); powers.setPower(settings.power); refreshPowerUI();
+    powers.setPower(settings.power); setMySkin(skin.canvas, skin.slim, true); refreshPowerUI();
     $('skinStatus').textContent = `Now playing as ${g.hero} (${v.name}). Skin by its Skindex creator.`;
   },
 });
@@ -1725,6 +1744,7 @@ function frame(now) {
   localTrail.update(dt, G.state === 'playing' ? powers.trailKind(p) : null, p.pos, p.speed, myColor(), localModel);
   afterImages.update(dt, camera);
   fx.update(dt);
+  powerCtx.remoteBeams.update(dt, camera.position);
   flash.style.opacity = Math.min(0.85, fx.flash);
   G.wantSwing = false;
   updateParticles(dt);
@@ -1803,7 +1823,7 @@ const GUIDE = {
     <p>• hold <b>Alt</b> and click, or</p>
     <p>• press or hold <b>Q</b> while aiming, or</p>
     <p>• two-finger click (right click), as before.</p>
-    <h3>Hero powers</h3><p><b>F</b>, <b>G</b>, <b>C</b>, <b>X</b> use your hero's four abilities (shown above the hotbar). Some you tap, some you hold, some switch on and off.</p>
+    <h3>Hero powers</h3><p><b>F</b>, <b>G</b>, <b>C</b>, <b>X</b> use your hero's four abilities (shown above the hotbar). Some you tap, some you hold, some switch on and off. Anime heroes transform with <b>Y</b> (press again at the top form to power down).</p>
     <h3>Other</h3><p><b>Click</b> a villager to talk · <b>1–9</b> / scroll pick a slot · <b>E</b> inventory &amp; crafting (Survival) or block index (Creative) · <b>T</b> chat · <b>V</b> camera view · <b>Esc</b> menu</p>
     <p>Chat commands: <code>/time day</code> <code>/time night</code> <code>/gamemode creative|survival</code> <code>/tp x y z</code> <code>/seed</code></p>`,
   Heroes: () => {
@@ -1812,6 +1832,7 @@ const GUIDE = {
     return '<p>Pick a hero in <b>Skin</b>: open their folder and click the version you like. Wearing a hero gives you their powers.</p>' +
       Object.entries(KITS).filter(([k]) => k !== 'none').map(([k, kit]) => `<div class="kit"><b>${kit.name}</b> <span class="who">${(byKit[k] || []).join(', ')}</span>
       ${kit.ab.map((n, i) => `<div class="ab-line"><b>${KEYS[i]}</b> ${ABILITIES[n].icon} ${ABILITIES[n].name}: ${ABILITIES[n].desc}</div>`).join('')}
+      ${kit.forms ? `<div class="ab-line"><b>Y</b> ⇪ Transform: ${kit.forms.map(f => f.name).join(' → ')}</div>` : ''}
       ${kit.passive ? `<div class="ab-line">Passive: ${kit.passive}</div>` : ''}</div>`).join('');
   },
   World: () => `

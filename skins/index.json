@@ -555,5 +555,188 @@
     "source": "https://www.minecraftskins.com/skin/14785165/"
    }
   ]
+ },
+ {
+  "hero": "Monkey D. Luffy",
+  "kit": "rubber",
+  "anime": "One Piece",
+  "skins": [
+   {
+    "file": "luffy-20047802.png",
+    "name": "Straw Hat",
+    "source": "https://www.minecraftskins.com/skin/20047802/"
+   }
+  ],
+  "forms": [
+   {
+    "file": "luffy-gear4-21953761.png",
+    "name": "Gear 4: Boundman",
+    "source": "https://www.minecraftskins.com/skin/21953761/"
+   },
+   {
+    "file": "luffy-gear5-22710952.png",
+    "name": "Gear 5",
+    "source": "https://www.minecraftskins.com/skin/22710952/"
+   }
+  ]
+ },
+ {
+  "hero": "Naruto Uzumaki",
+  "kit": "ninja",
+  "anime": "Naruto",
+  "skins": [
+   {
+    "file": "naruto-15000991.png",
+    "name": "Shippuden",
+    "source": "https://www.minecraftskins.com/skin/15000991/"
+   }
+  ],
+  "forms": [
+   {
+    "file": "naruto-sage-24421489.png",
+    "name": "Sage Mode",
+    "source": "https://www.minecraftskins.com/skin/24421489/"
+   },
+   {
+    "file": "naruto-sixpaths-21509991.png",
+    "name": "Six Paths Sage Mode",
+    "source": "https://www.minecraftskins.com/skin/21509991/"
+   },
+   {
+    "file": "naruto-baryon-21986651.png",
+    "name": "Baryon Mode",
+    "source": "https://www.minecraftskins.com/skin/21986651/"
+   }
+  ]
+ },
+ {
+  "hero": "Ichigo Kurosaki",
+  "kit": "soulreaper",
+  "anime": "Bleach",
+  "skins": [
+   {
+    "file": "ichigo-24318522.png",
+    "name": "Thousand-Year Blood War",
+    "source": "https://www.minecraftskins.com/skin/24318522/"
+   }
+  ],
+  "forms": [
+   {
+    "file": "ichigo-bankai-4343111.png",
+    "name": "Bankai",
+    "source": "https://www.minecraftskins.com/skin/4343111/"
+   },
+   {
+    "file": "ichigo-hollow-22801705.png",
+    "name": "Hollow Mask",
+    "source": "https://www.minecraftskins.com/skin/22801705/"
+   },
+   {
+    "file": "ichigo-vastolorde-7236384.png",
+    "name": "Vasto Lorde",
+    "source": "https://www.minecraftskins.com/skin/7236384/"
+   },
+   {
+    "file": "ichigo-truebankai-24104498.png",
+    "name": "True Bankai",
+    "source": "https://www.minecraftskins.com/skin/24104498/"
+   }
+  ]
+ },
+ {
+  "hero": "Son Goku",
+  "kit": "saiyan",
+  "anime": "Dragon Ball",
+  "skins": [
+   {
+    "file": "goku-22411448.png",
+    "name": "Base",
+    "source": "https://www.minecraftskins.com/skin/22411448/"
+   }
+  ],
+  "forms": [
+   {
+    "file": "goku-ssj-20703565.png",
+    "name": "Super Saiyan",
+    "source": "https://www.minecraftskins.com/skin/20703565/"
+   },
+   {
+    "file": "goku-ssj4-23060834.png",
+    "name": "Super Saiyan 4 (Daima)",
+    "source": "https://www.minecraftskins.com/skin/23060834/"
+   },
+   {
+    "file": "goku-blue-20470634.png",
+    "name": "Super Saiyan Blue",
+    "source": "https://www.minecraftskins.com/skin/20470634/"
+   },
+   {
+    "file": "goku-mui-22943370.png",
+    "name": "Ultra Instinct",
+    "source": "https://www.minecraftskins.com/skin/22943370/"
+   }
+  ]
+ },
+ {
+  "hero": "Satoru Gojo",
+  "kit": "limitless",
+  "anime": "Jujutsu Kaisen",
+  "skins": [
+   {
+    "file": "gojo-22765354.png",
+    "name": "Blindfold",
+    "source": "https://www.minecraftskins.com/skin/22765354/"
+   }
+  ],
+  "forms": [
+   {
+    "file": "gojo-sixeyes-22098181.png",
+    "name": "Six Eyes",
+    "source": "https://www.minecraftskins.com/skin/22098181/"
+   }
+  ]
+ },
+ {
+  "hero": "Tanjiro Kamado",
+  "kit": "slayer",
+  "anime": "Demon Slayer",
+  "skins": [
+   {
+    "file": "tanjiro-15605472.png",
+    "name": "Demon Slayer Corps",
+    "source": "https://www.minecraftskins.com/skin/15605472/"
+   }
+  ],
+  "forms": [
+   {
+    "file": "tanjiro-mark-20063003.png",
+    "name": "Demon Slayer Mark",
+    "source": "https://www.minecraftskins.com/skin/20063003/"
+   }
+  ]
+ },
+ {
+  "hero": "Izuku Midoriya",
+  "kit": "ofa",
+  "anime": "My Hero Academia",
+  "skins": [
+   {
+    "file": "deku-16120781.png",
+    "name": "Hero Costume",
+    "source": "https://www.minecraftskins.com/skin/16120781/"
+   },
+   {
+    "file": "deku-vigilante-22149598.png",
+    "name": "Vigilante Deku",
+    "source": "https://www.minecraftskins.com/skin/22149598/"
+   }
+  ],
+  "forms": [
+   {
+    "file": "deku-fullcowl-13870099.png",
+    "name": "Full Cowl 100%",
+    "source": "https://www.minecraftskins.com/skin/13870099/"
+   }
+  ]
  }
 ]

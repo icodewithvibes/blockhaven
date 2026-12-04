@@ -6,6 +6,7 @@ import { PlayerModel, processSkin, loadImage } from './skin.js';
 import { KITS, ABILITIES, KEYS, kitId, powerColor } from './powers.js';
 import { FX } from './fx.js';
 import { SHOW } from './heroshow.js';
+import { animeAura } from './anime.js';
 
 // What each power set is about and how it plays (1–5). The power showcase on the stage is in heroshow.js.
 const INFO = {
@@ -30,6 +31,13 @@ const INFO = {
   claws: { desc: 'Claws out and healing fast. Pounce, slash, spin through crowds and go berserk when the fight gets close.', stats: [4, 3, 3, 5, 1] },
   lantern: { desc: 'Willpower made solid. Fly on your ring and build glowing constructs: giant fists, shields and beams.', stats: [4, 4, 5, 4, 4] },
   sizeshift: { desc: 'Shrink to the size of an ant or grow into a giant. Call an ant swarm and throw discs that resize anything.', stats: [3, 3, 3, 3, 3] },
+  rubber: { desc: 'Monkey D. Luffy, the rubber man who will be King of the Pirates. Stretch your punches across the map, sling yourself anywhere, then go Gear 2, Gear 4 Boundman and finally Gear 5: the Sun God Nika, laughing to the Drums of Liberation.', stats: [5, 4, 5, 5, 4] },
+  ninja: { desc: 'Naruto Uzumaki, the Seventh Hokage. Rasengan, Shadow Clones and ninja leaps up walls; then Sage Mode, Six Paths Sage Mode with Kurama, and the all-or-nothing Baryon Mode.', stats: [5, 4, 5, 4, 4] },
+  soulreaper: { desc: 'Ichigo Kurosaki, Substitute Soul Reaper. Fire Getsuga Tensho, Flash Step behind foes, then release Bankai, put on the Hollow mask, become the Vasto Lorde, and wield his True Bankai from the Thousand-Year Blood War.', stats: [5, 5, 4, 4, 4] },
+  saiyan: { desc: 'Son Goku. Fly, rapid-fire ki blasts, hold the Kamehameha, Instant Transmission and the Spirit Bomb. Climb through Super Saiyan, Super Saiyan 4 (Daima), Super Saiyan Blue and Ultra Instinct, which dodges on its own.', stats: [5, 5, 5, 5, 5] },
+  limitless: { desc: 'Satoru Gojo, the strongest. Infinity stops what touches you. Blue drags everything in, Red throws it away, Hollow Purple erases it, and Domain Expansion: Infinite Void freezes everyone inside. Take off the blindfold for the Six Eyes.', stats: [5, 4, 4, 5, 5] },
+  slayer: { desc: 'Tanjiro Kamado. Water Breathing forms flow from one to the next and a nose for danger warns you first. Awaken the Demon Slayer Mark and your blade turns red: Sun Breathing, the Dance of the Fire God.', stats: [4, 4, 4, 3, 2] },
+  ofa: { desc: 'Izuku Midoriya, Deku. Flick out Delaware Smashes, Shoot Style kicks and Blackwhip, warned by Danger Sense. Go Full Cowl 100% and float, then unleash the United States of Smash.', stats: [5, 5, 4, 3, 4] },
   ocean: { desc: 'King of the seas. Throw your trident, ride tidal waves, blast water jets and leap out of the ocean like a dolphin.', stats: [4, 4, 3, 4, 3] },
 };
 const STAT_NAMES = ['Power', 'Speed', 'Mobility', 'Toughness', 'Range'];
@@ -116,18 +124,35 @@ class Stage {
   show(canvas, slim, kit) {
     if (!this.model) { this.model = new PlayerModel(canvas, slim); this.turn.add(this.model.root); }
     else this.model.setSkin(canvas, slim);
+    this.forms = null; this.curForm = 0;
     this.endAct();
     this.kit = kit; this.acts = SHOW[kit] || SHOW.none; this.poseI = -1; this.poseT = 1.2; this.pose = null; this.act = null;
+  }
+  propNow() { const K = KITS[this.kit]; if (K && K.prop) { const f = K.forms && K.forms[this.curForm || 0]; return (f && f.prop) || K.prop; } return PROP[this.kit] || null; }
+  // Anime heroes: skins for each transformation ({ canvas, slim } per form; form 0 is the suit).
+  setForms(list) { this.forms = list; if (this.curForm) this.wearForm(this.curForm, true); }
+  wearForm(i, force) {
+    if (!this.model || (!force && i === (this.curForm || 0))) return;
+    const f = this.forms && this.forms[i]; this.curForm = i;
+    if (f) this.model.setSkin(f.canvas, f.slim);
+  }
+  // Jump straight to a form's transformation act (the Transformations buttons).
+  forceForm(i) {
+    const idx = this.acts.findIndex(a => a.ab === 4 && a.form === i);
+    if (idx < 0) { this.wearForm(i); this.poseI = -1; this.nextPose(); return; }
+    this.poseI = idx * 2; this.nextPose();
   }
   // Alternate a short idle with each of the hero's power acts in turn.
   nextPose() {
     this.endAct();
     this.poseI = (this.poseI + 1) % (this.acts.length * 2);
     const act = this.poseI % 2 ? this.acts[(this.poseI - 1) / 2] : null;
+    if (act && KITS[this.kit] && KITS[this.kit].forms) this.wearForm(act.form || 0);
     this.act = act; this.pose = act ? act.p : null; this.poseT = act ? 3.4 : 1.6; this.actT = 0; this.fireT = act ? act.delay ?? 0 : 0; this.fireN = 0;
     if (act) {
-      const K = KITS[this.kit], name = act.ab >= 0 && K.ab[act.ab] ? ABILITIES[K.ab[act.ab]].name : K.passive ? 'Passive' : '';
-      this.cap.innerHTML = name ? `${act.ab >= 0 ? `<kbd>${KEYS[act.ab]}</kbd>` : '<kbd>★</kbd>'}${esc(name)}` : '';
+      const K = KITS[this.kit], fm = K.forms && K.forms[this.curForm || 0];
+      const name = act.ab === 4 && K.forms ? 'Transform: ' + K.forms[act.form].name : act.ab >= 0 && K.ab[act.ab] ? (fm && fm.names && fm.names[act.ab]) || ABILITIES[K.ab[act.ab]].name : K.passive ? 'Passive' : '';
+      this.cap.innerHTML = name ? `${act.ab === 4 ? '<kbd>Y</kbd>' : act.ab >= 0 ? `<kbd>${KEYS[act.ab]}</kbd>` : '<kbd>★</kbd>'}${esc(name)}` : '';
       this.cap.classList.toggle('show', !!name);
     } else this.cap.classList.remove('show');
   }
@@ -165,7 +190,9 @@ class Stage {
     if (this.model) {
       this.poseT -= dt; if (this.poseT <= 0) this.nextPose();
       const pose = this.pose, act = this.act;
-      this.model.animate(dt, { yaw: 0, pitch: pose === 'stare' || pose === 'beam' ? 0.1 : 0, speed: pose === 'run' ? 6 : 0, moveYaw: 0, sneak: false, swinging: false, pose, prop: PROP[this.kit] || null, mask: false });
+      this.model.animate(dt, { yaw: 0, pitch: pose === 'stare' || pose === 'beam' ? 0.1 : 0, speed: pose === 'run' ? 6 : 0, moveYaw: 0, sneak: false, swinging: false, pose, prop: this.propNow(), mask: false });
+      const F = KITS[this.kit] && KITS[this.kit].forms, fm = F && F[this.curForm || 0];
+      if (fm && fm.aura) { this.auraT = (this.auraT || 0) - dt; if (this.auraT <= 0) { this.auraT = 0.05; animeAura(this.fx, 0, this.model.root.position.y, 0, fm.aura, pose === 'powerup' ? 2.5 : 1, 1.8); } }
       // Hover poses float a little above the platform.
       const lift = pose && (pose.startsWith('hover') || pose === 'meditate') ? 0.35 + Math.sin(performance.now() / 600) * 0.06 : 0;
       this.model.root.position.y += (lift - this.model.root.position.y) * Math.min(1, dt * 4);
@@ -225,6 +252,7 @@ export class HeroSelect {
     E.sub.textContent = g ? `${v.name} · ${K.name}` : (kit === 'none' ? 'Upload any player skin below' : `Your skin · ${K.name}`);
     E.desc.textContent = info.desc;
     E.powers.innerHTML = K.ab.map((a, i) => { const A = ABILITIES[a]; return `<li><kbd>${KEYS[i]}</kbd><span class="pic">${A.icon || '★'}</span><div><b>${esc(A.name)}</b><small>${esc(A.desc || '')}</small></div></li>`; }).join('')
+      + (K.forms ? `<li><kbd>Y</kbd><span class="pic">⇪</span><div><b>Transform</b><small>${esc(K.forms.map(f => f.name).join(' → '))}</small></div></li>` : '')
       + (K.passive ? `<li class="passive"><kbd>★</kbd><span class="pic">✦</span><div><b>Passive</b><small>${esc(K.passive)}</small></div></li>` : '')
       + (!K.ab.length ? '<li class="passive"><div><small>No abilities. Pick a hero below.</small></div></li>' : '');
     E.stats.innerHTML = info.stats.map((n, i) => `<div class="stat"><span>${STAT_NAMES[i]}</span><i><b style="width:${n * 20}%"></b></i></div>`).join('');
@@ -235,6 +263,18 @@ export class HeroSelect {
       b.append(faceCanvas('skins/' + s.file), l); b.onclick = () => this.select(g, s);
       E.suits.appendChild(b);
     }
+    if (!E.forms) { E.forms = document.createElement('div'); E.forms.id = 'heroForms'; E.suits.after(E.forms); }
+    E.forms.innerHTML = '';
+    if (g && K.forms) {
+      const lab = document.createElement('small'); lab.className = 'formlab'; lab.textContent = 'Transformations (Y)'; E.forms.appendChild(lab);
+      K.forms.forEach((f, i) => {
+        const b = document.createElement('button'); b.className = 'suit form'; b.title = f.name;
+        const l = document.createElement('span'); l.textContent = f.name;
+        b.append(faceCanvas('skins/' + (f.skin || v.file)), l);
+        b.onclick = () => { for (const x of E.forms.querySelectorAll('.suit')) x.classList.toggle('on', x === b); if (this.stage) this.stage.forceForm(i); };
+        E.forms.appendChild(b);
+      });
+    }
     this.markGrid();
     this.updatePlay();
     // Skin on the stage.
@@ -244,6 +284,10 @@ export class HeroSelect {
     const col = powerColor(kit, this.ctx.skinColor(skin.canvas));
     E.screen.style.setProperty('--pc', `rgb(${col.map(c => Math.round(c * 255)).join(',')})`);
     if (this.stage) { this.stage.setColor(col); this.stage.show(skin.canvas, skin.slim, kit); }
+    if (g && K.forms && this.stage) {
+      const list = await Promise.all(K.forms.map(f => f.skin ? this.skin(f.skin).catch(() => skin) : skin));
+      if (this.sel.v === v) this.stage.setForms(list);
+    }
   }
   updatePlay() {
     const { g, v } = this.sel, cur = this.ctx.current(), wearing = g ? cur.file === v.file : !cur.file;
@@ -280,7 +324,7 @@ export class HeroSelect {
     if (!q || 'custom skin upload'.includes(q)) mk(null, faceCanvas(this.ctx.current().canvas), 'Custom', 'Upload your own skin');
     for (const g of this.groups) {
       const K = KITS[g.kit];
-      if (q && !(g.hero.toLowerCase().includes(q) || K.name.toLowerCase().includes(q))) continue;
+      if (q && !(g.hero.toLowerCase().includes(q) || K.name.toLowerCase().includes(q) || (g.anime || '').toLowerCase().includes(q))) continue;
       mk(g, faceCanvas('skins/' + g.skins[0].file), g.hero, `${g.hero} — ${K.name}`);
     }
     if (this.sel) this.markGrid();

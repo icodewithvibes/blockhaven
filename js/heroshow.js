@@ -155,3 +155,74 @@ export const SHOW = {
     { p: 'land_hero', ab: 3, every: 99, delay: 0.15, fire: (fx, s) => { land(fx, s, [0.3, 0.6, 1], [0.35, 0.6, 1]); } },
   ],
 };
+
+// ---------- anime heroes ----------
+// Acts can carry form: i (the stage wears that transformation's skin and aura); ab: 4 is the Y transformation itself.
+const powerUp = (i, col) => ({ p: 'powerup', ab: 4, form: i, every: 0.05, delay: 0.2, fire: (fx, s, n) => {
+  const f = s.feet;
+  if (n === 0) { fx.shell(s.chest.x, s.chest.y, s.chest.z, col, 2.2, 0.6, 0.45); fx.ring(f.x, f.y + 0.05, f.z, col, 3, 0.7); fx.burst(s.chest.x, s.chest.y, s.chest.z, [col, WHITE], 60, 5, { glow: true, life: 0.8, grav: -1, drag: 2 }); fx.burst(f.x, f.y + 0.1, f.z, [0.5, 0.45, 0.4], 24, 3, { up: 2, grav: 6, life: 0.9 }); }
+  for (let k = 0; k < 3; k++) { const a = Math.random() * 6.28, r = 0.35 + Math.random() * 0.25; glow(fx, new THREE.Vector3(f.x + Math.cos(a) * r, f.y + Math.random() * 0.8, f.z + Math.sin(a) * r), new THREE.Vector3(0, 3 + Math.random() * 2, 0), Math.random() < 0.3 ? WHITE : col, 0.5); }
+  if (n % 6 === 0) { const a = s.chest.clone().add(rv(0.5)); fx.bolt(a, a.clone().add(rv(0.7)), col, 0.15, 0.5, 0, 0.03); }
+} });
+const ballAt = (fx, p, col, r = 0.12, n = 4) => { for (let i = 0; i < n; i++) glow(fx, p.clone().add(rv(r)), rv(0.6), Math.random() < 0.4 ? WHITE : col, 0.25); };
+const slashArc = (fx, s, cols, r = 0.9, up = 0.1) => { for (let i = 0; i < 14; i++) { const t = -1.2 + 2.4 * i / 13, c = cols[i % cols.length]; const p = s.chest.clone().addScaledVector(s.fwd, 0.5 + Math.cos(t) * r * 0.6).addScaledVector(s.side, Math.sin(t) * r).addScaledVector(s.up, up + Math.sin(t) * 0.25); glow(fx, p, s.fwd.clone().multiplyScalar(0.8), c, 0.45); } };
+const BLUE = [0.45, 0.75, 1], WATER = [[0.3, 0.65, 1], [0.75, 0.9, 1]], SUN = [[1, 0.5, 0.1], [1, 0.8, 0.3]], OFA = [0.3, 1, 0.5];
+Object.assign(SHOW, {
+  rubber: [
+    { p: 'smash', ab: 0, every: 0.8, delay: 0.15, fire: (fx, s) => { const b = ahead(s.rh, s, 2.3); beam2(fx, s, s.rh, b, [0.95, 0.72, 0.55], 0.09); fx.ring(b.x, b.y, b.z, WHITE, 0.8, 0.3); } },
+    { p: 'gatling', ab: 1, every: 0.06, fire: (fx, s) => { const h = Math.random() < 0.5 ? s.rh : s.lh, b = ahead(s.chest, s, 2.2).add(rv(0.45)); beam2(fx, s, h, b, [0.95, 0.72, 0.55], 0.07); } },
+    powerUp(2, [0.75, 0.12, 0.12]),
+    { p: 'smash', ab: 3, form: 2, every: 1, delay: 0.15, fire: (fx, s) => toss(fx, s, s.rh, [[0.3, 0.06, 0.06], [0.75, 0.12, 0.12]], { speed: 7, dur: 0.7, size: 0.3, n: 6, pop: [1, 0.4, 0.3] }) },
+    powerUp(3, [1, 1, 1]),
+    { p: 'bazooka', ab: 3, form: 3, every: 1, delay: 0.2, fire: (fx, s) => { const b = ahead(s.chest, s, 2.2); boom(fx, b, WHITE, 1.4); beam2(fx, s, s.rh, b, WHITE, 0.25); beam2(fx, s, s.lh, b, WHITE, 0.25); } },
+  ],
+  ninja: [
+    { p: 'rasengan', ab: 0, every: 0.04, delay: 0.1, fire: (fx, s, n) => { const p = s.rh.clone().addScaledVector(s.fwd, 0.15); ballAt(fx, p, BLUE, 0.14, 5); if (n === 12) boom(fx, ahead(s.rh, s, 0.8), BLUE, 1); } },
+    { p: 'handsign', ab: 1, every: 0.5, delay: 0.2, fire: (fx, s, n) => { const p = s.chest.clone().addScaledVector(s.side, (n % 2 ? 1 : -1) * 1.1); smoke(fx, p, [0.92, 0.92, 0.92], 14, 1.6); } },
+    powerUp(1, [1, 0.6, 0.15]),
+    { p: 'throw', ab: 3, form: 1, every: 1.1, delay: 0.25, fire: (fx, s) => toss(fx, s, s.rh, [[0.85, 0.95, 1], BLUE], { speed: 8, dur: 0.6, size: 0.25, n: 7, pop: [0.8, 0.95, 1] }) },
+    powerUp(2, [1, 0.82, 0.25]),
+    { p: 'beam', ab: 3, form: 2, every: 0.05, delay: 0.2, fire: (fx, s, n) => { const p = ahead(s.chest, s, 0.7, 0.2); ballAt(fx, p, [0.55, 0.2, 0.9], 0.18 + n * 0.006, 4); } },
+    powerUp(3, [1, 0.35, 0.15]),
+  ],
+  soulreaper: [
+    { p: 'bigslash', ab: 0, every: 1, delay: 0.15, fire: (fx, s) => { slashArc(fx, s, [[0.55, 0.8, 1], WHITE], 1, 0.2); toss(fx, s, s.chest, [[0.55, 0.8, 1], WHITE], { speed: 9, dur: 0.5, size: 0.4, n: 6 }); } },
+    powerUp(1, [0.85, 0.08, 0.12]),
+    { p: 'bigslash', ab: 0, form: 1, every: 1, delay: 0.15, fire: (fx, s) => { slashArc(fx, s, [[0.1, 0.02, 0.04], [0.9, 0.1, 0.15]], 1, 0.2); toss(fx, s, s.chest, [[0.15, 0.02, 0.05], [0.9, 0.1, 0.15]], { speed: 9, dur: 0.5, size: 0.4, n: 6 }); } },
+    powerUp(2, [0.95, 0.08, 0.08]),
+    { p: 'cast', ab: 3, form: 2, every: 0.05, delay: 0.3, fire: (fx, s) => beam2(fx, s, ahead(s.rh, s, 0.2), ahead(s.rh, s, 2.3), [1, 0.15, 0.1], 0.12) },
+    powerUp(3, [1, 0.12, 0.1]),
+    powerUp(4, [0.5, 0.72, 1]),
+    { p: 'cross', ab: 3, form: 4, every: 1.2, delay: 0.3, fire: (fx, s) => { slashArc(fx, s, [[0.5, 0.72, 1], WHITE], 1.1, 0.4); slashArc(fx, s, [[0.5, 0.72, 1], WHITE], 1.1, -0.1); } },
+  ],
+  saiyan: [
+    { p: 'palm', ab: 0, every: 0.3, delay: 0.1, fire: (fx, s) => toss(fx, s, s.rh, [[1, 0.92, 0.5], WHITE], { speed: 12, dur: 0.45, size: 0.06, pop: [1, 0.9, 0.5] }) },
+    powerUp(1, [1, 0.85, 0.2]),
+    { p: 'kame', ab: 1, form: 1, every: 0.05, delay: 0.1, fire: (fx, s, n) => { const h = s.rh.clone().lerp(s.lh, 0.5); if (n < 12) ballAt(fx, h, [0.45, 0.8, 1], 0.1, 3); else { beam2(fx, s, h, ahead(h, s, 2.3), [0.5, 0.85, 1], 0.14); ballAt(fx, h, [0.5, 0.85, 1], 0.15, 2); } } },
+    powerUp(2, [1, 0.35, 0.3]),
+    powerUp(3, [0.3, 0.7, 1]),
+    { p: 'it', ab: 2, form: 3, every: 1.2, delay: 0.5, fire: (fx, s) => { fx.burst(s.chest.x, s.chest.y, s.chest.z, [WHITE, [0.3, 0.7, 1]], 20, 2, { glow: true, life: 0.3, grav: 0 }); } },
+    powerUp(4, [0.85, 0.9, 1]),
+    { p: 'spiritbomb', ab: 3, form: 4, every: 0.05, fire: (fx, s, n) => { const p = s.eye.clone().addScaledVector(s.up, 1.1); ballAt(fx, p, [0.5, 0.8, 1], 0.1 + Math.min(0.45, n * 0.01), 5); } },
+  ],
+  limitless: [
+    { p: 'fingers', ab: 0, every: 0.05, delay: 0.2, fire: (fx, s, n) => { const p = ahead(s.chest, s, 1.6, 0.3); for (let i = 0; i < 3; i++) { const o = p.clone().add(rv(1)); glow(fx, o, p.clone().sub(o).multiplyScalar(3), [0.2, 0.45, 1], 0.35); } ballAt(fx, p, [0.2, 0.45, 1], 0.1, 2); } },
+    { p: 'fingers', ab: 1, every: 0.9, delay: 0.25, fire: (fx, s) => { toss(fx, s, s.rh, [[1, 0.12, 0.08], [1, 0.5, 0.45]], { speed: 12, dur: 0.45, size: 0.08, pop: [1, 0.2, 0.1] }); } },
+    powerUp(1, [0.55, 0.85, 1]),
+    { p: 'purple', ab: 2, form: 1, every: 0.05, delay: 0.1, fire: (fx, s, n) => { if (n < 12) { ballAt(fx, s.rh, [1, 0.12, 0.08], 0.06, 2); ballAt(fx, s.lh, [0.2, 0.45, 1], 0.06, 2); } else ballAt(fx, ahead(s.chest, s, 0.6 + (n - 12) * 0.08, 0.2), [0.6, 0.15, 1], 0.35, 6); } },
+    { p: 'handsign', ab: 3, form: 1, every: 0.04, delay: 0.3, fire: (fx, s) => { const a = Math.random() * 6.28, r = 1 + Math.random() * 0.8; glow(fx, new THREE.Vector3(s.feet.x + Math.cos(a) * r, s.feet.y + Math.random() * 2.4, s.feet.z + Math.sin(a) * r), rv(0.2), Math.random() < 0.5 ? WHITE : [0.6, 0.75, 1], 1.2); } },
+  ],
+  slayer: [
+    { p: 'slash', ab: 0, every: 0.7, delay: 0.1, fire: (fx, s) => slashArc(fx, s, WATER, 0.9) },
+    { p: 'thrust', ab: 2, every: 0.04, fire: (fx, s, n) => { const t = n * 0.35, p = s.chest.clone().addScaledVector(s.fwd, -0.6 + (n % 20) * 0.1).addScaledVector(s.side, Math.cos(t) * 0.5).addScaledVector(s.up, Math.sin(t) * 0.5); glow(fx, p, rv(0.2), WATER[n % 2], 0.6); } },
+    powerUp(1, [1, 0.45, 0.1]),
+    { p: 'slash', ab: 0, form: 1, every: 0.7, delay: 0.1, fire: (fx, s) => slashArc(fx, s, SUN, 0.9) },
+    { p: 'spin', ab: 3, form: 1, every: 0.04, delay: 0.1, fire: (fx, s, n) => { const a = n * 0.5, r = 1.1; glow(fx, new THREE.Vector3(s.feet.x + Math.cos(a) * r, s.chest.y + Math.sin(n * 0.2) * 0.3, s.feet.z + Math.sin(a) * r), new THREE.Vector3(0, 1, 0), SUN[n % 2], 0.6, { grav: -1 }); } },
+  ],
+  ofa: [
+    { p: 'flick', ab: 0, every: 0.7, delay: 0.1, fire: (fx, s) => { const b = ahead(s.rh, s, 2.2); for (let k = 1; k < 4; k++) { const p = s.rh.clone().lerp(b, k / 4); fx.ring(p.x, p.y, p.z, [0.9, 1, 0.95], 0.3 + k * 0.15, 0.25); } } },
+    { p: 'kick', ab: 1, every: 1, delay: 0.2, fire: (fx, s) => { const p = s.feet.clone().addScaledVector(s.fwd, 0.6).addScaledVector(s.up, 0.9); fx.ring(p.x, p.y, p.z, OFA, 1.2, 0.35); fx.burst(p.x, p.y, p.z, [WHITE, OFA], 18, 3, { glow: true, life: 0.35, grav: 0 }); } },
+    powerUp(1, [0.3, 1, 0.55]),
+    { p: 'smash', ab: 3, form: 1, every: 1.2, delay: 0.2, fire: (fx, s) => { for (let k = 1; k < 6; k++) { const p = ahead(s.rh, s, k * 0.45); fx.ring(p.x, p.y, p.z, [0.9, 1, 0.95], 0.2 + k * 0.25, 0.4); } boom(fx, ahead(s.rh, s, 2.2), OFA, 1.3); } },
+  ],
+});

@@ -133,6 +133,8 @@ code { background: #000; padding: 1px 5px; color: #55ff55; }
 .ov-smoke.pulse { animation-duration: 2.4s; }
 .ov-flashwhite { background: #fff; }
 .ov-flashred { background: rgba(255,40,20,0.6); }
+.ov-transform { background: radial-gradient(ellipse at center, rgba(255,255,255,0.75), rgba(255,255,255,0.15) 70%); }
+.ov-void { background: radial-gradient(ellipse at center, rgba(10,8,30,0.15) 20%, rgba(8,6,25,0.8)), radial-gradient(circle at 30% 40%, rgba(160,200,255,0.25), transparent 30%), radial-gradient(circle at 70% 60%, rgba(200,160,255,0.2), transparent 35%); }
 
 /* ---------- Inventory ---------- */
 .inv { width: auto; max-width: 96vw; max-height: 94vh; overflow: auto; background: #c6c6c6 !important; border: 2px solid #000 !important; box-shadow: inset 3px 3px 0 #fff, inset -3px -3px 0 #555 !important; color: #3f3f3f; padding: 14px !important; }
@@ -184,6 +186,9 @@ code { background: #000; padding: 1px 5px; color: #55ff55; }
 .suit { display: flex; align-items: center; gap: 6px; padding: 4px 9px 4px 5px; font-size: 13px; }
 .suit .face { width: 22px; height: 22px; image-rendering: pixelated; border: 1px solid #000; }
 .suit.on { background: #8b8b8b; color: #ffff55; outline: 2px solid var(--pc); }
+#heroForms { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+#heroForms:empty { display: none; }
+#heroForms .formlab { width: 100%; opacity: 0.8; font-size: 12px; }
 button.play { font-size: 18px; padding: 9px; background: #3c7a3c; box-shadow: inset 2px 2px 0 #7fc07f, inset -2px -3px 0 #234d23; color: #fff; }
 button.play:hover { background: #4b9a4b; }
 button.play.on:disabled { background: #24401f; color: #b9f5a9; box-shadow: none; }

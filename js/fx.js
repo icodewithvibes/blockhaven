@@ -386,6 +386,10 @@ export class HeldBeam {
     this.a.copy(a); this.b.copy(b); this.o = o; this.on = true;
   }
   off() { this.on = false; }
+  dispose() {
+    this.scene.remove(this.g); this.geo.dispose();
+    for (const o of [this.core, this.halo, this.halo2, this.hitGlow, this.srcGlow]) o.material.dispose();
+  }
   update(dt) {
     this.t += dt;
     this.k = Math.max(0, Math.min(1, this.k + (this.on ? dt / 0.07 : -dt / 0.14)));
