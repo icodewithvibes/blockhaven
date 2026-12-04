@@ -154,7 +154,7 @@ def(B.CRYSTAL, 'Alien Crystal', 'crystal', { hardness: 1.5, emissive: true, soun
 def(B.ALIEN_METAL, 'Alien Alloy', 'alien_metal', { hardness: 5 });
 def(B.MARS_SAND, 'Red Planet Sand', 'mars_sand', { hardness: 0.6, sound: 'grass' });
 def(B.MARS_ROCK, 'Red Planet Rock', 'mars_rock', { hardness: 2.5 });
-plant(B.TORCH, 'Torch', 'torch', { hardness: 0.05, sound: 'wood' });
+plant(B.TORCH, 'Torch', 'torch', { hardness: 0.05, sound: 'wood', emissive: true }); // its flame lights the area
 plant(B.SPROUT, 'Wheat Sprout', 'sprout', { drop: 0 });
 // Architecture: roofs, walls, windows and the trappings of Doom's Citadel. (Ids 92-99: items start at 100.)
 def(B.ROOF_RED, 'Clay Roof Tiles', 'roof_red', { hardness: 2 });

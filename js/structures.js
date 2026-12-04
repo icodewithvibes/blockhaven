@@ -443,7 +443,17 @@ function villagePalette(b) {
   if (b === 'savanna') return { frame: B.ACACIA_LOG, infill: B.PLASTER, base: B.COBBLE, roof: B.ROOF_RED, ridge: B.BRICK, path: B.PATH };
   return { frame: B.LOG, infill: B.PLASTER, base: B.COBBLE, roof: B.ROOF_RED, ridge: B.BRICK, path: B.PATH };
 }
+// Which people live in a village: 0 village folk, 1 cave folk (stone age), 2 advanced folk.
+// Mirrors civOf() in mobs.js (same hash) so the villagers and their buildings always agree.
+function villageCiv(seed, st) {
+  const str = seed + ':civ:' + st.x + ',' + st.z;
+  let h = 2166136261; for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619);
+  const r = (h >>> 0) % 100; return r < 26 ? 1 : r < 74 ? 0 : 2;
+}
 function villageStamp(K, st) {
+  const civ = villageCiv(K.s, st);
+  if (civ === 1) return caveVillage(K, st);
+  if (civ === 2) return techVillage(K, st);
   const plan = villagePlan(K.world, st), pal = villagePalette(st.b);
   // Roads: a plus sign of packed dirt with gravelly verges, boardwalk planks where they cross water.
   const road = (x, z, w) => {
@@ -470,6 +480,235 @@ function villageStamp(K, st) {
   if (plan.hall) church(K, plan.hall, pal);
   for (const l of plan.lamps) lampPost(K, l.x, l.z, l.ax, l.az, pal.base);
 }
+// ---------------- Cave folk: a stone-age camp ----------------
+// Dirt tracks, a big campfire ringed with log benches, round drystone huts with thatched cone roofs, a rock
+// mound with a painted cave for the elders, stake-fenced plots and torches on log posts.
+function caveVillage(K, st) {
+  const plan = villagePlan(K.world, st), desert = st.b === 'desert';
+  const stoneOf = (a, b, c) => { const r = K.rnd(a, b, c); return desert ? (r < 0.5 ? B.SANDSTONE : B.TERRA_BROWN) : r < 0.35 ? B.MOSSY_COBBLE : r < 0.8 ? B.COBBLE : B.STONE; };
+  // Tracks: trodden earth with ragged edges.
+  const track = (x, z, w) => {
+    if (K.world.heightAt(x, z) < SEA_L) return;
+    const h = ground(K, x, z);
+    K.put(x, h, z, w ? (K.rnd(x, 6, z) < 0.5 ? B.DIRT : B.PATH) : B.PATH);
+    for (let y = h + 1; y < h + 4; y++) K.put(x, y, z, 0);
+  };
+  for (let d = -24; d <= 24; d++) for (let w = -1; w <= 1; w++) {
+    if (Math.abs(w) === 1 && K.rnd(st.x + d, 5, st.z + w) < 0.45 && Math.abs(d) > 5) continue;
+    track(st.x + d, st.z + w, w); track(st.x + w, st.z + d, w);
+  }
+  // The gathering ground and its campfire.
+  box(K, st.x - 6, 1, st.z - 6, st.x + 6, 1, st.z + 6, (a, b, c) => {
+    const d = Math.hypot(a - st.x, c - st.z); if (d > 6.3) return -1;
+    const h = ground(K, a, c);
+    K.put(a, h, c, d < 2.5 ? B.GRAVEL : K.rnd(a, 8, c) < 0.6 ? B.PATH : B.DIRT);
+    for (let y = h + 1; y < h + 6; y++) K.put(a, y, c, 0);
+    return -1;
+  });
+  { const y = ground(K, st.x, st.z), P = (dx, yy, dz, id) => K.put(st.x + dx, yy, st.z + dz, id);
+    for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, -2], [0, 2], [-2, 0], [2, 0]]) P(dx, y + 1, dz, stoneOf(st.x + dx, y, st.z + dz));
+    P(0, y, 0, B.GLOW); // glowing embers
+    for (const [dx, dz] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) { P(dx, y + 1, dz, B.LOG); P(dx, y + 2, dz, B.TORCH); } // the fire
+    P(0, y + 1, 0, B.TORCH);
+    for (const [dx, dz, ax] of [[-4, -2, 0], [-4, 2, 0], [4, -2, 0], [4, 2, 0], [-2, -4, 1], [2, -4, 1], [-2, 4, 1], [2, 4, 1]]) { // log benches
+      const x = st.x + dx, z = st.z + dz; K.put(x, ground(K, x, z) + 1, z, B.LOG);
+    }
+  }
+  for (const f of plan.farms) farm(K, f, { civ: 1, path: B.PATH, desert });
+  for (const h of plan.houses) hut(K, h, stoneOf, desert);
+  if (plan.hall) elderCave(K, plan.hall, stoneOf);
+  for (const l of plan.lamps) torchPost(K, l.x, l.z);
+}
+// A torch on a short log post.
+function torchPost(K, x, z, g = ground(K, x, z)) {
+  for (let y = g + 1; y <= g + 4; y++) K.put(x, y, z, 0);
+  K.put(x, g + 1, z, B.LOG); K.put(x, g + 2, z, B.LOG); K.put(x, g + 3, z, B.TORCH);
+}
+// Round drystone hut with a thatched cone roof, a doorway facing the track, a hay bed, a hearth and a chest.
+function hut(K, h, stoneOf, desert) {
+  const { at, L, fill } = frameOf(K, h.x, h.z, h.fx, h.fz);
+  const R = Math.min(h.w, h.d) / 2 - 0.2, Ri = Math.ceil(R) + 1, y = ground(K, h.x, h.z) + 1, wallTop = y + 2;
+  fill(-Ri, y, -Ri, Ri, wallTop + Ri + 4, Ri, 0);
+  for (let u = -Ri; u <= Ri; u++) for (let p = -Ri; p <= Ri; p++) {
+    const d = Math.hypot(u, p); if (d > R + 0.5) continue;
+    const q = at(u, p);
+    for (let yy = K.world.heightAt(q[0], q[1]); yy < y - 1; yy++) K.put(q[0], yy, q[1], stoneOf(q[0], yy, q[1]));
+    L(u, y - 1, p, d > R - 0.5 ? stoneOf(q[0], y - 1, q[1]) : B.PATH);
+    if (d > R - 0.5) for (let yy = y; yy <= wallTop; yy++) L(u, yy, p, stoneOf(q[0], yy, q[1]));
+  }
+  // Doorway (two high) with a log lintel, and a little window hole at the back.
+  const Rd = Math.round(R);
+  L(0, y, Rd, 0); L(0, y + 1, Rd, 0); L(0, y + 2, Rd, B.LOG); L(0, y, Rd + 1, 0); L(0, y + 1, Rd + 1, 0);
+  L(0, y + 1, -Rd, 0);
+  // Thatch cone, overhanging the wall by one, with the ridge pole poking out of the top.
+  for (let i = 0; ; i++) {
+    const r = R + 1 - i * 0.9; if (r < 0.4) { L(0, wallTop + 1 + i, 0, B.LOG); L(0, wallTop + 2 + i, 0, B.FENCE); break; }
+    for (let u = -Ri - 1; u <= Ri + 1; u++) for (let p = -Ri - 1; p <= Ri + 1; p++) {
+      const d = Math.hypot(u, p); if (d > r + 0.4) continue;
+      L(u, wallTop + 1 + i, p, i === 0 && d < R - 0.5 ? 0 : B.HAY);
+    }
+  }
+  // Inside: hay bed, hearth with a torch, chest.
+  const iR = Math.max(1, Math.floor(R) - 1);
+  L(-iR, y, 0, B.HAY); L(-iR, y, -1, B.HAY);
+  L(iR, y, -1, stoneOf(h.x, y, h.z)); L(iR, y + 1, -1, B.TORCH);
+  L(iR, y, 1, B.CHEST);
+}
+// The elders' cave: a grassy rock mound with a tunnel mouth, a domed chamber with ochre paintings on the walls,
+// a fire in the middle and the elder's log seat at the back.
+function elderCave(K, c, stoneOf) {
+  const { at, L, fill } = frameOf(K, c.x, c.z, c.fx, c.fz);
+  const y = ground(K, c.x, c.z) + 1, Ro = 6.5, Ri = 4.6, kH = 0.9;
+  fill(-7, y, -7, 7, y + 12, 7, 0);
+  for (let u = -7; u <= 7; u++) for (let p = -7; p <= 7; p++) {
+    const d = Math.hypot(u, p); if (d > Ro) continue;
+    const q = at(u, p), top = y + Math.floor(Math.sqrt(Ro * Ro - d * d) * kH), inner = d < Ri ? y + Math.floor(Math.sqrt(Ri * Ri - d * d) * kH) : y - 1;
+    for (let yy = K.world.heightAt(q[0], q[1]); yy < y; yy++) K.put(q[0], yy, q[1], stoneOf(q[0], yy, q[1]));
+    L(u, y - 1, p, d < Ri ? (K.rnd(q[0], 3, q[1]) < 0.5 ? B.GRAVEL : B.PATH) : stoneOf(q[0], y - 1, q[1]));
+    for (let yy = y; yy <= top; yy++) {
+      if (yy <= inner) continue;
+      let id = stoneOf(q[0], yy, q[1]);
+      if (yy === top && d < Ro - 1.2) id = B.GRASS;
+      // Cave paintings: ochre and chalk marks on the inner wall at eye height.
+      if (d >= Ri - 0.6 && d < Ri + 0.6 && yy >= y + 1 && yy <= y + 2) { const r = K.rnd(q[0], yy + 7, q[1]); if (r < 0.45) id = r < 0.18 ? B.TERRA_RED : r < 0.33 ? B.TERRA_ORANGE : B.TERRA_WHITE; }
+      L(u, yy, p, id);
+    }
+    if (d < Ro - 1.2 && K.rnd(q[0], 4, q[1]) < 0.15) L(u, top + 1, p, B.TALL_GRASS);
+  }
+  // Tunnel mouth toward the path, framed by standing stones and a lintel.
+  for (let p = 4; p <= 7; p++) for (let u = -1; u <= 1; u++) { L(u, y, p, 0); L(u, y + 1, p, 0); if (u === 0) L(u, y + 2, p, 0); }
+  for (const u of [-2, 2]) for (let yy = y; yy <= y + 2; yy++) L(u, yy, 7, B.STONE);
+  for (let u = -2; u <= 2; u++) L(u, y + 3, 7, B.STONE);
+  L(-2, y + 4, 7, B.TORCH); L(2, y + 4, 7, B.TORCH);
+  // Fire, seat, torches on the walls, and the tribe's treasure.
+  for (const [u, p] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) L(u, y, p, stoneOf(c.x + u, y, c.z + p));
+  L(0, y - 1, 0, B.GLOW); L(0, y, 0, B.TORCH);
+  L(-1, y, -3, B.LOG); L(0, y, -3, B.LOG); L(1, y, -3, B.LOG); L(0, y + 1, -4, B.LOG);
+  for (const [u, p] of [[-3, -2], [3, -2], [-3, 2], [3, 2]]) L(u, y, p, B.TORCH);
+  L(-2, y, -3, B.CHEST); L(2, y, 3, B.HAY);
+  for (let v = 8; v <= 17; v++) { const q = at(0, v); K.put(q[0], ground(K, q[0], q[1]), q[1], B.PATH); }
+  for (const s of [-1, 1]) { const q = at(2 * s, 9); torchPost(K, q[0], q[1]); }
+}
+
+// ---------------- Advanced folk: a sleek, glowing town ----------------
+// Smooth paved lanes with light strips, a plaza with a crystal obelisk fountain, white modernist homes with
+// glass fronts, cantilevered metal roofs and glowing eaves, a glass-domed spire hall, hydroponic gardens and
+// light pylons.
+function techVillage(K, st) {
+  const plan = villagePlan(K.world, st);
+  const lane = (x, z, w, d) => {
+    const h = ground(K, x, z);
+    if (K.world.heightAt(x, z) < SEA_L) K.put(x, SEA_L, z, B.ALIEN_METAL);
+    else K.put(x, h, z, w ? (Math.abs(d) % 6 === 3 ? B.GLOW : B.PLASTER) : B.STONE);
+    for (let y = h + 1; y < h + 5; y++) K.put(x, y, z, 0);
+  };
+  for (let d = -24; d <= 24; d++) for (let w = -1; w <= 1; w++) { lane(st.x + d, st.z + w, w, d); lane(st.x + w, st.z + d, w, d); }
+  // Plaza: rings of white and grey stone around a fountain with a crystal obelisk.
+  box(K, st.x - 6, 1, st.z - 6, st.x + 6, 1, st.z + 6, (a, b, c) => {
+    const d = Math.hypot(a - st.x, c - st.z); if (d > 6.3) return -1;
+    const h = ground(K, a, c);
+    K.put(a, h, c, d > 5.6 ? B.STONE : Math.floor(d) % 2 ? B.PLASTER : B.STONE);
+    for (let y = h + 1; y < h + 9; y++) K.put(a, y, c, 0);
+    return -1;
+  });
+  { const y = ground(K, st.x, st.z);
+    for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+      const d = Math.hypot(dx, dz); if (d > 2.5) continue;
+      const x = st.x + dx, z = st.z + dz;
+      if (d > 1.6) K.put(x, y + 1, z, B.PLASTER); else { K.put(x, y, z, B.WATER); }
+    }
+    K.put(st.x, y, st.z, B.ALIEN_METAL); K.put(st.x, y + 1, st.z, B.ALIEN_METAL);
+    for (let k = 2; k <= 4; k++) K.put(st.x, y + k, st.z, B.GLASS);
+    K.put(st.x, y + 5, st.z, B.CRYSTAL); K.put(st.x, y + 6, st.z, B.ALIEN_METAL);
+  }
+  for (const f of plan.farms) farm(K, f, { civ: 2, path: B.PLASTER });
+  for (const h of plan.houses) pod(K, h);
+  if (plan.hall) spireHall(K, plan.hall);
+  for (const l of plan.lamps) pylon(K, l.x, l.z);
+}
+// A slim metal light pylon with a glowing head.
+function pylon(K, x, z, g = ground(K, x, z)) {
+  for (let y = g + 1; y <= g + 5; y++) K.put(x, y, z, 0);
+  K.put(x, g + 1, z, B.ALIEN_METAL); K.put(x, g + 2, z, B.FENCE); K.put(x, g + 3, z, B.FENCE); K.put(x, g + 4, z, B.GLOW);
+}
+// Modernist home: white walls, a floor-to-ceiling glass front, glass corners, a flat metal roof that overhangs
+// the front with a strip of lights under it. Two-storey homes get an upper floor with a glass-railed balcony.
+function pod(K, h) {
+  const { at, L, fill } = frameOf(K, h.x, h.z, h.fx, h.fz);
+  const Ah = h.fx ? h.d >> 1 : h.w >> 1, Ph = h.fx ? h.w >> 1 : h.d >> 1;
+  const y = ground(K, h.x, h.z) + 1, tall = h.kind === 1, wallTop = y + (tall ? 6 : 3), yR = wallTop + 1;
+  fill(-Ah - 1, y, -Ph - 1, Ah + 1, yR + 4, Ph + 2, 0);
+  const a0 = at(-Ah, -Ph), a1 = at(Ah, Ph + 1);
+  foundation(K, a0[0], a0[1], a1[0], a1[1], y, B.STONE);
+  for (let u = -Ah; u <= Ah; u++) for (let p = -Ph; p <= Ph; p++) {
+    const edge = Math.abs(u) === Ah || Math.abs(p) === Ph, corner = Math.abs(u) === Ah && Math.abs(p) === Ph;
+    L(u, y - 1, p, edge ? B.STONE : B.PLASTER);
+    if (!edge) continue;
+    for (let yy = y; yy <= wallTop; yy++) {
+      const k = yy - y;
+      let id = B.PLASTER;
+      if (corner) id = B.GLASS;
+      else if (p === Ph) id = k === 0 ? B.STONE : B.GLASS; // glass front
+      else if (Math.abs(u) === Ah && k >= 1 && k <= 2 && Math.abs(p) < Ph - 1) id = B.GLASS; // side window bands
+      else if (tall && k >= 4 && k <= 5 && p === -Ph && Math.abs(u) < Ah - 1) id = B.GLASS;
+      if (tall && k === 3) id = corner ? B.GLASS : B.ALIEN_METAL; // floor band
+      L(u, yy, p, id);
+    }
+  }
+  // Door in the glass front.
+  L(0, y, Ph, 0); L(0, y + 1, Ph, 0);
+  // Flat roof, overhanging the front by two, with lights tucked under the edge.
+  for (let u = -Ah - 1; u <= Ah + 1; u++) for (let p = -Ph - 1; p <= Ph + 2; p++) {
+    const rim = Math.abs(u) === Ah + 1 || p === -Ph - 1 || p === Ph + 2;
+    L(u, yR, p, p === Ph + 2 && Math.abs(u) <= Ah && (u + Ah) % 2 === 0 ? B.GLOW : rim ? B.PLASTER : B.ALIEN_METAL); // lights set in the front edge
+  }
+  L(0, yR, 0, B.GLOW); // ceiling light
+  if (tall) {
+    for (let u = -Ah + 1; u < Ah; u++) for (let p = -Ph + 1; p < Ph; p++) L(u, y + 3, p, B.PLASTER);
+    L(0, y + 3, 0, B.GLOW);
+    for (let u = -Ah + 1; u <= Ah - 1; u++) { L(u, y + 3, Ph + 1, B.ALIEN_METAL); L(u, y + 4, Ph + 2, B.GLASS); L(u, y + 3, Ph + 2, B.ALIEN_METAL); } // balcony
+  }
+  // Walkway to the lane.
+  { const q = at(0, Ph + 1); K.put(q[0], ground(K, q[0], q[1]), q[1], B.PLASTER); const q2 = at(0, Ph + 2); K.put(q2[0], ground(K, q2[0], q2[1]), q2[1], B.PLASTER); }
+  // Inside: bed, workbench, bookshelf, chest, a little planter.
+  L(-(Ah - 1), y, -(Ph - 1), B.WOOL_BLUE); L(-(Ah - 1), y, -(Ph - 2), B.WOOL_BLUE);
+  L(Ah - 1, y, Ph - 1, B.CRAFTING_TABLE);
+  L(-(Ah - 1), y, Ph - 1, B.CHEST);
+  if (!tall) L(Ah - 1, y, -(Ph - 1), B.BOOKSHELF);
+  L(-(Ah - 1), y, 0, B.LEAVES);
+}
+// The spire hall: a round tower of glass panels between white ribs, metal bands, a glass dome and a crystal
+// beacon on a mast; the doors face the lane.
+function spireHall(K, c) {
+  const { at, L, fill } = frameOf(K, c.x, c.z, c.fx, c.fz);
+  const y = ground(K, c.x, c.z) + 1, R = 4.6, Hh = 10;
+  fill(-6, y, -6, 6, y + 25, 6, 0);
+  for (let u = -5; u <= 5; u++) for (let p = -5; p <= 5; p++) {
+    const d = Math.hypot(u, p); if (d > R + 0.5) continue;
+    const q = at(u, p), ang = Math.atan2(p, u), rib = Math.round((ang + Math.PI) / (Math.PI * 2) * 12) % 3 === 0;
+    for (let yy = K.world.heightAt(q[0], q[1]); yy < y - 1; yy++) K.put(q[0], yy, q[1], B.STONE);
+    L(u, y - 1, p, d > R - 0.5 ? B.STONE : (Math.floor(d) % 2 ? B.PLASTER : B.STONE));
+    if (d > R - 0.5) for (let yy = y; yy <= y + Hh; yy++) {
+      const k = yy - y;
+      L(u, yy, p, k === 0 ? B.STONE : k % 4 === 0 ? B.ALIEN_METAL : rib ? B.PLASTER : B.GLASS);
+    }
+    // Glass dome.
+    const dh = Math.sqrt(Math.max(0, R * R - d * d)) * 0.8, top = y + Hh + 1 + Math.floor(dh);
+    if (d <= R + 0.5) for (let yy = y + Hh + 1; yy <= top; yy++) if (yy === top || d > R - 0.5) L(u, yy, p, rib && d > R - 0.5 ? B.PLASTER : B.GLASS);
+  }
+  const apex = y + Hh + 1 + Math.floor(R * 0.8);
+  L(0, apex + 1, 0, B.ALIEN_METAL); L(0, apex + 2, 0, B.FENCE); L(0, apex + 3, 0, B.FENCE); L(0, apex + 4, 0, B.CRYSTAL);
+  // Doors.
+  const Rd = Math.round(R);
+  for (let u = -1; u <= 1; u++) for (let yy = y; yy <= y + 2; yy++) L(u, yy, Rd, yy === y + 2 && u ? B.ALIEN_METAL : 0);
+  // Inside: a mezzanine ring, a glowing core pillar and the hall's treasure.
+  for (let u = -4; u <= 4; u++) for (let p = -4; p <= 4; p++) { const d = Math.hypot(u, p); if (d > 2.4 && d < R - 0.5 && !(Math.abs(u) <= 1 && p > 0)) L(u, y + 4, p, B.ALIEN_METAL); }
+  for (let yy = y; yy <= y + 3; yy++) L(0, yy, 0, yy === y ? B.ALIEN_METAL : B.CRYSTAL);
+  L(-2, y, -2, B.CHEST); L(2, y, -2, B.BOOKSHELF);
+  for (let v = 6; v <= 17; v++) { const q = at(0, v); K.put(q[0], ground(K, q[0], q[1]), q[1], B.PLASTER); }
+  for (const s of [-1, 1]) { const q = at(2 * s, 8); pylon(K, q[0], q[1]); }
+}
+
 // A stone well with two posts, a windlass beam and a little pitched roof.
 function well(K, st, pal) {
   const wy = ground(K, st.x, st.z), { L } = frameOf(K, st.x, st.z, 0, 1);
@@ -494,7 +733,7 @@ function farm(K, f, pal) {
     if (edge) {
       const gate = (f.gx && dx === f.gx * W && dz === 0) || (f.gz && dz === f.gz * D && dx === 0);
       K.put(x, y, z, gate ? pal.path : pal.desert ? B.SAND : B.GRASS);
-      if (!gate) K.put(x, y + 1, z, B.FENCE);
+      if (!gate) K.put(x, y + 1, z, pal.civ === 2 ? B.GLASS : pal.civ === 1 ? ((dx + dz) & 1 ? 0 : B.LOG) : B.FENCE);
       continue;
     }
     if (mid) { K.put(x, y, z, B.WATER); continue; }
@@ -505,7 +744,7 @@ function farm(K, f, pal) {
   const sx = f.x - (W - 1), sz = f.z - (D - 1);
   K.put(sx, y, sz, B.DIRT); K.put(sx, y + 1, sz, B.FENCE); K.put(sx, y + 2, sz, B.HAY); K.put(sx, y + 3, sz, B.PUMPKIN);
   K.put(f.x + W - 1, y, f.z + D - 1, B.DIRT); K.put(f.x + W - 1, y + 1, f.z + D - 1, B.HAY);
-  lampPost(K, f.x + W, f.z + D, -1, 0, -1, y);
+  if (pal.civ === 1) torchPost(K, f.x + W, f.z + D, y); else if (pal.civ === 2) pylon(K, f.x + W, f.z + D, y); else lampPost(K, f.x + W, f.z + D, -1, 0, -1, y);
 }
 // Village house. Kinds: 0 timber frame with plaster, 1 two storeys (stone below, timber above),
 // 2 stone cottage with a slate roof, 3 plank cabin with a hipped roof. Desert villages build flat-roofed adobe.
