@@ -89,7 +89,7 @@ export function villagePlan(world, st) {
     if (rnd(i + 200) < 0.6) farms.push({ x: st.x + ax * 15 - px * 7, z: st.z + az * 15 - pz * 7, ax: Math.abs(ax), gx: px, gz: pz });
     // The church stands behind the houses of one road, facing it down a path between them.
     if (i === hallSide) hall = { x: st.x + ax * 15 + px * 17, z: st.z + az * 15 + pz * 17, fx: -px, fz: -pz };
-    lamps.push({ x: st.x + ax * 7 + px * 2, z: st.z + az * 7 + pz * 2 }, { x: st.x + ax * 15 - px * 2, z: st.z + az * 15 - pz * 2 }, { x: st.x + ax * 23 - px * 2, z: st.z + az * 23 - pz * 2 });
+    lamps.push({ x: st.x + ax * 7 + px * 2, z: st.z + az * 7 + pz * 2, ax: -px, az: -pz }, { x: st.x + ax * 15 - px * 2, z: st.z + az * 15 - pz * 2, ax: px, az: pz }, { x: st.x + ax * 23 - px * 2, z: st.z + az * 23 - pz * 2, ax: px, az: pz });
   });
   st.plan = { houses, farms, lamps, hall };
   return st.plan;
@@ -230,8 +230,8 @@ function tower(K, st) {
   box(K, x - 2, y - 5, z - 2, x + 2, y - 1, z + 2, (a, b, c) => (Math.abs(a - x) === 2 || Math.abs(c - z) === 2 || b === y - 5 ? brick(K, a, b, c) : 0));
   K.put(x, y - 1, z, 0);
   K.put(x - 1, y - 4, z + 1, B.CHEST); K.put(x + 1, y - 4, z + 1, B.CHEST);
-  K.put(x + 1, y - 4, z - 1, B.LANTERN); K.put(x - 1, y - 2, z - 1, B.WEB); K.put(x + 1, y - 2, z + 1, B.WEB);
-  K.put(x + 1, y + 1, z + 1, B.LANTERN);
+  hangLamp(K, x + 1, y - 2, z - 1); K.put(x - 1, y - 2, z - 1, B.WEB); K.put(x + 1, y - 2, z + 1, B.WEB);
+  K.put(x + 2, y + 3, z, B.LANTERN); K.put(x - 2, y + 3, z, B.LANTERN); // wall sconces
   // A chest on the highest floor for climbers and fliers.
   if (fy > y) K.put(x - 1, fy + 1, z - 1, B.CHEST);
   // Fallen masonry scattered around the foot of the tower.
@@ -269,8 +269,9 @@ function temple(K, st) {
   for (const [dx, dz] of [[-4, -4], [4, -4], [-4, 4], [4, 4], [-4, 0], [4, 0]]) {
     K.put(x + dx, y + 1, z + dz, B.TERRA_YELLOW);
     box(K, x + dx, y + 2, z + dz, x + dx, y + 5, z + dz, B.SANDSTONE);
-    K.put(x + dx, y + 6, z + dz, Math.abs(dz) === 4 ? B.LANTERN : B.TERRA_ORANGE);
+    K.put(x + dx, y + 6, z + dz, B.TERRA_ORANGE);
   }
+  for (const [dx, dz] of [[-2, -2], [2, -2], [-2, 2], [2, 2]]) hangLamp(K, x + dx, y + 5, z + dz); // lamps on chains from the ceiling
   // Entrance passage and portico with two columns and a stepped pediment.
   box(K, x - 1, y + 1, z - R - 1, x + 1, y + 3, z - 5, 0);
   box(K, x - 1, y, z - R - 1, x + 1, y, z - 6, B.SANDSTONE);
@@ -286,7 +287,7 @@ function temple(K, st) {
   K.put(x, y - 6, z, 0);
   K.put(x - 2, y - 10, z - 2, B.CHEST); K.put(x + 2, y - 10, z - 2, B.CHEST); K.put(x, y - 10, z + 2, B.CHEST);
   K.put(x - 2, y - 10, z + 2, B.GOLD_BLOCK); K.put(x + 2, y - 10, z + 2, B.GOLD_BLOCK);
-  K.put(x, y - 8, z - 2, B.LANTERN); K.put(x - 2, y - 8, z, B.WEB); K.put(x + 2, y - 8, z, B.WEB);
+  hangLamp(K, x, y - 8, z - 2); K.put(x - 2, y - 8, z, B.WEB); K.put(x + 2, y - 8, z, B.WEB);
 }
 
 // Jungle hive temple: a three-tier mossy ziggurat with a carved frieze, pilasters, a corbel-arched door
@@ -310,7 +311,7 @@ function hive(K, st) {
   // Upper tiers and shrine with a roof comb.
   box(K, x - 5, y + 8, z - 5, x + 5, y + 10, z + 5, (a, b, c) => (b === y + 10 && (Math.abs(a - x) === 5 || Math.abs(c - z) === 5) ? B.CHISELED : mossy(a, b, c)));
   box(K, x - 3, y + 11, z - 3, x + 3, y + 14, z + 3, (a, b, c) => (Math.abs(a - x) === 3 || Math.abs(c - z) === 3 || b === y + 14 ? mossy(a, b, c) : 0));
-  box(K, x, y + 11, z - 3, x, y + 12, z - 3, 0); K.put(x, y + 11, z, B.LANTERN);
+  box(K, x, y + 11, z - 3, x, y + 12, z - 3, 0); hangLamp(K, x, y + 12, z);
   box(K, x - 2, y + 15, z, x + 2, y + 17, z, (a, b, c) => ((a + b) & 1 && b < y + 17 ? -1 : mossy(a, b, c)));
   // Hall: webs, mossy pillars, lanterns.
   for (let yy = y + 1; yy <= y + 6; yy++) for (let dz = -R + 1; dz < R; dz++) for (let dx = -R + 1; dx < R; dx++)
@@ -324,8 +325,8 @@ function hive(K, st) {
   K.put(x, y + 1, z, B.ALTAR_QUEEN);
   box(K, x - 1, y, z - 1, x + 1, y, z + 1, B.CHISELED);
   K.put(x - 5, y + 1, z + 5, B.CHEST); K.put(x + 5, y + 1, z + 5, B.CHEST);
-  K.put(x - 5, y + 1, z - 5, B.LANTERN); K.put(x + 5, y + 1, z - 5, B.LANTERN);
-  K.put(x - 2, y, z - R - 2, B.LANTERN); K.put(x + 2, y, z - R - 2, B.LANTERN);
+  for (const [dx, dz] of [[-6, -6], [6, -6], [-6, 6], [6, 6]]) K.put(x + dx, y + 4, z + dz, B.LANTERN); // corner sconces
+  lampPost(K, x - 2, z - R - 2, 1, 0, B.MOSSY_COBBLE); lampPost(K, x + 2, z - R - 2, -1, 0, B.MOSSY_COBBLE);
 }
 
 // Golem henge: a weathered circle of sarsen uprights capped by lintels, a horseshoe of tall trilithons
@@ -369,7 +370,6 @@ function henge(K, st) {
   }
   // Heel stone.
   { const hx = x + 1, hz = z - 10, g = K.world.heightAt(hx, hz); for (let yy = g - 1; yy < g + 4; yy++) K.put(hx, yy, hz, rock(hx, yy, hz)); }
-  K.put(x + 3, y, z + 3, B.LANTERN); K.put(x - 3, y, z - 3, B.LANTERN);
   K.put(x - 3, y, z + 3, B.CHEST);
 }
 
@@ -417,13 +417,24 @@ function library(K, st) {
   K.put(x, y, z, B.CHEST); K.put(x, y + 3, z, B.LANTERN); K.put(x + 3, y, z - 3, B.DIAMOND_BLOCK);
   K.put(x - 3, y, z - 3, B.CRAFTING_TABLE); K.put(x - 3, y + 1, z - 3, B.LANTERN);
   if (h > SEA_L) {
-    K.put(x, h + 1, z, B.CHISELED); K.put(x, h + 2, z, B.LANTERN);
+    lampPost(K, x, z, 1, 0, B.CHISELED);
     for (const [a, c] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) if (K.rnd(x + a, 3, z + c) < 0.7) K.put(x + a, K.world.heightAt(x + a, z + c), z + c, B.MOSSY_COBBLE);
   }
 }
 
 // ---------- Villages ----------
 const ground = (K, x, z) => Math.max(K.world.heightAt(x, z), SEA_L);
+// A lantern hanging on a short chain from whatever is above it.
+// The chain climbs until it meets something to hang from (up to 6 blocks).
+function hangLamp(K, x, y, z) { K.put(x, y, z, B.LANTERN); for (let i = 1; i <= 6 && !K.get(x, y + i, z); i++) K.put(x, y + i, z, B.FENCE); }
+// A street lamp: a plinth (base, or none for -1), a post, and an arm (ax, az) with the lantern hanging from it.
+function lampPost(K, x, z, ax, az, base, g = ground(K, x, z)) {
+  for (let yy = g + 1; yy <= g + 5; yy++) { K.put(x, yy, z, 0); K.put(x + ax, yy, z + az, 0); }
+  K.put(x, g + 1, z, base > 0 ? base : B.FENCE);
+  for (let yy = g + 2; yy <= g + 4; yy++) K.put(x, yy, z, B.FENCE);
+  K.put(x + ax, g + 4, z + az, B.FENCE);
+  K.put(x + ax, g + 3, z + az, B.LANTERN);
+}
 const GRASSY = new Set([B.GRASS, B.DRY_GRASS, B.LUSH_GRASS, B.SWAMP_GRASS, B.SNOW]);
 function villagePalette(b) {
   if (b === 'desert') return { desert: true, frame: B.ACACIA_LOG, infill: B.PLASTER, base: B.SANDSTONE, roof: B.ROOF_RED, ridge: B.BRICK, path: B.SANDSTONE };
@@ -457,10 +468,7 @@ function villageStamp(K, st) {
   for (const f of plan.farms) farm(K, f, pal);
   for (const h of plan.houses) house(K, h, pal);
   if (plan.hall) church(K, plan.hall, pal);
-  for (const l of plan.lamps) {
-    const y = ground(K, l.x, l.z);
-    K.put(l.x, y + 1, l.z, pal.base); K.put(l.x, y + 2, l.z, B.FENCE); K.put(l.x, y + 3, l.z, B.FENCE); K.put(l.x, y + 4, l.z, B.LANTERN);
-  }
+  for (const l of plan.lamps) lampPost(K, l.x, l.z, l.ax, l.az, pal.base);
 }
 // A stone well with two posts, a windlass beam and a little pitched roof.
 function well(K, st, pal) {
@@ -497,7 +505,7 @@ function farm(K, f, pal) {
   const sx = f.x - (W - 1), sz = f.z - (D - 1);
   K.put(sx, y, sz, B.DIRT); K.put(sx, y + 1, sz, B.FENCE); K.put(sx, y + 2, sz, B.HAY); K.put(sx, y + 3, sz, B.PUMPKIN);
   K.put(f.x + W - 1, y, f.z + D - 1, B.DIRT); K.put(f.x + W - 1, y + 1, f.z + D - 1, B.HAY);
-  K.put(f.x + W, y + 2, f.z + D, B.LANTERN);
+  lampPost(K, f.x + W, f.z + D, -1, 0, -1, y);
 }
 // Village house. Kinds: 0 timber frame with plaster, 1 two storeys (stone below, timber above),
 // 2 stone cottage with a slate roof, 3 plank cabin with a hipped roof. Desert villages build flat-roofed adobe.
@@ -554,9 +562,10 @@ function house(K, h, pal) {
     for (let yy = y; yy <= yR + 3; yy++) L(Ah, yy, -(Ph - 1), h.kind === 2 ? B.COBBLE : B.BRICK);
     // Porch: two fence posts, a little roof and a lantern over the door.
     for (const u of [-1, 1]) { L(u, y, Ph + 1, B.FENCE); L(u, y + 1, Ph + 1, B.FENCE); }
-    for (let u = -1; u <= 1; u++) { L(u, y - 1, Ph + 1, B.PLANKS); L(u, y + 2, Ph + 1, u ? roof : B.LANTERN); }
+    for (let u = -1; u <= 1; u++) { L(u, y - 1, Ph + 1, B.PLANKS); L(u, y + 2, Ph + 1, roof); }
   }
   if (pal.desert) for (const u of [-1, 1]) { L(u, y, Ph + 1, B.FENCE); L(u, y + 1, Ph + 1, B.FENCE); }
+  L(2, y + 2, Ph + 1, B.FENCE); L(2, y + 1, Ph + 1, B.LANTERN); // a lantern on a bracket beside the door
   // Step and flowers outside.
   { const q = at(0, Ph + 2); K.put(q[0], ground(K, q[0], q[1]), q[1], pal.path); }
   if (!pal.desert) for (let u = -Ah; u <= Ah; u++) {
@@ -566,7 +575,7 @@ function house(K, h, pal) {
   }
   // Inside: a hanging lamp, a bed, a hearth, a crafting table (or bookshelf) and a chest.
   if (tall) for (let u = -Ah + 1; u < Ah; u++) for (let p = -Ph + 1; p <= -1; p++) L(u, y + 3, p, B.PLANKS);
-  L(0, wallTop, 0, B.LANTERN);
+  { const q = at(0, 0); hangLamp(K, q[0], wallTop, q[1]); }
   L(-(Ah - 1), y, -(Ph - 1), B.WOOL_RED); L(-(Ah - 1), y, -(Ph - 2), B.WOOL_RED);
   L(Ah - 1, y, -(Ph - 1), B.FURNACE);
   L(Ah - 1, y, Ph - 1, h.kind === 3 ? B.BOOKSHELF : B.CRAFTING_TABLE);
@@ -617,11 +626,10 @@ function church(K, c, pal) {
   for (let u = -1; u <= 1; u++) L(u, y, -4, B.CHISELED);
   L(-1, y + 1, -4, B.TORCH); L(1, y + 1, -4, B.TORCH);
   L(-3, y, -4, B.BOOKSHELF); L(3, y, -4, B.BOOKSHELF);
-  L(0, top, -2, B.LANTERN); L(0, top, 1, B.LANTERN);
+  for (const v of [-2, 1]) { const q = at(0, v); hangLamp(K, q[0], top, q[1]); }
   // A path from the door to the road.
   for (let v = 7; v <= 17; v++) { const q = at(0, v); K.put(q[0], ground(K, q[0], q[1]), q[1], pal.path); }
-  const lp = [at(-1, 7), at(1, 7)];
-  for (const q of lp) { const g = ground(K, q[0], q[1]); K.put(q[0], g + 1, q[1], B.FENCE); K.put(q[0], g + 2, q[1], B.LANTERN); }
+  for (const s of [-1, 1]) { const q = at(2 * s, 8), r = at(s, 8); lampPost(K, q[0], q[1], r[0] - q[0], r[1] - q[1], pal.base); }
 }
 
 // ---------- Doom's Citadel ----------
@@ -733,7 +741,7 @@ function citadel(K, st) {
       if (ox === 13 && (dz === -7 || dz === -4 || dz === 2 || dz === 5) && (h === 2 || h === 3)) return B.DOOM_GLASS;
       return h <= 0 ? B.OBSIDIAN : h === 4 && ox === 13 ? B.DOOM_TRIM : dbrick(a, b, c);
     });
-    K.put(x + s * 17, y, z - 8, B.CHEST); K.put(x + s * 17, y + 3, z + 6, B.LANTERN);
+    K.put(x + s * 17, y, z - 8, B.CHEST); hangLamp(K, x + s * 17, y + 3, z + 6);
   }
   // Lamp posts along the processional way.
   for (const dx of [-4, 4]) for (const dz of [-13, -9]) { box(K, x + dx, y, z + dz, x + dx, y + 2, z + dz, B.DOOM_STEEL); K.put(x + dx, y + 3, z + dz, B.DOOM_TRIM); K.put(x + dx, y + 4, z + dz, B.DOOM_GLASS); }
@@ -742,7 +750,7 @@ function citadel(K, st) {
   K.put(x + 4, y - 1, z, B.GHOST_BRICK);
   box(K, x + 2, y - 6, z - 2, x + 6, y - 2, z + 2, (a, b, c) => (Math.abs(a - (x + 4)) === 2 || Math.abs(c - z) === 2 || b === y - 6 ? B.OBSIDIAN : 0));
   K.put(x + 4, y - 2, z, 0);
-  K.put(x + 3, y - 5, z - 1, B.CHEST); K.put(x + 5, y - 5, z + 1, B.CHEST); K.put(x + 5, y - 5, z - 1, B.DIAMOND_BLOCK); K.put(x + 3, y - 3, z + 1, B.LANTERN);
+  K.put(x + 3, y - 5, z - 1, B.CHEST); K.put(x + 5, y - 5, z + 1, B.CHEST); K.put(x + 5, y - 5, z - 1, B.DIAMOND_BLOCK); hangLamp(K, x + 3, y - 3, z + 1);
 }
 function keep(K, x, y, zk, dbrick) {
   box(K, x - 10, y - 1, zk - 10, x + 10, y + 45, zk + 10, (a, b, c) => {

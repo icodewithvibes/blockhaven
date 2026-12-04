@@ -290,11 +290,27 @@ const PAINT = {
       k.set(x, y, frame ? k.vary([110, 80, 40], 0.1) : k.vary(k.mul([255, 222, 120], 1.08 - d * 0.04), 0.06));
     }
   },
+  // Iron lantern: hanging ring, domed cap, a caged glass body with a warm flame glow, and a footed base.
   lantern: k => {
-    k.fill([40, 40, 44], 0.05);
-    for (let y = 3; y < 13; y++) for (let x = 4; x < 12; x++) k.set(x, y, k.vary(k.mul([255, 200, 90], 1.1 - Math.abs(x - 7.5) * 0.05), 0.08));
-    for (let x = 3; x < 13; x++) { k.set(x, 2, [70, 70, 76]); k.set(x, 13, [70, 70, 76]); }
-    for (let y = 2; y < 14; y++) { k.set(3, y, [70, 70, 76]); k.set(12, y, [70, 70, 76]); }
+    k.clear();
+    const iron = [46, 44, 48], hi = [86, 82, 84];
+    for (const [x, y] of [[7, 0], [8, 0], [6, 1], [9, 1]]) k.set(x, y, iron); // ring
+    for (let x = 6; x <= 9; x++) k.set(x, 2, hi); // cap
+    for (let x = 5; x <= 10; x++) k.set(x, 3, iron);
+    for (let x = 4; x <= 11; x++) k.set(x, 4, x === 4 || x === 11 ? iron : hi);
+    for (let y = 5; y <= 11; y++) for (let x = 4; x <= 11; x++) {
+      if (x === 4 || x === 11) { k.set(x, y, iron); continue; }
+      const d = Math.hypot(x - 7.5, (y - 8.6) * 0.8);
+      k.set(x, y, k.vary(d < 1.3 ? [255, 246, 200] : d < 2.6 ? [255, 206, 104] : [232, 150, 58], 0.05));
+    }
+    for (let x = 4; x <= 11; x++) k.set(x, 12, iron); // base
+    for (let x = 5; x <= 10; x++) k.set(x, 13, hi);
+    k.set(5, 14, iron); k.set(10, 14, iron); // feet
+  },
+  lantern_top: k => {
+    k.clear();
+    for (let y = 5; y <= 10; y++) for (let x = 5; x <= 10; x++) k.set(x, y, x === 5 || x === 10 || y === 5 || y === 10 ? [46, 44, 48] : [86, 82, 84]);
+    for (const [x, y] of [[7, 7], [8, 7], [7, 8], [8, 8]]) k.set(x, y, [255, 214, 120]);
   },
   cactus_side: k => {
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {

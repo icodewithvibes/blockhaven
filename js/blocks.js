@@ -16,7 +16,7 @@ export const TILES = [
   // structures, ores & secrets
   'mossy_cobble', 'stone_brick', 'cracked_brick', 'mossy_brick', 'chiseled', 'gold_ore', 'diamond_ore', 'obsidian',
   'doom_steel', 'doom_trim', 'chest_side', 'chest_top', 'altar_golem', 'altar_queen', 'altar_doom', 'altar_top',
-  'bookshelf', 'gold_block', 'diamond_block', 'lantern',
+  'bookshelf', 'gold_block', 'diamond_block', 'lantern', 'lantern_top',
   // villages, crafting & space
   'crafting_top', 'crafting_side', 'furnace_side', 'farmland', 'wheat', 'hay_top', 'hay_side', 'path_top',
   'moon_rock', 'moon_dust', 'crystal', 'alien_metal', 'mars_sand', 'mars_rock', 'torch', 'sprout',
@@ -137,7 +137,8 @@ def(B.ALTAR_DOOM, 'Doom Throne Altar', ['altar_top', 'obsidian', 'altar_doom'], 
 def(B.BOOKSHELF, 'Bookshelf', ['planks', 'planks', 'bookshelf'], { hardness: 1.5, sound: 'wood' });
 def(B.GOLD_BLOCK, 'Gold Block', 'gold_block', { hardness: 4 });
 def(B.DIAMOND_BLOCK, 'Diamond Block', 'diamond_block', { hardness: 5 });
-def(B.LANTERN, 'Lantern', 'lantern', { hardness: 0.5, emissive: true, sound: 'glass' });
+// A small iron lantern (cut out of its block): hangs from a chain or an arm, or sits on a post.
+def(B.LANTERN, 'Lantern', ['lantern_top', 'lantern_top', 'lantern'], { type: CUTOUT, hardness: 0.5, emissive: true, sound: 'glass' });
 // Looks exactly like stone bricks, but you can walk straight through it. Secret doors!
 def(B.GHOST_BRICK, 'Secret Wall', 'stone_brick', { solid: false, hardness: 0.5, hidden: true });
 
