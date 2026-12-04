@@ -300,6 +300,7 @@ export class PlayerModel {
   // Power / riding poses layered on top of the base animation. Every hero has its own flight and action
   // poses; pose changes cross-fade so nothing snaps. A trailing '2' mirrors the pose (left-hand version).
   applyPose(dt, st, s, m) {
+    const MOVE_TILT = { glide: 1.15, pounce: 1.0, sealeap: 1.25, leap: 0.25, fall: -0.15, climb: 0, surf: 0, takeoff: 0, takeoff_jet: 0, takeoff_float: 0, land_hero: 0, land_smash: 0, land_crouch: 0, land_spider: 0, land_soft: 0 };
     const P = this.parts, a = this.anim, PI = Math.PI;
     let pose = st.pose || null, mir = false;
     if (pose && pose.endsWith('2')) { mir = true; pose = pose.slice(0, -1); }
@@ -317,6 +318,7 @@ export class PlayerModel {
       else if (pose.startsWith('fly_side')) tt = 0.4;
       else tt = pose === 'float' ? 0.3 : Math.max(0.45, Math.min(2.0, (pose === 'fly_flame' || pose === 'fly_super' ? 1.5 : 1.35) - (st.pitch || 0) * 0.65));
     }
+    else if (MOVE_TILT[pose] !== undefined) tt = MOVE_TILT[pose];
     else if (pose === 'run') tt = 0.12; else if (hover && pose !== 'meditate') tt = 0.1; else if (pose === 'charge') tt = 0.3;
     a.tilt = (a.tilt || 0) + (tt - (a.tilt || 0)) * Math.min(1, dt * 6);
     // Bank into turns while flying.
@@ -334,6 +336,8 @@ export class PlayerModel {
     const legsDangle = (sp = 2) => { P.rightLeg.rotation.x = 0.15 + Math.sin(t * sp) * 0.1; P.leftLeg.rotation.x = -0.05 + Math.sin(t * sp + 1.5) * 0.1; };
     const aim = (arm, dz = 0) => arm.rotation.set(-PI / 2 + hx, 0, dz);
     const ease = x => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
+    // Landing crouch: drop fast, hold, then rise back up over the second half.
+    const landCurve = (k, dur) => k < 0.07 ? ease(k / 0.07) : 1 - ease((k - dur * 0.5) / (dur * 0.45));
     switch (pose) {
       case 'run':
         // Speedster sprint: deep forward lean, big knife-hand arm pumps, long strides.
@@ -486,6 +490,66 @@ export class PlayerModel {
         P.body.rotation.x = 0.35 * c * (1 - o) - 0.2 * o; P.head.rotation.x = hx - 0.4 * o; P.rightLeg.rotation.set(-0.5 * c * (1 - o), 0, 0.3 * o); P.leftLeg.rotation.set(-0.2 * c * (1 - o), 0, -0.3 * o); break; }
       case 'beam':
         P.rightArm.rotation.set(-PI / 2 + hx, 0, 0.12); P.leftArm.rotation.set(-PI / 2 + hx, 0, -0.12); break;
+      // ---------- takeoff & landing ----------
+      case 'takeoff': case 'takeoff_jet': { // crouch, then spring up: fist to the sky (or boots firing for armour)
+        const d = ease(k / 0.13), u = ease((k - 0.11) / 0.2), cr = d * (1 - u);
+        this.tilt.position.y = 0.9 - 0.3 * cr; this.tilt.rotation.x = 0.35 * cr;
+        if (pose === 'takeoff') { R.rotation.set(0.7 * cr + (-PI + 0.08) * u, 0, -0.15 * sg); L.rotation.set(0.7 * cr + 0.2 * u, 0, 0.2 * sg); }
+        else { const j = Math.sin(t * 37) * 0.03 * u; P.rightArm.rotation.set(0.6 * cr + 0.2 * u + j, 0, -0.2 - 0.2 * u); P.leftArm.rotation.set(0.6 * cr + 0.2 * u - j, 0, 0.2 + 0.2 * u); }
+        P.rightLeg.rotation.set(-0.8 * cr + 0.06 * u, 0, 0.05); P.leftLeg.rotation.set(-0.5 * cr + 0.14 * u, 0, -0.05);
+        P.head.rotation.x = hx * (1 - u) - 0.4 * u; break; }
+      case 'takeoff_float': { // levitating up: arms rise out from the sides, palms up
+        const u = ease(k / 0.5);
+        P.rightArm.rotation.set(-0.2 * u, 0, -0.2 - 1.1 * u); P.leftArm.rotation.set(-0.2 * u, 0, 0.2 + 1.1 * u);
+        P.rightLeg.rotation.x = 0.1 * u; P.leftLeg.rotation.x = 0.25 * u; P.head.rotation.x = hx - 0.3 * u; break; }
+      case 'land_hero': { // three-point superhero landing: knee down, fist planted, other arm swept back, then rise
+        const c = landCurve(k, 0.6), RL = mir ? P.leftLeg : P.rightLeg, LL = mir ? P.rightLeg : P.leftLeg;
+        this.tilt.position.y = 0.9 - 0.38 * c; this.tilt.rotation.x = 0.5 * c;
+        R.rotation.set(-0.45 * c, 0, 0.1 * sg * c); L.rotation.set(0.95 * c, 0, -0.55 * sg * c);
+        RL.rotation.set(0.95 * c, 0, 0); LL.rotation.set(-1.35 * c, 0, -0.08 * sg * c);
+        P.head.rotation.x = hx * (1 - c) - 0.5 * c; break; }
+      case 'land_smash': { // gamma crater: both fists hammered into the ground, legs wide
+        const c = landCurve(k, 0.75);
+        this.tilt.position.y = 0.9 - 0.32 * c; this.tilt.rotation.x = 0.65 * c;
+        P.rightArm.rotation.set(-0.55 * c, 0, 0.25 * c); P.leftArm.rotation.set(-0.55 * c, 0, -0.25 * c);
+        P.rightLeg.rotation.set(-0.7 * c, 0, 0.45 * c); P.leftLeg.rotation.set(-0.7 * c, 0, -0.45 * c); P.head.rotation.x = hx * (1 - c) - 0.6 * c; break; }
+      case 'land_spider': { // low wide crouch, one hand on the ground, the other up for balance
+        const c = landCurve(k, 0.6);
+        this.tilt.position.y = 0.9 - 0.42 * c; this.tilt.rotation.x = 0.45 * c;
+        R.rotation.set(-0.4 * c, 0, -0.15 * sg * c); L.rotation.set(-1.6 * c, 0, 1.2 * sg * c);
+        P.rightLeg.rotation.set(-0.95 * c, 0, 0.75 * c); P.leftLeg.rotation.set(-0.95 * c, 0, -0.75 * c); P.head.rotation.x = hx * (1 - c) - 0.45 * c; break; }
+      case 'land_crouch': { // knees bent to soak the drop, arms out for balance
+        const c = landCurve(k, 0.6);
+        this.tilt.position.y = 0.9 - 0.28 * c; this.tilt.rotation.x = 0.3 * c;
+        P.rightArm.rotation.set(-0.5 * c, 0, -0.9 * c); P.leftArm.rotation.set(-0.5 * c, 0, 0.9 * c);
+        P.rightLeg.rotation.set(-0.75 * c, 0, 0.12 * c); P.leftLeg.rotation.set(-0.45 * c, 0, -0.12 * c); P.head.rotation.x = hx * (1 - c) - 0.3 * c; break; }
+      case 'land_soft': { // mystic touchdown: arms drift down, a small dip
+        const c = landCurve(k, 0.6), f = ease(k / 0.5);
+        this.tilt.position.y = 0.9 - 0.1 * c; P.rightArm.rotation.set(-0.3 * (1 - f), 0, -1.2 * (1 - f) - 0.15); P.leftArm.rotation.set(-0.3 * (1 - f), 0, 1.2 * (1 - f) + 0.15);
+        P.rightLeg.rotation.x = -0.2 * c; P.leftLeg.rotation.x = -0.1 * c; break; }
+      // ---------- leaps, glides, climbs ----------
+      case 'leap': // launching up: arms thrown up and forward, legs pushing off behind
+        P.rightArm.rotation.set(-2.5, 0, -0.35); P.leftArm.rotation.set(-2.5, 0, 0.35); P.rightLeg.rotation.x = 0.45; P.leftLeg.rotation.x = 0.15; P.head.rotation.x = hx - 0.3; break;
+      case 'pounce': // cat leap: claws forward, body stretched out, legs extended behind
+        P.rightArm.rotation.set(-PI + 0.35, 0, -0.3); P.leftArm.rotation.set(-PI + 0.35, 0, 0.3); P.rightLeg.rotation.x = 0.5; P.leftLeg.rotation.x = 0.7; P.head.rotation.x = -0.9; break;
+      case 'sealeap': // dolphin leap: arms together forward, legs kicking
+        P.rightArm.rotation.set(-PI + 0.05, 0, 0.06); P.leftArm.rotation.set(-PI + 0.05, 0, -0.06);
+        P.rightLeg.rotation.x = 0.1 + Math.sin(t * 12) * 0.2; P.leftLeg.rotation.x = 0.1 - Math.sin(t * 12) * 0.2; P.head.rotation.x = -0.9; break;
+      case 'glide': // cape glide: arms spread wide like wings, legs together
+        P.rightArm.rotation.set(0.25, 0, -1.4 + Math.sin(t * 3) * 0.06); P.leftArm.rotation.set(0.25, 0, 1.4 - Math.sin(t * 3) * 0.06);
+        P.rightLeg.rotation.set(0.05, 0, 0.02); P.leftLeg.rotation.set(0.1, 0, -0.02); P.head.rotation.x = -0.95; break;
+      case 'climb': { // wall crawl: hands reaching up in turn, knees out frog-style
+        const c = t * 6;
+        P.rightArm.rotation.set(-2.5 + Math.sin(c) * 0.45, 0, -0.35); P.leftArm.rotation.set(-2.5 - Math.sin(c) * 0.45, 0, 0.35);
+        P.rightLeg.rotation.set(-0.5 - Math.sin(c) * 0.4, 0, 0.45); P.leftLeg.rotation.set(-0.5 + Math.sin(c) * 0.4, 0, -0.45);
+        P.body.rotation.x = -0.1; P.head.rotation.x = hx - 0.3; break; }
+      case 'surf': // ice slide: side-on stance, knees bent, arms out for balance
+        this.tilt.rotation.y = -0.85; P.head.rotation.y += 0.85; this.tilt.position.y = 0.82;
+        P.rightArm.rotation.set(-0.2, 0, -1.1 + Math.sin(t * 2.2) * 0.15); P.leftArm.rotation.set(-0.2, 0, 1.1 + Math.sin(t * 2.2) * 0.15);
+        P.rightLeg.rotation.set(-0.35, 0, 0.3); P.leftLeg.rotation.set(0.35, 0, -0.3); break;
+      case 'fall': // falling hard: arms flailing overhead, legs pedalling
+        P.rightArm.rotation.set(-2.6 + Math.sin(t * 9) * 0.4, 0, -0.6); P.leftArm.rotation.set(-2.6 + Math.sin(t * 9 + 2) * 0.4, 0, 0.6);
+        P.rightLeg.rotation.x = Math.sin(t * 8) * 0.6; P.leftLeg.rotation.x = -Math.sin(t * 8) * 0.6; P.head.rotation.x = hx + 0.3; break;
       case 'slam':
         // Leap: both arms raised overhead, knees tucked.
         P.rightArm.rotation.set(-PI + 0.35, 0, -0.25); P.leftArm.rotation.set(-PI + 0.35, 0, 0.25);

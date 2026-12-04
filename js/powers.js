@@ -500,6 +500,7 @@ export class Powers {
     } else this.boosting = false;
     // Leaps and dives land with a crater.
     if (this.leaping && (p.onGround || p.inWater)) { this.leaping = false; p.keepBallistic = false; this.land(); }
+    this.moveTick(dt);
     if (this.dashT > 0) { this.dashT -= dt; const d = this.dashDir; p.vel.x = d.x * 22; p.vel.z = d.z * 22; for (const m of c.mobsNear(p.pos.x, p.pos.y + 1, p.pos.z, 1.8)) if (!this.dashHit.has(m)) { this.dashHit.add(m); c.hitMob(m, 6, 16, [p.pos.x, p.pos.y, p.pos.z]); c.statusMob(m, 'stun', 1.5); c.shake(0.2); } if (Math.random() < 0.5) c.fx.emit({ x: p.pos.x, y: p.pos.y + 0.1, z: p.pos.z, vx: rnd(1), vy: 1, vz: rnd(1), life: 0.4, color: [0.6, 0.55, 0.5], grav: 4, drag: 1, glow: false }); }
     this.ropeTick(dt, input);
     if (this.flipT > 0) this.flipT -= dt;
@@ -587,15 +588,49 @@ export class Powers {
   }
 
   // Pose name for the player model.
+  // Takeoffs and touchdowns: watch for leaving / meeting the ground and play a matching pose with dust.
+  moveTick(dt) {
+    const c = this.ctx, p = c.player(), fly = !!(p.flying && p.canFly), q = p.pos;
+    const ground = () => { const w = c.world(); for (let k = 0; k < 3; k++) if (w.getBlock(Math.floor(q.x), Math.floor(q.y - 0.3 - k), Math.floor(q.z))) return k; return -1; };
+    if (fly && !this.wasFly && this.id !== 'none') {
+      this.takeoffT = 0.55; this.takeoffName = this.id === 'armor' ? 'takeoff_jet' : this.id === 'mystic' ? 'takeoff_float' : 'takeoff';
+      const g = ground(); if (g >= 0) { const y = Math.floor(q.y - 0.3 - g) + 1.05; this.vis('ring', [q.x, y, q.z, [0.9, 0.88, 0.8], 3.5, 0.45]); this.vis('burst', [q.x, y, q.z, [[0.6, 0.55, 0.48], [0.78, 0.74, 0.66]], 24, 4.5, { glow: false, grav: 2, drag: 2.5, life: 0.9, up: 1 }]); }
+    }
+    if (!p.onGround && !p.inWater) { this.airT = (this.airT || 0) + dt; this.minVy = Math.min(this.minVy || 0, p.vel.y); }
+    if (p.onGround && !this.wasGround) {
+      const vy = this.minVy || 0, hard = vy < -13 || this.fromFly || (fly && vy < -4);
+      if (hard && (this.airT || 0) > 0.25) {
+        const heavy = vy < -24 || this.id === 'hulk' && vy < -10;
+        this.landT = heavy ? 0.75 : 0.6;
+        const SPIDERY = ['spider', 'teleporter', 'panther', 'claws', 'gadgets'];
+        this.landName = this.id === 'hulk' ? 'land_smash' : this.id === 'mystic' ? 'land_soft' : SPIDERY.includes(this.id) ? 'land_spider' : this.id === 'none' ? 'land_crouch' : (heavy || fly || this.fromFly) ? 'land_hero' + (Math.random() < 0.5 ? '2' : '') : 'land_crouch';
+        const k = Math.min(1.4, -vy / 20 + 0.4);
+        this.vis('ring', [q.x, q.y + 0.08, q.z, [0.9, 0.88, 0.8], 2.5 + 3 * k, 0.45]);
+        this.vis('burst', [q.x, q.y + 0.1, q.z, [[0.6, 0.55, 0.48], [0.78, 0.74, 0.66]], Math.floor(14 + 24 * k), 3 + 3 * k, { glow: false, grav: 5, drag: 2, life: 0.8, up: 1.5 }]);
+        if (heavy) { c.shake(0.35); playSound('stone', 'dig'); } else playSound('stone', 'step');
+      }
+      this.airT = 0; this.minVy = 0; this.fromFly = false;
+    }
+    if (!fly && this.wasFly) this.fromFly = true;
+    if (p.onGround && !fly) this.fromFly = false;
+    this.wasFly = fly; this.wasGround = p.onGround;
+    if (this.takeoffT > 0) this.takeoffT -= dt; if (this.landT > 0) this.landT -= dt;
+  }
+
   pose(p) {
-    if (this.leaping) return 'slam';
+    if (this.landT > 0 && !this.leaping) { if (p.vel.y < -9 || p.vel.y > 4) this.landT = 0; else return this.landName; }
+    if (this.leaping) { const k = this.leapKind; if (k === 'pounce') return 'pounce'; if (k === 'sea') return p.vel.y > -4 ? 'sealeap' : 'fly_dive'; return p.vel.y > 3 ? 'leap' : 'slam'; }
     if (this.blocking || this.beamHeld) { const h = this.kit.ab.find((n, i) => this.held[i] && HOLD_POSE[n]); return h ? HOLD_POSE[h] : 'beam'; }
     if (this.castT > 0) return this.castPose || 'cast';
     if (this.rope) return 'swing';
     if (this.flipT > 0) return 'flip';
     if (this.isOn('speedForce') && p.onGround && p.speed > 7) return 'run';
     if (this.isOn('hellRide') && p.onGround && p.speed > 7) return 'run';
-    if (p.flying && p.canFly) return this.flyPose(p);
+    if (p.flying && p.canFly) return this.takeoffT > 0 ? this.takeoffName : this.flyPose(p);
+    if (this.isOn('iceSlide')) return 'surf';
+    if (p.onWall) return 'climb';
+    if (p.glide && !p.onGround && this.input && this.input.jump && p.vel.y < 0) return 'glide';
+    if (!p.onGround && !p.inWater && p.vel.y < -16 && !p.phase) return 'fall';
     return null;
   }
   // Flight pose from where you're actually moving relative to where you face: forward, backward,
