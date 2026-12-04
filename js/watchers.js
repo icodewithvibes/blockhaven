@@ -54,15 +54,13 @@ export class Watchers {
     // Skip if the player is underground.
     const px = Math.floor(p.pos.x), pz = Math.floor(p.pos.z);
     for (let y = Math.floor(p.pos.y) + 2; y < 80; y++) { const id = world.getBlock(px, y, pz); if (id && !LOGS.has(id) && id !== B.LEAVES && id !== B.SPRUCE_LEAVES && id !== B.BIRCH_LEAVES && id !== B.JUNGLE_LEAVES && id !== B.ACACIA_LEAVES) return; }
-    const r = Math.random();
-    if (r < 0.1) return this.spawnBehind(world, p);
-    if (r < 0.2) return this.spawnField(world, p);
+    // Only ever behind a tree trunk, never out in the open.
     // Find a tree trunk 18-40 blocks away.
     // Sample spots around the player and search a small patch around each one for a trunk.
     for (let tries = 0; tries < 40; tries++) {
       // Mostly somewhere ahead of you (forward is -sin/-cos of yaw), so you have a chance to catch it peeking.
-      const fwd = Math.atan2(-Math.cos(p.yaw), -Math.sin(p.yaw));
-      const a = tries < 28 ? fwd + (Math.random() - 0.5) * 2.0 : Math.random() * Math.PI * 2, d = 10 + Math.random() * 14;
+      // Anywhere around you (often behind or beside you), so you find it when you happen to look around.
+      const a = Math.random() * Math.PI * 2, d = 13 + Math.random() * 16;
       const x0 = Math.floor(p.pos.x + Math.cos(a) * d), z0 = Math.floor(p.pos.z + Math.sin(a) * d);
       if (!world.isLoaded(x0, z0)) continue;
       for (let k = 0; k < 49; k++) {
@@ -82,7 +80,6 @@ export class Watchers {
       }
       }
     }
-    return this.spawnGap(world, p);   // no usable trunk (e.g. spruce woods with low branches): stand in a gap instead
   }
   // Standing still in a gap between the trees ahead, half in shadow. Gone once you've had a good look.
   spawnGap(world, p) {
@@ -132,8 +129,9 @@ export class Watchers {
     if (w.kind === 'tree') {
       // Stay on the far side of the trunk from the player, leaning out by `off`.
       const away = V3(w.tree.x - p.pos.x, 0, w.tree.z - p.pos.z).normalize(), side = V3(-away.z, 0, away.x).multiplyScalar(w.side);
-      g.position.copy(w.tree).addScaledVector(away, 0.62).addScaledVector(side, w.off);
-      g.userData.lean.rotation.z = -w.side * w.off * 0.35;
+      // Feet stay hidden behind the trunk; only the head and one shoulder lean out past the bark.
+      g.position.copy(w.tree).addScaledVector(away, 0.62).addScaledVector(side, Math.min(w.off, 0.8) * 0.3);
+      g.userData.lean.rotation.z = -w.side * w.off * 0.32;
     } else g.position.copy(w.pos);
     // Body faces the player; the head tilts a little, curiously.
     const dx = p.pos.x - g.position.x, dz = p.pos.z - g.position.z;
@@ -151,18 +149,22 @@ export class Watchers {
     const dist = Math.hypot(p.pos.x - w.g.position.x, p.pos.z - w.g.position.z);
     const looked = this.lookedAt(w, camera, look);
     if (w.kind === 'tree') {
-      // Walk up to the tree: nothing there.
-      if (dist < 6) return this.vanish(w, true);
+      // It only moves while you aren't watching: it leans out while you look elsewhere, so when you turn around
+      // it's already there, peeking. Stare too long, or start walking toward it, and it slips back behind the
+      // trunk and is gone before you get close enough to check.
+      // "On screen" is a wide cone: it never moves while it's anywhere in view, only when you've turned away.
+      const hp = w.g.position.clone(); hp.y += 2.5; const onScreen = hp.sub(camera.position).normalize().dot(look) > 0.72;
+      if (looked && w.off > 0.2 && w.seenAt === undefined) w.seenAt = dist;
+      const approaching = w.seenAt !== undefined && dist < w.seenAt - 2.5;
+      if ((approaching || dist < 11) && w.state !== 'snap') { w.state = 'snap'; w.t = 0.3; }
       w.t -= dt;
-      if (w.state === 'hidden') { w.off = Math.max(0, w.off - dt * 6); if (w.t <= 0) { w.state = 'peek'; w.t = 9 + Math.random() * 10; } }
+      if (w.state === 'hidden') { w.off = Math.max(0, w.off - dt * 6); if (w.t <= 0 && !onScreen) { w.state = 'peek'; w.t = 14 + Math.random() * 12; } }
       else if (w.state === 'peek') {
-        if (w.off === 0 && !w.cue) { w.cue = true; playTone(48, 1.6, 'sine', 0.025); }   // a low hum as it starts to lean out
-        w.off = Math.min(0.8, w.off + dt * 0.55); // slowly leans out, head and shoulder past the trunk
-        if (looked && w.off > 0.25) { w.seenT += dt; if (w.seenT > 1.1) { w.state = 'snap'; w.t = 1 + Math.random() * 2; playTone(70, 0.25, 'triangle', 0.035); } }
-        else w.seenT = Math.max(0, w.seenT - dt);
-        if (w.t <= 0) { w.state = 'hidden'; w.cue = false; w.t = 3 + Math.random() * 4; }
-      } else if (w.state === 'snap') { w.off = Math.max(0, w.off - dt * 9); if (w.off === 0) { w.t -= dt; if (w.t <= 0) this.vanish(w, true); } }
-      if (w.life > 70) this.vanish(w, true);
+        if (!onScreen) w.off = Math.min(0.8, w.off + dt * 0.7);   // creeps out only while unobserved
+        if (looked && w.off > 0.2) { w.seenT += dt; if (w.seenT > 1.4) { w.state = 'snap'; w.t = 0.6; } }
+        if (w.t <= 0) { w.state = 'hidden'; w.t = 3 + Math.random() * 4; }
+      } else if (w.state === 'snap') { w.off = Math.max(0, w.off - dt * 10); if (w.off === 0) { w.t -= dt; if (w.t <= 0) return this.vanish(w, true); } }
+      if (w.life > 90) return this.vanish(w, true);
     } else if (w.kind === 'field') {
       // Just standing there. Look away after seeing it... and it's gone.
       if (looked) { w.seen = true; w.seenT += dt; } else if (w.seen) return this.vanish(w);
