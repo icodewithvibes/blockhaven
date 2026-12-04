@@ -109,12 +109,12 @@ export function makeBlockMaterials(tex) {
         float plant = (vFlag > 1.5 && vFlag < 3.5) ? 1.0 : 0.0;
         float up = mix(n.y, 0.55, plant);
         float sunL = mix(max(dot(n, uSunDir), 0.0), 0.5, plant);
-        float moonL = mix(max(dot(n, -uSunDir), 0.0), 0.5, plant);
+        float moonL = mix(max(dot(n, uSunDir), 0.0), 0.5, plant);   // at night uSunDir points at the moon
         float sh = 1.0;
         if (uShadowOn > 0.01 && sunL > 0.001) sh = mix(1.0, sunShadow(vWorld + n * 0.07 + vec3(0.0, plant * 0.3, 0.0)), uShadowOn);
-        vec3 skyAmb = mix(vec3(0.1, 0.12, 0.2), mix(vec3(0.5, 0.55, 0.66), vec3(0.36, 0.45, 0.66), uShadowOn), uDay);
+        vec3 skyAmb = mix(vec3(0.17, 0.21, 0.36), mix(vec3(0.5, 0.55, 0.66), vec3(0.36, 0.45, 0.66), uShadowOn), uDay);
         vec3 amb = skyAmb * (0.7 + 0.3 * up) + uSunCol * 0.07 * uDay * uShadowOn * (1.0 - up);
-        vec3 lit = amb + uSunCol * sunL * mix(0.62, 1.0, uShadowOn) * sh * uDay + vec3(0.14, 0.17, 0.3) * moonL * (1.0 - uDay);
+        vec3 lit = amb + uSunCol * sunL * mix(0.62, 1.0, uShadowOn) * sh * uDay + vec3(0.3, 0.38, 0.62) * moonL * (1.0 - uDay);
         col = c.rgb * lit * mix(vAO, vAO * vAO, uShadowOn * 0.6) * 1.18;
         if (plant > 0.5) col *= mix(0.6, 1.1, clamp(vFlag - 2.0, 0.0, 1.0));   // dark at the roots, bright tips
         if (green && vFlag < 6.5) {
@@ -202,6 +202,13 @@ export function makeBlockMaterials(tex) {
       float l = dot(col, vec3(0.299, 0.587, 0.114));
       col = mix(vec3(l), col, 1.2);
       col = mix(col * vec3(0.9, 0.96, 1.1), col * vec3(1.07, 1.01, 0.92), smoothstep(0.15, 0.7, l));
+      // Moonlight grade: cool silver-blue, gently desaturated, shadows lifted so the night stays readable.
+      float nite = (1.0 - uDay) * (1.0 - uUnder);
+      if (nite > 0.0 && vFlag != 5.0) {
+        float ln = dot(col, vec3(0.299, 0.587, 0.114));
+        vec3 mg = mix(vec3(ln), col, 0.6) * vec3(0.86, 0.93, 1.26) + vec3(0.008, 0.014, 0.034);
+        col = mix(col, mg, nite);
+      }
       // Low mist settling in valleys and over water in the distance.
       if (uUnder < 0.5 && vFlag != 5.0) {
         float mist = exp(-max(vWorld.y - uSeaY, 0.0) * 0.1) * smoothstep(12.0, uFogFar * 0.9, vDist) * 0.26;
@@ -312,6 +319,42 @@ function emitCross(b, x, y, z, tile) {
   }
 }
 
+// Grass, ferns and dry grass: tufts that vary in height, angle and fullness, rooted on the block below.
+const TUFTS = new Set([B.TALL_GRASS, B.FERN, B.DRY_TALL_GRASS]);
+function ih(n) { n = Math.imul(n ^ (n >>> 16), 0x45d9f3b); n = Math.imul(n ^ (n >>> 16), 0x45d9f3b); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; }
+function emitTuft(b, x, y, z, tile, wx, wz) {
+  const k = (wx * 73856093) ^ (y * 19349663) ^ (wz * 83492791);
+  const r1 = ih(k), r2 = ih(k + 1), r3 = ih(k + 2), r4 = ih(k + 3), r5 = ih(k + 4);
+  const cx = x + 0.5 + (r1 - 0.5) * 0.3, cz = z + 0.5 + (r2 - 0.5) * 0.3;
+  const hgt = r3 < 0.35 ? 0.55 + r4 * 0.2 : r3 < 0.8 ? 0.85 + r4 * 0.2 : 1.05 + r4 * 0.2;
+  const quads = [[r5 * Math.PI, 0.46, hgt, 0, 0], [r5 * Math.PI + Math.PI / 2, 0.46, hgt, 0, 0]];
+  if (r3 > 0.45) quads.push([r5 * Math.PI + Math.PI / 4, 0.36, hgt * 0.7, (r4 - 0.5) * 0.3, (r1 - 0.5) * 0.3]);
+  for (const [ang, hw, hh, ox, oz] of quads) {
+    const dx = Math.cos(ang) * hw, dz = Math.sin(ang) * hw, px = cx + ox, pz = cz + oz, i = b.n;
+    b.pos.push(px - dx, y, pz - dz, px + dx, y, pz + dz, px + dx, y + hh, pz + dz, px - dx, y + hh, pz - dz);
+    b.uv.push(0, 0, 1, 0, 1, 1, 0, 1);
+    b.data.push(tile, 0.9, 2, tile, 0.9, 2, tile, 1, 3, tile, 1, 3);
+    b.idx.push(i, i + 1, i + 2, i, i + 2, i + 3, i, i + 2, i + 1, i, i + 3, i + 2);
+    b.n += 4;
+  }
+}
+
+// Short blades sprouting straight out of a grass block's top: the upper half of the grass texture, low and angled.
+function emitBlades(b, x, y, z, tile, wx, wz) {
+  const k = (wx * 49979693) ^ (y * 2654435761) ^ (wz * 40503);
+  if (ih(k) > 0.78) return;
+  const r1 = ih(k + 5), r2 = ih(k + 6), r3 = ih(k + 7), r4 = ih(k + 8);
+  const cx = x + 0.2 + r1 * 0.6, cz = z + 0.2 + r2 * 0.6, hh = 0.26 + r3 * 0.2, hw = 0.3 + r4 * 0.08;
+  for (const ang of [r4 * Math.PI, r4 * Math.PI + Math.PI / 2]) {
+    const dx = Math.cos(ang) * hw, dz = Math.sin(ang) * hw, i = b.n;
+    b.pos.push(cx - dx, y, cz - dz, cx + dx, y, cz + dz, cx + dx, y + hh, cz + dz, cx - dx, y + hh, cz - dz);
+    b.uv.push(0, 0.5, 1, 0.5, 1, 1, 0, 1);
+    b.data.push(tile, 0.85, 2, tile, 0.85, 2, tile, 1, 3, tile, 1, 3);
+    b.idx.push(i, i + 1, i + 2, i, i + 2, i + 3, i, i + 2, i + 1, i, i + 3, i + 2);
+    b.n += 4;
+  }
+}
+
 // Single cube geometry, used for the held block and dropped items.
 export function buildBlockGeometry(id) {
   const blk = BLOCKS[id], b = new Builder();
@@ -336,16 +379,16 @@ const ss = (a, b, v) => { v = Math.min(1, Math.max(0, (v - a) / (b - a))); retur
 
 // Biomes and their tree / plant settings.
 export const BIOMES = {
-  plains: { name: 'Plains', trees: 0.004, grass: 0.58, flowers: 0.06 },
-  forest: { name: 'Forest', trees: 0.04, grass: 0.4, flowers: 0.02 },
-  birch: { name: 'Birch Forest', trees: 0.036, grass: 0.42, flowers: 0.04 },
-  swamp: { name: 'Swamp', trees: 0.018, grass: 0.32, flowers: 0.008 },
-  taiga: { name: 'Taiga', trees: 0.034, grass: 0.34, flowers: 0.006 },
+  plains: { name: 'Plains', trees: 0.004, grass: 0.78, flowers: 0.06 },
+  forest: { name: 'Forest', trees: 0.04, grass: 0.62, flowers: 0.02 },
+  birch: { name: 'Birch Forest', trees: 0.036, grass: 0.62, flowers: 0.04 },
+  swamp: { name: 'Swamp', trees: 0.018, grass: 0.5, flowers: 0.008 },
+  taiga: { name: 'Taiga', trees: 0.034, grass: 0.5, flowers: 0.006 },
   snowy: { name: 'Snowy Taiga', trees: 0.016, grass: 0, flowers: 0 },
   desert: { name: 'Desert', trees: 0.005, grass: 0, flowers: 0 },
   mesa: { name: 'Badlands', trees: 0.002, grass: 0, flowers: 0 },
-  savanna: { name: 'Savanna', trees: 0.006, grass: 0.55, flowers: 0.004 },
-  jungle: { name: 'Jungle', trees: 0.06, grass: 0.5, flowers: 0.012 },
+  savanna: { name: 'Savanna', trees: 0.006, grass: 0.72, flowers: 0.004 },
+  jungle: { name: 'Jungle', trees: 0.06, grass: 0.7, flowers: 0.012 },
 };
 const TERRA = [B.TERRA_ORANGE, B.TERRA_ORANGE, B.TERRA_YELLOW, B.TERRA_BROWN, B.TERRA_RED, B.TERRA_WHITE, B.TERRA_ORANGE, B.TERRA_RED];
 
@@ -488,7 +531,7 @@ export class World {
       if (onlyAir && data[i] && TYPE[data[i]] !== PLANT) return;
       data[i] = id;
     };
-    const M = 6;
+    const M = 8;
     for (let tz = -M; tz < CS + M; tz++) for (let tx = -M; tx < CS + M; tx++) {
       const t = this.treeAt(ox + tx, oz + tz);
       if (t) this.growTree(put, tx, t.h, tz, t, ox + tx, oz + tz);
@@ -500,14 +543,14 @@ export class World {
       const ground = data[(h * CS + z) * CS + x], above = (h + 1) * CS * CS + z * CS + x;
       if (data[above]) continue;
       const wx = ox + x, wz = oz + z, r = hash3(wx, 7, wz, s), r2 = hash3(wx, 9, wz, s);
-      const field = Math.max(0.15, 0.85 + this.n3.n2(wx / 18, wz / 18) * 0.9);
+      const field = Math.max(0.45, 0.95 + this.n3.n2(wx / 18, wz / 18) * 0.7);
       let id = 0;
       if (ground === B.GRASS || ground === B.LUSH_GRASS || ground === B.SWAMP_GRASS || ground === B.DRY_GRASS) {
         const clump = this.n2.n2(wx / 7 + 50, wz / 7 - 50);
         if (r < info.flowers * (clump > 0.35 ? 6 : 0.3)) {
           const fl = b === 'swamp' ? B.FLOWER_BLUE : [B.FLOWER_RED, B.FLOWER_YELLOW, B.FLOWER_WHITE, B.FLOWER_BLUE][Math.floor(r2 * (b === 'birch' ? 4 : 3))];
           id = fl;
-        } else if (r < (info.flowers + info.grass) * field) id = b === 'savanna' ? B.DRY_TALL_GRASS : (b === 'taiga' || b === 'jungle') && r2 < 0.45 ? B.FERN : B.TALL_GRASS;
+        } else if (r < (info.flowers + info.grass) * field) id = b === 'savanna' ? B.DRY_TALL_GRASS : (b === 'taiga' || b === 'jungle') && r2 < 0.45 ? B.FERN : (b === 'forest' || b === 'birch' || b === 'swamp') && r2 < 0.14 ? B.FERN : B.TALL_GRASS;
         else if (b === 'swamp' && r < 0.6 && r2 < 0.05) id = r2 < 0.025 ? B.MUSHROOM_RED : B.MUSHROOM_BROWN;
         else if (r > 0.9995) id = B.PUMPKIN;
         else if (b === 'jungle' && r > 0.997) id = B.MELON;
@@ -553,7 +596,12 @@ export class World {
     const limb = (y0, ang, len, log) => {
       const ddx = Math.round(Math.cos(ang)), ddz = Math.round(Math.sin(ang)) || (ddx ? 0 : 1);
       let x = tx, y = y0, z = tz;
-      for (let i = 0; i < len; i++) { x += ddx; z += ddz; if (i % 2 === 1 || i === len - 1) y++; put(x, y, z, log, false); }
+      // Step one axis at a time so every log touches the previous one face to face.
+      for (let i = 0; i < len; i++) {
+        if (ddx) { x += ddx; put(x, y, z, log, false); }
+        if (ddz) { z += ddz; put(x, y, z, log, false); }
+        if (i % 2 === 1 || i === len - 1) { y++; put(x, y, z, log, false); }
+      }
       return [x, y, z];
     };
     const trunk = (h, log) => { for (let y = gy + 1; y <= gy + h; y++) put(tx, y, tz, log, false); put(tx, gy, tz, B.DIRT, false); };
@@ -574,7 +622,6 @@ export class World {
         trunk(h, B.LOG);
         canopy(tx, gy + h, tz, 2.4 + rnd(4) * 0.7, 1.9 + rnd(5) * 0.4, B.LEAVES);
         for (let i = 0; i < n; i++) { const e = limb(gy + h - 2 - (i % 2), a0 + i * (Math.PI * 2 / n) + rnd(6 + i) * 0.8, 2, B.LOG); canopy(e[0], e[1] + 1, e[2], 1.7 + rnd(8 + i) * 0.5, 1.4, B.LEAVES); }
-        if (rnd(12) < 0.4) put(tx + (rnd(13) < 0.5 ? 1 : -1), gy + 1, tz, B.LOG, false); // root flare
         break;
       }
       case 'birch': {
@@ -638,9 +685,14 @@ export class World {
         const h = 4 + Math.floor(rnd(1) * 2), dx = rnd(2) < 0.5 ? -1 : 1, dz = rnd(3) < 0.5 ? -1 : 1;
         for (let y = gy + 1; y <= gy + h - 2; y++) put(tx, y, tz, B.ACACIA_LOG, false);
         let x = tx, z = tz, y = gy + h - 2;
-        for (let i = 0; i < 3; i++) { x += dx; y++; if (i === 1) z += dz; put(x, y, z, B.ACACIA_LOG, false); }
-        for (let ddz = -3; ddz <= 3; ddz++) for (let ddx = -3; ddx <= 3; ddx++) if (Math.abs(ddx) + Math.abs(ddz) <= 4) put(x + ddx, y + 1, z + ddz, B.ACACIA_LEAVES, true);
-        for (let ddz = -1; ddz <= 1; ddz++) for (let ddx = -1; ddx <= 1; ddx++) put(x + ddx, y + 2, z + ddz, B.ACACIA_LEAVES, true);
+        // Leaning trunk, built as a connected staircase, ending in a wide flat umbrella crown.
+        for (let i = 0; i < 3; i++) {
+          x += dx; put(x, y, z, B.ACACIA_LOG, false);
+          if (i === 1) { z += dz; put(x, y, z, B.ACACIA_LOG, false); }
+          y++; put(x, y, z, B.ACACIA_LOG, false);
+        }
+        canopy(x, y + 1, z, 3.3, 1.1, B.ACACIA_LEAVES, 0.5);
+        canopy(x, y + 2, z, 1.8, 0.9, B.ACACIA_LEAVES, 0.3);
         put(tx, gy, tz, B.DIRT, false);
         break;
       }
@@ -779,7 +831,8 @@ export class World {
     const D = ch.data;
     for (let y = 0; y < H; y++) for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
       const id = D[(y * CS + z) * CS + x];
-      if (id && TYPE[id] === PLANT) emitCross(op, x, y, z, BLOCKS[id].side);
+      if (id && GRASSY.has(id) && y + 1 < H && D[((y + 1) * CS + z) * CS + x] === 0) emitBlades(op, x, y + 1, z, BLOCKS[id === B.DRY_GRASS ? B.DRY_TALL_GRASS : B.TALL_GRASS].side, ch.cx * CS + x, ch.cz * CS + z);
+      if (id && TYPE[id] === PLANT) { if (TUFTS.has(id)) emitTuft(op, x, y, z, BLOCKS[id].side, ch.cx * CS + x, ch.cz * CS + z); else emitCross(op, x, y, z, BLOCKS[id].side); }
     }
     this.setMesh(ch, 'mesh', op.geometry(), this.mats.opaque, 0);
     this.setMesh(ch, 'wmesh', wt.geometry(), this.mats.water, 1);

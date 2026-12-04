@@ -20,7 +20,7 @@ function figure() {
   const armR = new THREE.Group(); armR.position.set(-0.27, 2.25, 0); lean.add(armR); box(0.11, 1.55, 0.11, 0, -0.75, 0, black, armR);
   const head = new THREE.Group(); head.position.set(0, 2.34, 0); lean.add(head);
   box(0.46, 0.5, 0.46, 0, 0.25, 0, black, head);
-  const eL = box(0.11, 0.045, 0.02, 0.11, 0.27, 0.235, eye, head), eR = box(0.11, 0.045, 0.02, -0.11, 0.27, 0.235, eye, head);
+  const eL = box(0.13, 0.06, 0.02, 0.11, 0.27, 0.235, eye, head), eR = box(0.13, 0.06, 0.02, -0.11, 0.27, 0.235, eye, head);
   g.userData = { lean, head, armL, armR, eyes: [eL, eR], mats: [black, eye] };
   g.traverse(o => { if (o.isMesh) o.renderOrder = 1; });
   return g;
@@ -28,7 +28,7 @@ function figure() {
 
 export class Watchers {
   constructor(scene, ctx) {
-    this.scene = scene; this.ctx = ctx; this.list = []; this.cd = 25 + Math.random() * 30; this.enabled = true;
+    this.scene = scene; this.ctx = ctx; this.list = []; this.cd = 6 + Math.random() * 8; this.enabled = true;
   }
   clear() { for (const w of this.list) this.scene.remove(w.g); this.list = []; }
   get watching() { return this.list.some(w => w.state !== 'gone'); }
@@ -36,9 +36,9 @@ export class Watchers {
   update(dt, camera, night) {
     const world = this.ctx.world(), p = this.ctx.player();
     if (!world || !p) return;
-    if (!night || !this.enabled) { for (const w of this.list) this.vanish(w, true); this.list = this.list.filter(w => w.state !== 'gone'); this.cd = Math.max(this.cd, 10); return; }
+    if (!night || !this.enabled) { for (const w of this.list) this.vanish(w, true); this.list = this.list.filter(w => w.state !== 'gone'); this.cd = Math.max(this.cd, 6); return; }
     this.cd -= dt;
-    if (this.cd <= 0 && this.list.length === 0) { this.cd = 40 + Math.random() * 60; this.trySpawn(world, p); }
+    if (this.cd <= 0 && this.list.length === 0) { this.cd = 15 + Math.random() * 25; if (!this.trySpawn(world, p)) this.cd = 3; }   // no spot found: try again soon
     const look = new THREE.Vector3(); camera.getWorldDirection(look);
     for (const w of this.list) this.tick(w, dt, camera, look, p, world);
     this.list = this.list.filter(w => { if (w.state === 'gone') { this.scene.remove(w.g); return false; } return true; });
@@ -52,14 +52,18 @@ export class Watchers {
     if (r < 0.15) return this.spawnBehind(world, p);
     if (r < 0.3) return this.spawnField(world, p);
     // Find a tree trunk 18-40 blocks away.
-    for (let tries = 0; tries < 60; tries++) {
-      const a = Math.random() * Math.PI * 2, d = 18 + Math.random() * 22;
-      const x = Math.floor(p.pos.x + Math.cos(a) * d), z = Math.floor(p.pos.z + Math.sin(a) * d);
-      if (!world.isLoaded(x, z)) continue;
+    // Sample spots around the player and search a small patch around each one for a trunk.
+    for (let tries = 0; tries < 40; tries++) {
+      const a = Math.random() * Math.PI * 2, d = 13 + Math.random() * 20;
+      const x0 = Math.floor(p.pos.x + Math.cos(a) * d), z0 = Math.floor(p.pos.z + Math.sin(a) * d);
+      if (!world.isLoaded(x0, z0)) continue;
+      for (let k = 0; k < 49; k++) {
+      const x = x0 + (k % 7) - 3, z = z0 + Math.floor(k / 7) - 3;
       for (let y = Math.floor(p.pos.y) + 8; y > Math.floor(p.pos.y) - 10; y--) {
         if (LOGS.has(world.getBlock(x, y, z)) && LOGS.has(world.getBlock(x, y + 1, z)) && LOGS.has(world.getBlock(x, y + 2, z)) && !LOGS.has(world.getBlock(x, y - 1, z)) && world.getBlock(x, y - 1, z)) {
           return this.add({ kind: 'tree', tree: V3(x + 0.5, y, z + 0.5), side: Math.random() < 0.5 ? 1 : -1 });
         }
+      }
       }
     }
   }
@@ -110,7 +114,7 @@ export class Watchers {
     const looked = this.lookedAt(w, camera, look);
     if (w.kind === 'tree') {
       // Walk up to the tree: nothing there.
-      if (dist < 11) return this.vanish(w, true);
+      if (dist < 8) return this.vanish(w, true);
       w.t -= dt;
       if (w.state === 'hidden') { w.off = Math.max(0, w.off - dt * 6); if (w.t <= 0) { w.state = 'peek'; w.t = 6 + Math.random() * 10; } }
       else if (w.state === 'peek') {

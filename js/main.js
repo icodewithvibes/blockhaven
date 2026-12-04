@@ -182,7 +182,7 @@ const mobs = new MobManager(scene, {
     return l;
   },
   night: () => dayAmount() < 0.3,
-  hostiles: () => G.mode === 'survival' && dayAmount() < 0.22 && G.dim === 'earth',
+  hostiles: () => dayAmount() < 0.22 && G.dim === 'earth',   // creative too: they chase you, but only survival takes damage
   noAnimals: () => G.dim !== 'earth',
   onKill: m => talk.onKill(m.type),
   safeZone: (x, z) => inVillage(G.world, x, z),
@@ -1398,10 +1398,10 @@ function resize() {
 window.addEventListener('resize', resize);
 
 const waterFog = new THREE.Color(), waterNight = new THREE.Color(0.01, 0.04, 0.08);
-const skyDay = new THREE.Color(0.55, 0.76, 1.0), skyNight = new THREE.Color(0.02, 0.03, 0.08), skyWater = new THREE.Color(0.02, 0.36, 0.56);
+const skyDay = new THREE.Color(0.55, 0.76, 1.0), skyNight = new THREE.Color(0.05, 0.08, 0.17), skyWater = new THREE.Color(0.02, 0.36, 0.56);
 const sunset = new THREE.Color(1.0, 0.52, 0.28);
-const topDay = new THREE.Color(0.16, 0.4, 0.95), topNight = new THREE.Color(0.005, 0.008, 0.03), topDusk = new THREE.Color(0.25, 0.25, 0.55);
-const sunWarm = new THREE.Color(1, 0.96, 0.86), sunDusk = new THREE.Color(1, 0.5, 0.22), moonCol = new THREE.Color(0.32, 0.38, 0.6);
+const topDay = new THREE.Color(0.16, 0.4, 0.95), topNight = new THREE.Color(0.012, 0.025, 0.075), topDusk = new THREE.Color(0.25, 0.25, 0.55);
+const sunWarm = new THREE.Color(1, 0.96, 0.86), sunDusk = new THREE.Color(1, 0.5, 0.22), moonCol = new THREE.Color(0.55, 0.65, 0.95);
 const skyTop = new THREE.Color(), sunCol = new THREE.Color(), sunDirV = new THREE.Vector3();
 let skyT = 0;
 function updateSky(dt = 0) {

@@ -25,7 +25,13 @@ export class Sky {
           vec3 c = floor(d * 140.0);
           float s = h(c);
           float star = step(0.9965, s) * (0.6 + 0.4 * sin(uTime * (2.0 + s * 9.0) + s * 40.0));
-          col += vec3(star) * (1.0 - uDay) * smoothstep(0.0, 0.25, d.y);
+          col += vec3(star) * mix(vec3(1.0), vec3(0.75, 0.85, 1.2), s * 3.0 - 2.0) * (1.0 - uDay) * smoothstep(0.0, 0.25, d.y);
+          // The moon opposite the sun, with a soft halo, and a faint milky band across the night sky.
+          float nite = 1.0 - uDay, md = max(dot(d, -uSunDir), 0.0);
+          col += vec3(0.78, 0.84, 1.0) * (smoothstep(0.99925, 0.9996, md) * 1.5 + pow(md, 60.0) * 0.22 + pow(md, 8.0) * 0.07) * nite;
+          float band = exp(-pow(dot(d, normalize(vec3(0.35, 0.45, 0.82))) * 3.5, 2.0));
+          float dust = h(floor(d * 70.0)) * 0.5 + h(floor(d * 23.0)) * 0.5;
+          col += vec3(0.3, 0.33, 0.55) * band * (0.5 + 0.6 * dust) * 0.09 * nite * smoothstep(0.0, 0.3, d.y);
           gl_FragColor = vec4(col, 1.0);
         }`,
     }));
