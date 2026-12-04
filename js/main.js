@@ -26,6 +26,7 @@ import { Talk } from './talk.js';
 import { Arena } from './pvp.js';
 import { Friends } from './friends.js';
 import { Minimap } from './minimap.js';
+import { Ufos } from './ufo.js';
 import { SpaceView, PLANETS, SPACE_Y, GRAVITY, DIM_NAMES, alienPos, alienSpots, alienProfile, alienTree } from './space.js';
 
 THREE.ColorManagement.enabled = false;
@@ -131,15 +132,15 @@ const powerCtx = {
   toast: m => toast(m),
   ghost: () => afterImages.spawn(localModel, myColor()),
   scene,
-  mobRay: (o, d, max) => { let best = null; for (const h of [mobs.raycast(o, d, max), bosses.raycast(o, d, max), arena.ray(o, d, max)]) if (h && (!best || h.dist < best.dist)) best = h; return best; },
+  mobRay: (o, d, max) => { let best = null; for (const h of [mobs.raycast(o, d, max), bosses.raycast(o, d, max), arena.ray(o, d, max), ufos.raycast(o, d, max)]) if (h && (!best || h.dist < best.dist)) best = h; return best; },
   mobsNear: (x, y, z, r) => {
     const out = [];
     for (const m of mobs.mobs.values()) if (m.deadT < 0 && Math.hypot(m.pos.x - x, m.pos.y + (m.h || 1) / 2 - y, m.pos.z - z) < r + 0.4) out.push(m);
-    return out.concat(bosses.near(x, y, z, r), arena.near(x, y, z, r));
+    return out.concat(bosses.near(x, y, z, r), arena.near(x, y, z, r), ufos.near(x, y, z, r));
   },
-  hitMob: (m, dmg, knock, from) => m.isPlayer ? arena.hit(m, dmg, knock, from) : (m.isBoss ? bossAct : mobAct)(m, 'hit', { dmg, knock, from }),
-  statusMob: (m, st, t) => m.isPlayer ? arena.status(m, st, t) : (m.isBoss ? bossAct : mobAct)(m, 'status', { s: st, t }),
-  pullMob: (m, to) => { if (m.isPlayer) arena.pull(m, to); else if (!m.isBoss) mobAct(m, 'pull', { to: [to.x, to.y, to.z] }); },
+  hitMob: (m, dmg, knock, from) => m.ufoCrew ? ufos.hit(m, dmg, from) : m.isPlayer ? arena.hit(m, dmg, knock, from) : (m.isBoss ? bossAct : mobAct)(m, 'hit', { dmg, knock, from }),
+  statusMob: (m, st, t) => m.ufoCrew ? null : m.isPlayer ? arena.status(m, st, t) : (m.isBoss ? bossAct : mobAct)(m, 'status', { s: st, t }),
+  pullMob: (m, to) => { if (m.isPlayer) arena.pull(m, to); else if (!m.isBoss && !m.ufoCrew) mobAct(m, 'pull', { to: [to.x, to.y, to.z] }); },
   canAct: () => arena.canAct(),
   hurtMobsNear: (x, y, z, r, dmg, knock) => { for (const m of powerCtx.mobsNear(x, y, z, r)) powerCtx.hitMob(m, dmg, knock, [x, y, z]); },
   timeScale: v => { G.timeScale = v; },
@@ -516,6 +517,7 @@ function saveWorld() {
   const dims = { ...G.dimEdits, [G.dim]: G.world.serializeEdits() };
   data.edits = dims.earth || []; delete dims.earth; delete dims.space; data.dims = dims;
   // Saved while floating in space? You'll come back falling gently toward home.
+  const ufoSpot = G.dim !== 'space' && ufos.safeSpot(G.world); if (ufoSpot) Object.assign(data.player, ufoSpot); // saved aboard a UFO: land on the ground below
   if (G.dim === 'space') { const e = G.earthPos || { x: 8, z: 8 }; data.dim = 'earth'; data.player.x = e.x; data.player.y = SPACE_Y - 20; data.player.z = e.z; data.reentry = true; }
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch { toast('Could not save (storage full)'); }
 }
@@ -524,7 +526,7 @@ function startWorld(o) {
   if (G.world) G.world.dispose();
   G.seed = o.seed >>> 0; G.mode = o.mode || 'creative'; G.time = o.time ?? 0.3;
   G.dim = o.dim && o.dim !== 'space' ? o.dim : 'earth'; G.dimEdits = { ...(o.dims || {}), earth: o.edits || [] }; G.dimMobs = {}; G.earthPos = o.earthPos || null; G.reentry = !!o.reentry; G.reentryT = 0; G.transT = 0;
-  talk.close(); talk.load(o.talk); journey.load(o.journey); setMask(!!o.mask, true);
+  talk.close(); talk.load(o.talk); journey.load(o.journey); ufos.reset(); setMask(!!o.mask, true);
   G.world = new World(G.seed, scene, mats, G.dim);
   G.world.renderDist = settings.renderDist;
   G.world.loadEdits(G.dimEdits[G.dim]);
@@ -850,6 +852,7 @@ document.addEventListener('keydown', e => {
     if (k === 'e') { openInventory(); e.preventDefault(); return; }
     if (k === 't' || k === '/') { openChat(k === '/' ? '/' : ''); e.preventDefault(); return; }
     if (k === 'v') cycleCamera();
+    if (k === 'h') ufos.key();
     if (k === 'b') doomBolt();
     if (k === 'q') { G.keyPlace = true; G.placeCD = 0; }
     const slot = ABIL_KEYS[k]; if (slot !== undefined) powers.press(slot);
@@ -1591,15 +1594,16 @@ function frame(now) {
     const active = G.state === 'playing' && (document.pointerLockElement === canvas || G.testInput);
     const input = arena.filterInput(active ? (G.testKeys || readInput()) : { fwd: 0, strafe: 0, jump: false, sneak: false, sprint: false });
     arena.update(dt);
+    if (G.state === 'playing') ufos.drive(dt, input); // walking around inside a UFO, or flying one
     if (w.isLoaded(p.pos.x, p.pos.z) && G.state === 'playing') {
       if (G.mode !== 'creative' && !p.canFly) p.flying = false;
       if (G.mode === 'survival' && !surv.canSprint()) { input.sprint = false; p.sprint = false; }
       rocketThrust(dt, input); reentry(dt);
       powers.update(dt, input);
-      if (!(G.riding && updateRiding(dt, input))) p.update(dt, w, input, G.mode === 'survival');
+      if (!ufos.aboard && !(G.riding && updateRiding(dt, input))) p.update(dt, w, input, G.mode === 'survival');
       if (p.pos.y < -40) { if (G.mode === 'survival') damage(100); else { p.pos.y = H; p.vel.set(0, 0, 0); } }
     }
-    if (G.dim === 'space' && G.state === 'playing') spaceFly(dt, input);
+    if (G.dim === 'space' && G.state === 'playing' && !ufos.aboard) spaceFly(dt, input);
     checkSpace(dt);
     talk.update(dt); updateBubbles(dt); chatter(dt); renderQuests(dt); journey.update(dt);
     updateInteraction(dt);
@@ -1618,9 +1622,10 @@ function frame(now) {
     heldT -= dt; if (heldT <= 0) $('heldName').style.opacity = 0;
   }
 
-  updateCamera();
+  updateCamera(); ufos.camera(camera, G.camMode, eyePos(new THREE.Vector3()));
   updateSky(dt);
-  spaceView.update(dt, camera, G.dim, { alt: G.dim === 'earth' ? G.alt || 0 : 0, night: dayAmount() < 0.25 && G.state === 'playing', onUfo: () => { toast(pick(UFO_HI)); playTone(320, 0.25, 'sine', 0.06); setTimeout(() => playTone(240, 0.35, 'sine', 0.06), 260); }, onEarthUfo: () => { if (!talk.state.flags.sawUfo) { talk.state.flags.sawUfo = true; setTimeout(() => toast('...what is THAT in the sky?'), 3000); } } });
+  spaceView.update(dt, camera, G.dim, { alt: G.dim === 'earth' ? G.alt || 0 : 0 });
+  ufos.update(dt, camera, { alt: G.dim === 'earth' ? G.alt || 0 : 0, night: dayAmount() < 0.25 });
   updateSpaceHud();
   // Local model (visible in 3rd person, always animated so it's ready).
   localModel.root.visible = G.camMode !== 0;
@@ -1783,7 +1788,6 @@ function itemMesh(id) {
 }
 // ---------------- Talking, speech bubbles & quests ----------------
 const pick = a => a[Math.floor(Math.random() * a.length)];
-const UFO_HI = ['*a UFO honks at you* ...whats the word, demon!', '*the UFO blinks its lights at you. It looks friendly.*', '*a UFO zooms past. Someone inside waves.*', '*bwoop bwoop* (that was a UFO saying hi)'];
 function questSound(big) { playTone(big ? 784 : 660, 0.12, 'triangle', 0.06); setTimeout(() => playTone(big ? 1175 : 990, 0.18, 'triangle', 0.06), 110); if (big) setTimeout(() => playTone(1568, 0.25, 'triangle', 0.05), 230); }
 const baseCtx = {
   toast, questSound, nameOf, say: (m, t) => say(m, t),
@@ -1795,7 +1799,7 @@ const alienCtx = {
   goHome: () => setTimeout(() => returnEarth(), 60),
 };
 const talk = new Talk({
-  ...baseCtx, alienProfile, alienTree: (m, pr, T) => alienTree(m, pr, T, alienCtx), alienPos: () => alienPos(G.seed, G.dim === 'earth' ? G.world : null),
+  ...baseCtx, alienProfile: m => (m.ufoCrew ? ufos.profile(m) : alienProfile(m)), alienTree: (m, pr, T) => (m.ufoCrew ? ufos.tree(m, T, { ...alienCtx, flash: () => { fx.flash = Math.max(fx.flash, 0.5); playTone(1800, 0.05, 'square', 0.03); } }) : alienTree(m, pr, T, alienCtx)), alienPos: () => alienPos(G.seed, G.dim === 'earth' ? G.world : null),
   releasePointer: () => { if (document.pointerLockElement) { G.expectUnlock = true; document.exitPointerLock(); } },
   relock: () => { if (G.state === 'playing') lockPointer(); },
   blip: (m, small) => { const al = m && m.type === 'alien'; playTone((al ? 520 : m && m.kid ? 640 : 260) + Math.random() * (al ? 260 : 90), small ? 0.035 : 0.07, al ? 'sine' : 'square', small ? 0.022 : 0.035); },
@@ -1831,7 +1835,7 @@ function say(m, text) {
 function updateBubbles(dt) {
   for (let i = bubbles.length - 1; i >= 0; i--) {
     const b = bubbles[i], m = b.m; b.t -= dt;
-    if (b.t <= 0 || m.deadT >= 0 || !mobs.mobs.has(m.id) || (talk.open && talk.mob === m)) { b.el.remove(); bubbles.splice(i, 1); continue; }
+    if (b.t <= 0 || m.deadT >= 0 || (!mobs.mobs.has(m.id) && !m.ufoCrew) || (talk.open && talk.mob === m)) { b.el.remove(); bubbles.splice(i, 1); continue; }
     const v = tmpB.set(m.pos.x, m.pos.y + m.info.h * (m.kid ? 0.62 : 1) + 0.45, m.pos.z).project(camera);
     const vis = v.z < 1 && camera.position.distanceTo(m.pos) < 22;
     b.el.style.display = vis ? '' : 'none';
@@ -1865,6 +1869,12 @@ function renderQuests(dt) {
 
 // ---------------- Space travel ----------------
 const spaceView = new SpaceView(scene);
+// UFOs: different designs with real interiors, crews with personalities, and ships you can hijack and fly.
+const ufos = new Ufos(scene, {
+  player: () => G.player, world: () => G.world, dim: () => G.dim, state: () => G.state, talkOpen: () => talk.open, talkMob: () => (talk.open ? talk.mob : null),
+  flags: () => talk.state.flags, toast, say: (m, t) => say(m, t), blip: m => talk.ctx.blip(m), tone: playTone, fx, questSound,
+  give: (id, n) => giveOrDrop({ id, count: n }), hurt: (n, from) => hurtLocal(n, from, 3), fovKick: n => { G.fovKick = Math.max(G.fovKick, n); },
+});
 const spaceBlack = new THREE.Color(0x020308), rubraSky = new THREE.Color(0x2a0e08), moonFog = new THREE.Color(0x07070a);
 function fadeFlash() { const f = $('fade'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go'); }
 function switchDim(dim, pos, o = {}) {
@@ -2002,5 +2012,5 @@ function updateSpaceHud() {
 
 // ---------------- Boot ----------------
 applySettings();
-window.__bh.setSkin = (c, slim) => setMySkin(c, !!slim, false); window.__bh.powers = powers; window.__bh.bosses = bosses; window.__bh.watchers = watchers; window.__bh.sky = sky; window.__bh.lootChest = lootChest; window.__bh.mobs = mobs; window.__bh.fx = fx; window.__bh.localModel = localModel; window.__bh.openInventory = openInventory; window.__bh.surv = surv; window.__bh.talk = talk; window.__bh.talkTo = m => talkTo(m); window.__bh.switchDim = switchDim; window.__bh.spaceView = spaceView; window.__bh.craftGrid = craftGrid; window.__bh.setMask = setMask; window.__bh.doomBolt = doomBolt; window.__bh.clickSlot = (k, b, sh) => { clickSlot(k, b, sh); G.inv.touch(); renderInventory(); };
+window.__bh.setSkin = (c, slim) => setMySkin(c, !!slim, false); window.__bh.powers = powers; window.__bh.bosses = bosses; window.__bh.watchers = watchers; window.__bh.sky = sky; window.__bh.lootChest = lootChest; window.__bh.mobs = mobs; window.__bh.fx = fx; window.__bh.localModel = localModel; window.__bh.openInventory = openInventory; window.__bh.surv = surv; window.__bh.talk = talk; window.__bh.talkTo = m => talkTo(m); window.__bh.switchDim = switchDim; window.__bh.spaceView = spaceView; window.__bh.ufos = ufos; window.__bh.craftGrid = craftGrid; window.__bh.setMask = setMask; window.__bh.doomBolt = doomBolt; window.__bh.clickSlot = (k, b, sh) => { clickSlot(k, b, sh); G.inv.touch(); renderInventory(); };
 initSkin().then(() => { refreshTitle(); refreshPowerUI(); showScreen('scrTitle'); requestAnimationFrame(frame); });

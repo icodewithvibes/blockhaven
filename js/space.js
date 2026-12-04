@@ -387,7 +387,7 @@ function chillAlien(m, T, ctx) {
   return hub((first ? '' : '') + pick(a.hi));
 }
 
-// ---------- visuals: stars, planets, UFOs ----------
+// ---------- visuals: stars and planets (the UFOs live in ufo.js) ----------
 function planetTexture(kind) {
   const W = 128, Hh = 64, c = document.createElement('canvas'); c.width = W; c.height = Hh;
   const g = c.getContext('2d'), img = g.createImageData(W, Hh), d = img.data;
@@ -423,23 +423,6 @@ const PLANET_FS = `uniform sampler2D map; uniform vec3 sunDir; uniform vec3 atmo
     vec3 col = c * (0.14 + 1.0 * l) + atmo * rim * (0.25 + l);
     gl_FragColor = vec4(col, 1.0); }`;
 
-function makeSaucer() {
-  const g = new THREE.Group();
-  const metal = new THREE.MeshLambertMaterial({ color: 0xa8b4c4 }), dark = new THREE.MeshLambertMaterial({ color: 0x55606e });
-  const disc = new THREE.Mesh(new THREE.CylinderGeometry(5, 6, 1.2, 16), metal); g.add(disc);
-  const bot = new THREE.Mesh(new THREE.CylinderGeometry(6, 3, 1.4, 16), dark); bot.position.y = -1.3; g.add(bot);
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(2.6, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x7affd0, transparent: true, opacity: 0.55 })); dome.position.y = 0.6; g.add(dome);
-  const lights = [];
-  for (let i = 0; i < 10; i++) {
-    const a = i / 10 * Math.PI * 2, l = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.4, 0.7), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-    l.position.set(Math.cos(a) * 5.6, -0.2, Math.sin(a) * 5.6); g.add(l); lights.push(l);
-  }
-  const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 7, 40, 16, 1, true), new THREE.MeshBasicMaterial({ color: 0x9affc8, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
-  beam.position.y = -21; beam.visible = false; g.add(beam);
-  g.userData = { lights, beam };
-  return g;
-}
-
 export class SpaceView {
   constructor(scene) {
     this.scene = scene; this.t = 0;
@@ -469,16 +452,6 @@ export class SpaceView {
     }
     const ring = new THREE.Mesh(new THREE.RingGeometry(1.3, 2.1, 64), new THREE.MeshBasicMaterial({ color: 0xc8b0ff, transparent: true, opacity: 0.45, side: THREE.DoubleSide, fog: false }));
     ring.rotation.x = Math.PI / 2.4; this.planets.velorum.add(ring);
-    // UFOs cruising around in space.
-    this.ufos = [];
-    for (let i = 0; i < 7; i++) {
-      const u = makeSaucer(); u.visible = false; scene.add(u);
-      const home = i < 3 ? PLANETS.moon : i < 5 ? PLANETS.rubra : PLANETS.earth;
-      this.ufos.push({ g: u, home, a: Math.random() * 6.28, rad: home.r + 60 + Math.random() * 140, sp: (0.05 + Math.random() * 0.08) * (Math.random() < 0.5 ? -1 : 1), tilt: Math.random() * 0.8 - 0.4, greeted: false });
-    }
-    // The Earth UFO: shows up some nights and drifts over you with its beam on.
-    this.earthUfo = makeSaucer(); this.earthUfo.visible = false; scene.add(this.earthUfo);
-    this.earthUfoT = 60 + Math.random() * 60; this.earthUfoRun = null;
     this.tmp = new THREE.Vector3();
   }
   // dim: 'earth' | 'space' | 'moon' | 'rubra'. alt: 0..1 how far up the Earth sky the player is.
@@ -501,40 +474,5 @@ export class SpaceView {
       }
       m.visible = false;
     }
-    for (const u of this.ufos) {
-      u.g.visible = inSpace;
-      if (!inSpace) continue;
-      u.a += u.sp * dt;
-      const c = u.home.c;
-      u.g.position.set(c.x + Math.cos(u.a) * u.rad, c.y + Math.sin(u.a * 1.7) * 30 + Math.sin(u.a) * u.rad * u.tilt, c.z + Math.sin(u.a) * u.rad);
-      u.g.rotation.y += dt * 1.5;
-      this.blink(u.g, 0);
-      const d = u.g.position.distanceTo(cam);
-      if (d < 90 && !u.greeted) { u.greeted = true; o.onUfo && o.onUfo(u); }
-      if (d > 400) u.greeted = false;
-    }
-    this.updateEarthUfo(dt, cam, dim === 'earth' && o.night && !o.alt, o);
-  }
-  blink(g, off) { const L = g.userData.lights; for (let i = 0; i < L.length; i++) { const k = (Math.floor(this.t * 6) + i + off) % L.length; L[i].material.color.setHSL(((this.t * 0.2 + i / L.length) % 1), 1, k < 3 ? 0.75 : 0.35); } }
-  updateEarthUfo(dt, cam, allowed, o) {
-    const u = this.earthUfo;
-    if (!this.earthUfoRun) {
-      u.visible = false;
-      if (!allowed) return;
-      this.earthUfoT -= dt; if (this.earthUfoT > 0) return;
-      this.earthUfoT = 140 + Math.random() * 200;
-      const a = Math.random() * Math.PI * 2, side = (Math.random() - 0.5) * 60;
-      const dir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a)), perp = new THREE.Vector3(-dir.z, 0, dir.x);
-      const start = cam.clone().addScaledVector(dir, -160).addScaledVector(perp, side); start.y = Math.max(cam.y + 35, 96);
-      this.earthUfoRun = { p: start, dir, t: 0, hover: 0 };
-      o.onEarthUfo && o.onEarthUfo();
-    }
-    const R = this.earthUfoRun; R.t += dt;
-    const near = R.p.distanceTo(this.tmp.set(cam.x, R.p.y, cam.z));
-    // It slows down and hovers over you for a moment, beam on, then zips off.
-    if (near < 30 && R.hover < 4) { R.hover += dt; u.userData.beam.visible = true; } else { u.userData.beam.visible = false; R.p.addScaledVector(R.dir, (R.hover >= 4 ? 70 : 22) * dt); }
-    u.visible = true; u.position.copy(R.p); u.position.y += Math.sin(R.t * 2) * 0.6; u.rotation.y += dt * 2; u.rotation.z = Math.sin(R.t) * 0.08;
-    this.blink(u, 0);
-    if (R.t > 30 || (!allowed && R.t > 2)) { this.earthUfoRun = null; u.visible = false; }
   }
 }
