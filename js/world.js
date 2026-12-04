@@ -243,6 +243,12 @@ export function makeBlockMaterials(tex) {
         vec3 mg = mix(vec3(ln), col, 0.6) * vec3(0.86, 0.93, 1.26) + vec3(0.008, 0.014, 0.034);
         col = mix(col, mg, nite);
       }
+      // Highlight shoulder: bright sunlit sand, snow, quartz and white blocks roll off smoothly instead of
+      // clipping to flat white, so their texture and colour survive in full sun (glowing blocks and water keep their punch).
+      if (!water && vFlag != 5.0) {
+        float pk = max(col.r, max(col.g, col.b));
+        if (pk > 0.6) col *= (0.6 + 0.32 * (1.0 - exp(-(pk - 0.6) / 0.32))) / pk;
+      }
       // Low mist settling in valleys and over water in the distance.
       if (uUnder < 0.5 && vFlag != 5.0) {
         float mist = exp(-max(vWorld.y - uSeaY, 0.0) * 0.1) * smoothstep(12.0, uFogFar * 0.9, vDist) * 0.26;

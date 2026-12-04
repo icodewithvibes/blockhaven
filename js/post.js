@@ -21,7 +21,11 @@ export class SunShadow {
     const sh = this.mats.shared;
     sh.uShadowOn.value = strength;
     if (strength <= 0.01) return;
-    if ((this.frame++ & 1) && this.lastDir && this.lastDir.distanceToSquared(sunDir) < 1e-6) return; // every other frame
+    // The sun creeps a tiny bit every frame, so only redraw the shadow map every third frame (or at once if the
+    // sun jumps, e.g. sleeping or time commands). The map stays world-anchored, so the lag is invisible.
+    const f = this.frame++ % 3;
+    if (f !== 0 && this.lastDir && this.lastDir.distanceToSquared(sunDir) < 1e-4 && this.lastC && this.lastC.distanceToSquared(center) < 9) return;
+    this.lastC = (this.lastC || new THREE.Vector3()).copy(center);
     const c = this.cam, texel = this.span / this.size;
     const d = sunDir.clone().normalize();
     // Build a stable light basis, then snap the center in light space.

@@ -21,6 +21,7 @@ import { Sky } from './sky.js';
 import { SunShadow, Post } from './post.js';
 import { BossManager, BOSS_INFO } from './bosses.js';
 import { Watchers } from './watchers.js';
+import { Ambient } from './ambient.js';
 import { chestLoot, doomPos, ITEM_DOOM_SHARD, structuresIn, villagePlan, inVillage } from './structures.js';
 import { hash3 } from './noise.js';
 import { Talk } from './talk.js';
@@ -233,6 +234,7 @@ const bosses = new BossManager(scene, {
   bossDefeated: type => { net.sendCustom({ t: 'bossdown', type }); onBossDown(type); },
 });
 const watchers = new Watchers(scene, { world: () => G.world, player: () => G.player });
+const ambient = new Ambient(scene, { world: () => G.world });   // fireflies + shooting stars at night
 function bossSay(text) { addChat(null, text); toast(text); }
 function onBossDown(type) {
   journey.bossDown(type);
@@ -1601,6 +1603,7 @@ function frame(now) {
     mobs.update(dts, camera.position);
     bosses.update(dts);
     watchers.update(dt, camera, dayAmount() < 0.2 && G.state === 'playing' && G.dim === 'earth');
+    ambient.update(dt, camera, dayAmount(), G.state === 'playing' && G.dim === 'earth' && !G.player.headInWater);
     if (G.state === 'playing') { renderAbilities(dt); renderBossBar(); updateBiome(dt); }
     if (net.role === 'host') { G.mobNetT = (G.mobNetT || 0) + dt; if (G.mobNetT > 0.12) { G.mobNetT = 0; net.broadcast({ t: 'mobs', l: mobs.snapshot() }); } }
     if (G.inv.version !== hotVer) renderHotbar();
