@@ -11,14 +11,19 @@ A light, online voxel sandbox built to run well on Chromebooks (ARM Mali GPUs, W
 - Structures with treasure chests and secrets: towers, desert temples, jungle hives, stone circles, buried dungeons and libraries.
 - Animals that graze, sleep at night, move in herds, stampede, and run from sprinting players; they can be fed, bred, sheared and ridden.
 - Something watches from the tree line at night.
-- Classic blocky menus, a pixel font, and an in-game guide (Controls, Heroes, World, Bosses, Secrets).
+- Villages with named villagers who each have a personality, a job, rumors and side quests (fetch and hunt), with a quest tracker.
+- Real survival: hunger, air bubbles, tool tiers and durability, mining speeds, farming, cooking, and night creatures (Shades and Thornbacks).
+- Crafting on 2×2 and 3×3 grids with a searchable recipe book, plus furnaces. Creative mode has a full block index with tabs and search.
+- Shaders graphics: sun shadows, bloom, god rays and tone mapping, tuned for Chromebooks.
+- The sky isn't the limit. (Ask around.)
+- Classic blocky menus, a pixel font, and an in-game guide (Controls, Heroes, World, Survival, People, Bosses, Secrets).
 - Every option lives in on-screen menus: settings, FPS counter, render distance, resolution scale, FPS cap.
 - Standard 64×64 and legacy 64×32 skins: upload, paste, drag-and-drop, or load from a URL.
 - Creative and survival modes, inventory and crafting, chat.
 - Online play, peer-to-peer over WebRTC (PeerJS). One player opens the world to friends and shares the 5-letter code.
 
 ## Controls
-WASD move · Space jump / fly up · Shift sneak / fly down · R or double-tap W sprint · F G C X hero abilities · E inventory · T chat · V camera · Esc menu.
+WASD move · Space jump / fly up · Shift sneak / fly down · R or double-tap W sprint · F G C X hero abilities · E inventory, crafting, block index · click a villager to talk · T chat · V camera · Esc menu.
 
 Chromebook touchpads: press **Z** to switch between Break and Place mode, so a normal click places blocks and uses things. Alt+click and Q also place.
 

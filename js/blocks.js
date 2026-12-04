@@ -17,6 +17,9 @@ export const TILES = [
   'mossy_cobble', 'stone_brick', 'cracked_brick', 'mossy_brick', 'chiseled', 'gold_ore', 'diamond_ore', 'obsidian',
   'doom_steel', 'doom_trim', 'chest_side', 'chest_top', 'altar_golem', 'altar_queen', 'altar_doom', 'altar_top',
   'bookshelf', 'gold_block', 'diamond_block', 'lantern',
+  // villages, crafting & space
+  'crafting_top', 'crafting_side', 'furnace_side', 'farmland', 'wheat', 'hay_top', 'hay_side', 'path_top',
+  'moon_rock', 'moon_dust', 'crystal', 'alien_metal', 'mars_sand', 'mars_rock', 'torch', 'sprout',
 ];
 const T = Object.fromEntries(TILES.map((n, i) => [n, i]));
 
@@ -35,6 +38,8 @@ export const B = {
   MOSSY_COBBLE: 59, STONE_BRICK: 60, CRACKED_BRICK: 61, MOSSY_BRICK: 62, CHISELED: 63, GOLD_ORE: 64, DIAMOND_ORE: 65,
   OBSIDIAN: 66, DOOM_STEEL: 67, DOOM_TRIM: 68, CHEST: 69, ALTAR_GOLEM: 70, ALTAR_QUEEN: 71, ALTAR_DOOM: 72,
   BOOKSHELF: 73, GOLD_BLOCK: 74, DIAMOND_BLOCK: 75, LANTERN: 76, GHOST_BRICK: 77,
+  CRAFTING_TABLE: 78, FURNACE: 79, FARMLAND: 80, WHEAT: 81, HAY: 82, PATH: 83,
+  MOON_ROCK: 84, MOON_DUST: 85, CRYSTAL: 86, ALIEN_METAL: 87, MARS_SAND: 88, MARS_ROCK: 89, TORCH: 90, SPROUT: 91,
 };
 
 export const BLOCKS = [];
@@ -133,6 +138,21 @@ def(B.LANTERN, 'Lantern', 'lantern', { hardness: 0.5, emissive: true, sound: 'gl
 // Looks exactly like stone bricks, but you can walk straight through it. Secret doors!
 def(B.GHOST_BRICK, 'Secret Wall', 'stone_brick', { solid: false, hardness: 0.5, hidden: true });
 
+def(B.CRAFTING_TABLE, 'Crafting Table', ['crafting_top', 'planks', 'crafting_side'], { hardness: 2, sound: 'wood' });
+def(B.FURNACE, 'Furnace', ['cobble', 'cobble', 'furnace_side'], { hardness: 3.5 });
+def(B.FARMLAND, 'Farmland', ['farmland', 'dirt', 'dirt'], { hardness: 0.7, drop: B.DIRT, sound: 'grass' });
+plant(B.WHEAT, 'Wheat', 'wheat');
+def(B.HAY, 'Hay Bale', ['hay_top', 'hay_top', 'hay_side'], { hardness: 0.6, sound: 'grass' });
+def(B.PATH, 'Dirt Path', ['path_top', 'dirt', 'dirt'], { hardness: 0.7, drop: B.DIRT, sound: 'grass' });
+def(B.MOON_ROCK, 'Moon Rock', 'moon_rock', { hardness: 2.5 });
+def(B.MOON_DUST, 'Moon Dust', ['moon_dust', 'moon_rock', 'moon_dust'], { hardness: 0.8, sound: 'grass' });
+def(B.CRYSTAL, 'Alien Crystal', 'crystal', { hardness: 1.5, emissive: true, sound: 'glass' });
+def(B.ALIEN_METAL, 'Alien Alloy', 'alien_metal', { hardness: 5 });
+def(B.MARS_SAND, 'Red Planet Sand', 'mars_sand', { hardness: 0.6, sound: 'grass' });
+def(B.MARS_ROCK, 'Red Planet Rock', 'mars_rock', { hardness: 2.5 });
+plant(B.TORCH, 'Torch', 'torch', { hardness: 0.05, sound: 'wood' });
+plant(B.SPROUT, 'Wheat Sprout', 'sprout', { drop: 0 });
+
 // Fast lookup tables used by the mesher and physics.
 export const TYPE = new Int8Array(256).fill(-1);
 export const SOLID = new Uint8Array(256);
@@ -145,5 +165,5 @@ OPQ[0] = 0;
 
 export const IS_PLANT = id => TYPE[id] === PLANT;
 export const IS_LEAVES = id => id === B.LEAVES || id === B.BIRCH_LEAVES || id === B.SPRUCE_LEAVES || id === B.JUNGLE_LEAVES || id === B.ACACIA_LEAVES;
-const NOT_IN_CREATIVE = new Set([B.ALTAR_GOLEM, B.ALTAR_QUEEN, B.ALTAR_DOOM, B.GHOST_BRICK]);
+const NOT_IN_CREATIVE = new Set([B.ALTAR_GOLEM, B.ALTAR_QUEEN, B.ALTAR_DOOM, B.GHOST_BRICK, B.SPROUT]);
 export const CREATIVE_LIST = BLOCKS.filter(b => b && b.id !== 0 && !NOT_IN_CREATIVE.has(b.id)).map(b => b.id);

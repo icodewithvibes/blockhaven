@@ -285,12 +285,27 @@ export class PlayerModel {
       // Leap: both arms raised overhead, knees tucked.
       P.rightArm.rotation.set(-Math.PI + 0.35, 0, -0.25); P.leftArm.rotation.set(-Math.PI + 0.35, 0, 0.25);
       P.rightLeg.rotation.x = -0.9; P.leftLeg.rotation.x = -0.5;
+    } else if (pose === 'swing') {
+      // Web swing: right arm locked up on the web line, left arm out for balance, knees tucked, body swaying with the arc.
+      P.rightArm.rotation.set(-Math.PI + 0.25, 0, -0.15);
+      P.leftArm.rotation.set(-0.4 + Math.sin(a.t * 4) * 0.15, 0, 0.9);
+      P.rightLeg.rotation.set(-0.9 + Math.sin(a.t * 3) * 0.2, 0, 0.1); P.leftLeg.rotation.set(-0.3 + Math.sin(a.t * 3 + 1) * 0.2, 0, -0.1);
+      P.body.rotation.x = -0.1; P.head.rotation.x -= 0.2;
+    } else if (pose === 'flip') {
+      // Release: tuck into a front flip.
+      if (a.lastPose !== 'flip') a.flipT = 0;
+      a.flipT += dt;
+      const k = Math.min(1, a.flipT / 0.6);
+      this.tilt.rotation.x = k * Math.PI * 2;
+      P.rightArm.rotation.set(-0.6, 0, -0.5); P.leftArm.rotation.set(-0.6, 0, 0.5);
+      P.rightLeg.rotation.x = -1.6 * Math.sin(k * Math.PI); P.leftLeg.rotation.x = -1.6 * Math.sin(k * Math.PI);
     } else if (pose === 'sit') {
       // Riding: legs forward and apart, arms holding on.
       P.rightLeg.rotation.set(-1.4, 0, 0.12); P.leftLeg.rotation.set(-1.4, 0, -0.12);
       P.rightArm.rotation.x = -0.6; P.leftArm.rotation.x = -0.6;
     }
     if (pose !== 'hover') this.tilt.position.y = 0.9;
+    a.lastPose = pose;
   }
 }
 

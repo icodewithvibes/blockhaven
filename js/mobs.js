@@ -1,12 +1,21 @@
 // Animals: blocky original designs with procedural animation (walk cycles, grazing,
 // pecking, hopping, ear/tail motion, breathing, hurt, death), AI, breeding, eggs, riding.
 import * as THREE from '../vendor/three.module.min.js';
+import { ALIEN_COLORS } from './space.js';
 import { B, SOLID, BLOCKS, IS_LEAVES } from './blocks.js';
-import { ITEMS, EGG, isItem } from './items.js';
+import { ITEMS, EGG, isItem, IT } from './items.js';
 import { playTone, playSound } from './audio.js';
 
 const PXM = 1 / 16;
-export const MOB_TYPES = ['hen', 'boar', 'yak', 'sheep', 'bunny'];
+export const MOB_TYPES = ['hen', 'boar', 'yak', 'sheep', 'bunny', 'shade', 'thornback', 'villager', 'alien'];
+const ANIMALS = ['hen', 'boar', 'yak', 'sheep', 'bunny'];
+// Villager looks: robe, trim, hat (by profession)
+export const VILLAGER_LOOKS = {
+  farmer: ['#8a6a3a', '#c8a050', '#d8c070'], smith: ['#3a3a40', '#8a8a90', '#2a2a2a'], librarian: ['#e8e4d8', '#7a2a2a', '#7a2a2a'],
+  cleric: ['#6a2a8a', '#e0c040', '#6a2a8a'], shepherd: ['#e0e0d8', '#5a7a3a', '#6a4a2a'], baker: ['#f0e8d8', '#c87a3a', '#ffffff'],
+  fisher: ['#3a6a8a', '#e0c070', '#e0c070'], kid: ['#4a8ac8', '#e85a5a', null],
+};
+const SKINS = ['#e8b898', '#c8946c', '#9a6a48', '#6a4630', '#f0c8a8'];
 const GRASSES = new Set([B.GRASS, B.DRY_GRASS, B.LUSH_GRASS, B.SWAMP_GRASS]);
 // How close a person can get before each animal starts to back off.
 const WARY = { hen: 3, boar: 2.5, yak: 3.5, sheep: 4, bunny: 6 };
@@ -56,6 +65,58 @@ function defs(type, wool) {
         tail: { p: [0, 12, -7], b: [[-1, -3, -1.5, 2, 3, 1.5, wool]] },
       };
     }
+    case 'shade': {
+      const c = '#18141e', c2 = '#241e2c', eye = '#a8f4ff';
+      return {
+        legL: { p: [2, 12, 0], b: [[-2, -12, -2, 4, 12, 4, c]] }, legR: { p: [-2, 12, 0], b: [[-2, -12, -2, 4, 12, 4, c]] },
+        body: { p: [0, 12, 0], b: [[-4, 0, -2, 8, 13, 4, c2], [-4.5, -5, -2.5, 9, 6, 5, c], [-3, 2, -2.6, 2, 9, 0.6, '#0c0a10'], [1.5, 0, -2.6, 2, 7, 0.6, '#0c0a10']] },
+        head: { p: [0, 25, 0], b: [[-4, 0, -4, 8, 8, 8, c], [-4.5, 5, -4.5, 9, 4, 9, c2], [-3, 3, 3.95, 2, 1.2, 0.3, eye, 1], [1, 3, 3.95, 2, 1.2, 0.3, eye, 1]] },
+        armL: { p: [6, 23, 0], b: [[-1.5, -14, -1.5, 3, 15, 3, c], [-1.8, -15, -1.8, 3.6, 2, 3.6, '#0c0a10']] },
+        armR: { p: [-6, 23, 0], b: [[-1.5, -14, -1.5, 3, 15, 3, c], [-1.8, -15, -1.8, 3.6, 2, 3.6, '#0c0a10']] },
+      };
+    }
+    case 'thornback': {
+      const c = '#3e4a3a', d = '#2a3428', bone = '#e4dcc0', red = '#ff4a2a';
+      const leg = { b: [[-1.5, -5, -1.5, 3, 5, 3, d], [-1.8, -5.2, -1.2, 3.6, 1, 4, bone]] };
+      return {
+        body: { p: [0, 8, 0], b: [[-5, -3, -8, 10, 7, 16, c], [-4, -3.5, -6, 8, 1, 12, '#5a6a50'],
+          [-0.75, 4, -6, 1.5, 3, 1.5, bone], [-0.75, 4, -3, 1.5, 4, 1.5, bone], [-0.75, 4, 0, 1.5, 4.5, 1.5, bone], [-0.75, 4, 3, 1.5, 3.5, 1.5, bone],
+          [-3.5, 4, -4, 1.2, 2.5, 1.2, bone], [2.3, 4, -4, 1.2, 2.5, 1.2, bone], [-3.5, 4, 1, 1.2, 3, 1.2, bone], [2.3, 4, 1, 1.2, 3, 1.2, bone]] },
+        head: { p: [0, 9, 8], b: [[-3.5, -3, 0, 7, 6, 6, '#465744'], [-2.5, -3, 5.5, 5, 3, 2, d], [-3.6, -2, 6, 1, 3, 1, bone], [2.6, -2, 6, 1, 3, 1, bone],
+          [-3.6, 0.5, 4, 0.3, 1, 1.2, red, 1], [3.3, 0.5, 4, 0.3, 1, 1.2, red, 1], [-1, 3, 1, 2, 2.5, 2, bone]] },
+        legFL: { p: [3.5, 5, 5], ...leg }, legFR: { p: [-3.5, 5, 5], ...leg }, legBL: { p: [3.5, 5, -5], ...leg }, legBR: { p: [-3.5, 5, -5], ...leg },
+        tail: { p: [0, 9, -8], b: [[-1, -1, -5, 2, 2, 5, c], [-0.6, 0, -7, 1.2, 1.2, 2.5, bone]] },
+      };
+    }
+    case 'villager': {
+      const [robe, trim, hat] = wool.look, skin = wool.skin;
+      const def = {
+        legL: { p: [2, 12, 0], b: [[-2, -12, -2, 4, 12, 4, '#3a3028'], [-2.2, -12, -2.4, 4.4, 2, 4.8, '#2a2018']] },
+        legR: { p: [-2, 12, 0], b: [[-2, -12, -2, 4, 12, 4, '#3a3028'], [-2.2, -12, -2.4, 4.4, 2, 4.8, '#2a2018']] },
+        body: { p: [0, 12, 0], b: [[-4, 0, -3, 8, 12, 6, robe], [-4.5, -7, -3.5, 9, 7, 7, robe], [-4.6, 0, -3.6, 9.2, 1.2, 7.2, trim], [-1, 2, 2.9, 2, 9, 0.3, trim]] },
+        head: { p: [0, 24, 0], b: [[-4, 0, -4, 8, 10, 8, skin], [-1, 1.5, 3.9, 2, 4, 2, skin], [-1, 1.4, 5.6, 2, 1, 0.3, '#b07a5a'],
+          [-3, 5, 3.95, 2, 1.2, 0.2, '#ffffff'], [-2.3, 5, 4.05, 1, 1.2, 0.2, '#2a5a2a'], [1, 5, 3.95, 2, 1.2, 0.2, '#ffffff'], [1.3, 5, 4.05, 1, 1.2, 0.2, '#2a5a2a'],
+          [-3.5, 6.6, 3.95, 3, 0.8, 0.2, '#4a3020'], [0.5, 6.6, 3.95, 3, 0.8, 0.2, '#4a3020']] },
+        armL: { p: [6, 22, 0], b: [[-2, -10, -2, 4, 12, 4, robe], [-2, -11, -2, 4, 2, 4, skin]] },
+        armR: { p: [-6, 22, 0], b: [[-2, -10, -2, 4, 12, 4, robe], [-2, -11, -2, 4, 2, 4, skin]] },
+      };
+      if (hat) def.head.b.push([-4.6, 9, -4.6, 9.2, 2, 9.2, hat], [-3, 11, -3, 6, 1.5, 6, hat]);
+      if (wool.kid) { for (const k of Object.keys(def)) def[k].p = def[k].p.slice(); }
+      return def;
+    }
+    case 'alien': {
+      const [g, g2] = ALIEN_COLORS[(wool && wool.alienCol) || 0], eye = '#0a0a12';
+      return {
+        legL: { p: [1.5, 11, 0], b: [[-1.25, -11, -1.25, 2.5, 11, 2.5, g2], [-1.6, -11, -2, 3.2, 1.5, 3.6, '#c0c8d0']] },
+        legR: { p: [-1.5, 11, 0], b: [[-1.25, -11, -1.25, 2.5, 11, 2.5, g2], [-1.6, -11, -2, 3.2, 1.5, 3.6, '#c0c8d0']] },
+        body: { p: [0, 11, 0], b: [[-3, 0, -2, 6, 9, 4, '#3a3a6a'], [-3.2, 3, -2.2, 6.4, 1, 4.4, '#e0c040'], [-1, 5, 1.9, 2, 2, 0.4, '#7affd0', 1]] },
+        head: { p: [0, 20, 0], b: [[-5, 0, -5, 10, 9, 10, g], [-4, -1, -4, 8, 1, 8, g2],
+          [-4.2, 3, 4.95, 3.2, 2.4, 0.3, eye], [1, 3, 4.95, 3.2, 2.4, 0.3, eye], [-3.6, 4.6, 5.0, 1, 0.6, 0.3, '#ffffff', 1], [1.6, 4.6, 5.0, 1, 0.6, 0.3, '#ffffff', 1],
+          [-1, 1.2, 4.95, 2, 0.5, 0.3, '#2a6a2a'], [-0.5, 9, -0.5, 1, 4, 1, g2], [-1, 12.5, -1, 2, 2, 2, '#ff6ad8', 1]] },
+        armL: { p: [4, 19, 0], b: [[-1, -9, -1, 2, 10, 2, g]] },
+        armR: { p: [-4, 19, 0], b: [[-1, -9, -1, 2, 10, 2, g], [-0.4, -10, 0.5, 0.8, 0.8, 4, '#f4f0e8'], [-0.5, -10.1, 4.3, 1, 1, 0.8, '#ff7a2a', 1]] },
+      };
+    }
     case 'bunny': return {
       body: { p: [0, 3, 0], b: [[-3, 0, -4, 6, 5, 8, '#b89474'], [-2, 0.2, -2, 4, 1, 5, '#d8c4ac']] },
       head: { p: [0, 6.5, 4], b: [[-2.5, -1, 0, 5, 5, 4, '#c09c7c'], [-0.5, 1, 3.9, 1, 1, 0.6, '#e090a0'], [-2.6, 2, 1.5, 0.3, 1.2, 1.2, EYE], [2.3, 2, 1.5, 0.3, 1.2, 1.2, EYE], [-1.5, -1, 3, 3, 1, 1.2, '#e8dccc']] },
@@ -76,7 +137,12 @@ export const MOB_INFO = {
   yak: { hp: 14, speed: 1.6, w: 1.1, h: 1.45, ride: true, seat: 1.6, sound: [75, 0.5, 'sawtooth'] },
   sheep: { hp: 8, speed: 1.7, w: 0.85, h: 1.25, sound: [320, 0.35, 'square'] },
   bunny: { hp: 3, speed: 3.4, w: 0.45, h: 0.55, hop: true, sound: [1400, 0.05, 'sine'] },
+  shade: { hp: 16, speed: 2.6, w: 0.6, h: 2.05, hostile: true, humanoid: true, dmg: 3, sound: [70, 0.6, 'sawtooth'] },
+  thornback: { hp: 22, speed: 1.9, w: 0.95, h: 1.0, hostile: true, dmg: 5, sound: [55, 0.45, 'square'] },
+  villager: { hp: 20, speed: 1.4, w: 0.6, h: 1.95, humanoid: true, npc: true, sound: [230, 0.16, 'triangle'] },
+  alien: { hp: 60, speed: 1.0, w: 0.6, h: 1.75, humanoid: true, npc: true, sound: [700, 0.18, 'sine'] },
 };
+const MEAT = { hen: [1, 1], boar: [1, 3], yak: [2, 3], sheep: [1, 2], bunny: [1, 1], thornback: [1, 2] };
 
 const FACES = [
   [[1, 0, 0], [[1, 1, 1], [1, 0, 1], [1, 0, 0], [1, 1, 0]]], [[-1, 0, 0], [[0, 1, 0], [0, 0, 0], [0, 0, 1], [0, 1, 1]]],
@@ -103,19 +169,24 @@ function partGeometry(boxes) {
 }
 
 const geoCache = new Map();
-function buildModel(type, woolIdx) {
-  const wool = WOOL_COLORS[woolIdx || 0][0];
+const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true });
+function buildModel(type, woolIdx, look) {
+  const wool = look || WOOL_COLORS[woolIdx || 0][0];
   const d = defs(type, wool);
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
   const root = new THREE.Group(), inner = new THREE.Group();
   inner.scale.setScalar(PXM); root.add(inner);
   const parts = {};
   for (const [name, def] of Object.entries(d)) {
-    const key = type + name + (name === 'wool' || name === 'head' || name === 'tail' ? woolIdx : '');
-    let geo = geoCache.get(key);
-    if (!geo) { geo = partGeometry(def.b); geoCache.set(key, geo); }
+    const key = type + name + (look ? JSON.stringify(look) : (name === 'wool' || name === 'head' || name === 'tail' ? woolIdx : ''));
+    let geo = geoCache.get(key), geoG = geoCache.get(key + '#g');
+    if (!geo) {
+      geo = partGeometry(def.b.filter(b => !b[7])); geoCache.set(key, geo);
+      const gl = def.b.filter(b => b[7]); geoG = gl.length ? partGeometry(gl) : null; geoCache.set(key + '#g', geoG);
+    }
     const pivot = new THREE.Group();
     pivot.add(new THREE.Mesh(geo, mat));
+    if (geoG) pivot.add(new THREE.Mesh(geoG, glowMat));
     parts[name] = pivot;
     pivot.userData.def = def;
   }
@@ -141,7 +212,17 @@ export class Mob {
     if (this.id >= NEXT_ID) NEXT_ID = this.id + 1;
     this.type = type; this.info = MOB_INFO[type];
     this.woolIdx = o.woolIdx ?? (type === 'sheep' ? (Math.random() < 0.8 ? 0 : 1 + Math.floor(Math.random() * 3)) : 0);
-    const m = buildModel(type, this.woolIdx);
+    // Villagers get a deterministic look from their id (profession, skin); kids are small.
+    let look = null;
+    if (type === 'villager') {
+      const PROFS = Object.keys(VILLAGER_LOOKS);
+      if (o.prof) this.woolIdx = PROFS.indexOf(o.prof) * 8 + (o.skin ?? 0);
+      this.prof = PROFS[Math.floor(this.woolIdx / 8)] || 'farmer'; o.skin = this.woolIdx % 8; this.vid = o.vid || null; this.kid = this.prof === 'kid';
+      this.home = o.home || null;
+      look = { look: VILLAGER_LOOKS[this.prof] || VILLAGER_LOOKS.farmer, skin: SKINS[o.skin ?? 0], kid: this.kid };
+    }
+    if (type === 'alien') { this.vid = o.vid || 'alien'; look = { alienCol: this.woolIdx % 5 }; }
+    const m = buildModel(type, this.woolIdx, look);
     Object.assign(this, { root: m.root, inner: m.inner, parts: m.parts, mat: m.mat });
     this.pos = new THREE.Vector3(x, y, z); this.vel = new THREE.Vector3(); this.target = this.pos.clone();
     this.yaw = o.yaw ?? Math.random() * Math.PI * 2; this.headYaw = 0; this.headPitch = 0;
@@ -153,6 +234,8 @@ export class Mob {
     this.phase = Math.random() * 10; this.amt = 0; this.age = Math.random() * 100; this.speedVis = 0;
     this.hop = 0; this.squash = 0; this.earT = 0; this.earL = 0; this.earR = 0; this.tailT = 0; this.wingFlap = 0; this.peckT = 0; this.spawnPop = o.pop ? 0 : 1;
     this.netState = 0; this.prevPos = this.pos.clone(); this.herd = o.herd || 0; this.status = {}; this.tame = false; this.zig = 0; this.sleepAmt = 0;
+    if (this.kid) { this.baby = true; this.growT = Infinity; }
+    if (this.info.hostile) { this.state = 'prowl'; this.atkCD = 0; }
     this.applyLook();
   }
   get scale() { return this.baby ? 0.55 : 1; }
@@ -194,7 +277,17 @@ export class Mob {
       if (tryMove('y', v.y * dt / steps)) { if (v.y < 0) { this.onGround = true; p.y = Math.floor(p.y + 0.01); if (this.collides(world, p.x, p.y, p.z)) p.y += 1; } v.y = 0; }
     }
     if (!this.onGround && v.y === 0 && this.collides(world, p.x, p.y - 0.05, p.z)) this.onGround = true;
-    if (blocked && this.onGround && (wantX || wantZ)) v.y = this.info.hop ? 7.5 : 7.2; // step up
+    // Step up only onto a real one-block ledge with room above it; never hop at walls over and over.
+    this.jumpCD = Math.max(0, (this.jumpCD || 0) - dt);
+    if (blocked && this.onGround && (wantX || wantZ)) {
+      const l = Math.hypot(wantX, wantZ) || 1, r = this.w / 2 + 0.35;
+      const ax = Math.floor(p.x + wantX / l * r), az = Math.floor(p.z + wantZ / l * r), fy = Math.floor(p.y + 0.01), hh = Math.ceil(this.h);
+      let room = !world.isSolid(Math.floor(p.x), fy + hh, Math.floor(p.z));
+      for (let k = 1; k <= hh; k++) if (world.isSolid(ax, fy + k, az)) room = false;
+      const ledge = world.isSolid(ax, fy, az) && room;
+      if (ledge && this.jumpCD <= 0) { v.y = this.info.hop ? 7.5 : 7.2; this.jumpCD = 0.45; this.stuckT = 0; }
+      else if (!ledge) this.stuckT = (this.stuckT || 0) + dt;
+    } else if (!blocked) this.stuckT = Math.max(0, (this.stuckT || 0) - dt);
     if (p.y < -30) this.deadT = 0.9;
     return blocked;
   }
@@ -222,15 +315,18 @@ export class MobManager {
 
   add(m) { this.mobs.set(m.id, m); this.scene.add(m.root); return m; }
   remove(m) { this.scene.remove(m.root); m.dispose(); this.mobs.delete(m.id); }
-  spawn(type, x, y, z, o = {}) { if (type === 'random') type = MOB_TYPES[Math.floor(Math.random() * MOB_TYPES.length)]; return this.add(new Mob(type, x, y, z, o)); }
+  spawn(type, x, y, z, o = {}) { if (type === 'random') type = ANIMALS[Math.floor(Math.random() * ANIMALS.length)]; return this.add(new Mob(type, x, y, z, o)); }
 
   // ----- natural spawning (authority only) -----
   naturalSpawn(dt) {
     this.spawnT -= dt; if (this.spawnT > 0) return;
     const world = this.ctx.world(); const pl = this.ctx.players().map(q => q.pos || q);
     if (!world || !pl.length) return;
+    this.spawnNpcs(world, pl);
+    if (this.ctx.hostiles && this.ctx.hostiles()) this.spawnHostile(world, pl);
+    if (this.ctx.noAnimals && this.ctx.noAnimals()) { this.spawnT = 2; return; }
     let near = 0;
-    for (const m of this.mobs.values()) if (!m.boss) for (const p of pl) if (m.pos.distanceTo(p) < 70) { near++; break; }
+    for (const m of this.mobs.values()) if (!m.boss && ANIMALS.includes(m.type)) for (const p of pl) if (m.pos.distanceTo(p) < 70) { near++; break; }
     // Fill an empty area quickly, then top up slowly.
     this.spawnT = near < this.cap / 2 ? 0.4 : 3;
     if (near >= this.cap) return;
@@ -251,12 +347,41 @@ export class MobManager {
     }
   }
 
+  // Villagers live in villages (always the same people, same names); one alien hangs out by his crashed saucer.
+  spawnNpcs(world, pl) {
+    if (!this.ctx.npcSpots) return;
+    const have = new Set(); for (const m of this.mobs.values()) if (m.vid) have.add(m.vid);
+    for (const sp of this.ctx.npcSpots(pl)) {
+      if (have.has(sp.vid) || !world.isLoaded(sp.x, sp.z)) continue;
+      let y = sp.y ?? 79; if (sp.y === undefined) while (y > 1 && !world.isSolid(Math.floor(sp.x), y, Math.floor(sp.z))) y--;
+      if (y <= 1) continue;
+      this.spawn(sp.type, sp.x + 0.5, y + 1.05, sp.z + 0.5, sp);
+      have.add(sp.vid);
+    }
+  }
+  spawnHostile(world, pl) {
+    let n = 0; for (const m of this.mobs.values()) if (m.info.hostile) n++;
+    if (n >= 7) return;
+    const p = pl[Math.floor(Math.random() * pl.length)];
+    const a = Math.random() * Math.PI * 2, r = 20 + Math.random() * 18;
+    const x = Math.floor(p.x + Math.cos(a) * r), z = Math.floor(p.z + Math.sin(a) * r);
+    if (!world.isLoaded(x, z)) return;
+    let y = 79; while (y > 1 && !world.getBlock(x, y, z)) y--;
+    const top = world.getBlock(x, y, z);
+    if (!SOLID[top] || top === B.WATER || IS_LEAVES(top)) return;
+    if (this.ctx.safeZone && this.ctx.safeZone(x, z)) return; // villages are lit and safe
+    this.spawn(Math.random() < 0.65 ? 'shade' : 'thornback', x + 0.5, y + 1.05, z + 0.5, { pop: true });
+  }
+
   // ----- AI -----
   // Behaviour modelled on the real animals: herds stay together and panic together, prey keeps a wary
   // distance from people, bunnies freeze before bolting in zigzags, hens scratch and dust-bathe,
   // boars root in the soil, and everyone beds down at night.
   think(m, dt, world, players) {
     const info = m.info;
+    if (info.hostile) return this.thinkHostile(m, dt, world, players);
+    if (m.type === 'villager') return this.thinkVillager(m, dt, world, players);
+    if (m.type === 'alien') return this.thinkAlien(m, dt, world, players);
     m.timer -= dt; m.loveCD = Math.max(0, m.loveCD - dt);
     if (m.love > 0) m.love -= dt;
     if (m.baby) { m.growT -= dt; if (m.growT <= 0) { m.baby = false; m.applyLook(); } }
@@ -271,6 +396,7 @@ export class MobManager {
       m.yaw += wrap(ty - m.yaw) * Math.min(1, dt * (m.state === 'flee' ? 9 : 5));
       const fx = Math.sin(m.yaw), fz = Math.cos(m.yaw);
       if (!m.safeAt(world, m.pos.x + fx * (m.w / 2 + 0.6), m.pos.z + fz * (m.w / 2 + 0.6)) && m.state !== 'flee') return true;
+      if ((m.stuckT || 0) > 0.35) { m.stuckT = 0; m.yaw += Math.PI * (0.5 + Math.random()); if (m.state === 'wander' || m.state === 'root') return true; }
       wantX = fx; wantZ = fz; speed = spd;
       return false;
     };
@@ -395,6 +521,119 @@ export class MobManager {
     return { wantX, wantZ, speed };
   }
 
+  // ----- hostile night creatures -----
+  // Shades stalk you and blink closer in puffs of smoke; Thornbacks paw the ground, then charge in a straight line.
+  thinkHostile(m, dt, world, players) {
+    const info = m.info; m.timer -= dt; m.atkCD = Math.max(0, m.atkCD - dt);
+    let near = null, nd = 1e9;
+    for (const p of players) { if (p.creative) continue; const d = p.pos.distanceTo(m.pos); if (d < nd) { nd = d; near = p; } }
+    let wantX = 0, wantZ = 0, speed = info.speed;
+    const face = (tx, tz, k = 6) => { m.yaw += wrap(Math.atan2(tx - m.pos.x, tz - m.pos.z) - m.yaw) * Math.min(1, dt * k); };
+    const fwd = () => { wantX = Math.sin(m.yaw); wantZ = Math.cos(m.yaw); };
+    const day = this.ctx.night ? !this.ctx.night() : false;
+    // Daylight: shades dissolve, thornbacks wander off to sleep it out.
+    if (day && m.type === 'shade') { m.burnT = (m.burnT || 0) + dt; if (Math.random() < dt * 20) this.ctx.fx().emit({ x: m.pos.x + (Math.random() - 0.5) * 0.6, y: m.pos.y + Math.random() * 2, z: m.pos.z + (Math.random() - 0.5) * 0.6, vx: 0, vy: 1.2, vz: 0, life: 0.8, color: [0.15, 0.12, 0.2], grav: -1, drag: 1, glow: false, size: 0.18 }); if (m.burnT > 3) { m.deadT = 0; m.noDrop = true; } }
+    m.lookAt = near && nd < 16 ? near : null;
+    switch (m.state) {
+      case 'prowl':
+        if (near && nd < (m.type === 'shade' ? 22 : 14)) { m.state = m.type === 'shade' ? 'chase' : 'stalk'; m.target2 = near; break; }
+        if (m.timer <= 0) { m.timer = 2 + Math.random() * 4; m.goal = [m.pos.x + (Math.random() - 0.5) * 12, m.pos.z + (Math.random() - 0.5) * 12]; }
+        if (m.goal) { face(m.goal[0], m.goal[1], 3); fwd(); speed = info.speed * 0.4; if (Math.hypot(m.goal[0] - m.pos.x, m.goal[1] - m.pos.z) < 1) m.goal = null; }
+        break;
+      case 'chase': // shade
+        if (!near || nd > 30) { m.state = 'prowl'; break; }
+        face(near.pos.x, near.pos.z, 8); fwd();
+        if ((m.stuckT || 0) > 0.6 || (nd > 6 && nd < 12 && m.atkCD <= 0 && Math.random() < dt * 0.5)) {
+          // Blink: vanish in smoke and reappear a few blocks closer.
+          const dx = near.pos.x - m.pos.x, dz = near.pos.z - m.pos.z, l = Math.hypot(dx, dz) || 1, j = Math.min(l - 2, 4);
+          const tx = m.pos.x + dx / l * j, tz = m.pos.z + dz / l * j;
+          let ty = Math.floor(m.pos.y) + 3; while (ty > m.pos.y - 4 && !world.isSolid(Math.floor(tx), ty - 1, Math.floor(tz))) ty--;
+          if (!m.collides(world, tx, ty, tz)) {
+            this.ctx.fx().burst(m.pos.x, m.pos.y + 1, m.pos.z, [0.12, 0.1, 0.16], 16, 2, { glow: false, grav: -1, life: 0.6 });
+            m.pos.set(tx, ty, tz); m.squash = 1; m.atkCD = 0.8; m.stuckT = 0;
+            this.ctx.fx().burst(tx, ty + 1, tz, [[0.12, 0.1, 0.16], [0.6, 0.95, 1]], 16, 2, { glow: true, grav: -1, life: 0.5 });
+            playTone(140, 0.25, 'sawtooth', 0.05);
+          }
+        }
+        if (nd < 1.7 && m.atkCD <= 0) { m.atkCD = 1.1; m.swingT = 0.35; this.ctx.hurtPlayer && this.ctx.hurtPlayer(near, info.dmg, m.pos, 5); }
+        if (nd < 1.1) { const ax = m.pos.x - near.pos.x, az = m.pos.z - near.pos.z, l = Math.hypot(ax, az) || 1; wantX = ax / l * 0.5; wantZ = az / l * 0.5; }
+        speed = info.speed * (nd < 5 ? 1.25 : 1);
+        break;
+      case 'stalk': // thornback circles, then winds up a charge
+        if (!near || nd > 22) { m.state = 'prowl'; break; }
+        face(near.pos.x, near.pos.z, 5);
+        if (nd > 9) { fwd(); speed = info.speed; }
+        else if (m.atkCD <= 0) { m.state = 'windup'; m.timer = 0.9; playTone(50, 0.6, 'sawtooth', 0.07); }
+        else { const a = m.yaw + Math.PI / 2; wantX = Math.sin(a) * 0.6; wantZ = Math.cos(a) * 0.6; speed = info.speed * 0.7; }
+        break;
+      case 'windup':
+        if (near) face(near.pos.x, near.pos.z, 10);
+        if (Math.random() < dt * 14) this.ctx.fx().burst(m.pos.x - Math.sin(m.yaw) * 0.6, m.pos.y + 0.1, m.pos.z - Math.cos(m.yaw) * 0.6, [0.45, 0.35, 0.25], 2, 1.5, { glow: false, grav: 8, life: 0.4 });
+        if (m.timer <= 0) { m.state = 'charge'; m.timer = 1.3; m.hitThis = false; }
+        break;
+      case 'charge':
+        fwd(); speed = 8.5;
+        if (near && !m.hitThis && nd < 1.6) { m.hitThis = true; this.ctx.hurtPlayer && this.ctx.hurtPlayer(near, info.dmg, m.pos, 12); }
+        if ((m.stuckT || 0) > 0.05) { m.state = 'dazed'; m.timer = 1.6; m.squash = 1; this.ctx.fx().ring(m.pos.x, m.pos.y + 0.5, m.pos.z, [1, 0.9, 0.5], 1.5, 0.3); playTone(90, 0.2, 'square', 0.08); m.stuckT = 0; m.status.stun = 1.6; }
+        if (m.timer <= 0 || m.hitThis && nd > 3) { m.state = 'stalk'; m.atkCD = 2.5 + Math.random() * 1.5; }
+        break;
+      case 'dazed': if (m.timer <= 0) { m.state = 'stalk'; m.atkCD = 2; } break;
+      default: m.state = 'prowl';
+    }
+    m.soundT -= dt;
+    if (m.soundT <= 0) { m.soundT = 5 + Math.random() * 8; if (nd < 20) this.mobSound(m); }
+    return { wantX, wantZ, speed };
+  }
+
+  // ----- villagers: potter around their house and the square, gather to chat, stop and look at you -----
+  thinkVillager(m, dt, world, players) {
+    m.timer -= dt; m.talkT = Math.max(0, (m.talkT || 0) - dt);
+    let near = null, nd = 1e9;
+    for (const p of players) { const d = p.pos.distanceTo(m.pos); if (d < nd) { nd = d; near = p; } }
+    let wantX = 0, wantZ = 0, speed = m.info.speed * (m.kid ? 1.5 : 1);
+    m.lookAt = near && nd < 6 ? near : null;
+    if (m.talkT > 0 || m.state === 'talk') { if (near) m.lookAt = near; if (m.talkT <= 0) m.state = 'idle'; return { wantX, wantZ, speed: 0 }; }
+    if (m.state === 'flee' && m.fleeFrom) {
+      const ax = m.pos.x - m.fleeFrom.x, az = m.pos.z - m.fleeFrom.z, l = Math.hypot(ax, az) || 1;
+      m.yaw += wrap(Math.atan2(ax, az) - m.yaw) * Math.min(1, dt * 8); wantX = Math.sin(m.yaw); wantZ = Math.cos(m.yaw); speed *= 2.2;
+      if (m.timer <= 0) { m.state = 'idle'; m.timer = 1; }
+      return { wantX, wantZ, speed };
+    }
+    if (nd < 3.2 && m.state !== 'flee') { m.state = 'idle'; return { wantX: 0, wantZ: 0, speed: 0 }; }
+    if (m.timer <= 0 || !m.goal) {
+      m.timer = 3 + Math.random() * 6;
+      const h = m.home || { x: m.pos.x, z: m.pos.z };
+      const r = m.kid ? 10 : 7;
+      m.goal = Math.random() < 0.3 ? null : [h.x + (Math.random() - 0.5) * r * 2, h.z + (Math.random() - 0.5) * r * 2];
+    }
+    if (m.goal) {
+      const dx = m.goal[0] - m.pos.x, dz = m.goal[1] - m.pos.z;
+      if (Math.hypot(dx, dz) < 0.8) m.goal = null;
+      else {
+        m.yaw += wrap(Math.atan2(dx, dz) - m.yaw) * Math.min(1, dt * 5);
+        if (m.safeAt(world, m.pos.x + Math.sin(m.yaw) * 0.9, m.pos.z + Math.cos(m.yaw) * 0.9)) { wantX = Math.sin(m.yaw); wantZ = Math.cos(m.yaw); }
+        else m.goal = null;
+        if ((m.stuckT || 0) > 0.5) { m.goal = null; m.stuckT = 0; }
+      }
+    }
+    m.soundT -= dt;
+    if (m.soundT <= 0) { m.soundT = 10 + Math.random() * 20; if (nd < 12) this.mobSound(m); }
+    return { wantX, wantZ, speed };
+  }
+
+  // ----- the alien: just chilling. Takes a puff, blows smoke, sways to music only he can hear. -----
+  thinkAlien(m, dt, world, players) {
+    m.talkT = Math.max(0, (m.talkT || 0) - dt);
+    let near = null, nd = 1e9;
+    for (const p of players) { const d = p.pos.distanceTo(m.pos); if (d < nd) { nd = d; near = p; } }
+    m.lookAt = near && nd < 10 ? near : null;
+    m.puffT = (m.puffT ?? 2) - dt;
+    if (m.puffT <= 0) { m.puffT = 5 + Math.random() * 4; m.smokeT = 1.6; }
+    if (m.smokeT > 0) m.smokeT -= dt;
+    if (near && nd > 12 && nd < 30 && Math.random() < dt * 0.05) this.mobSound(m);
+    return { wantX: 0, wantZ: 0, speed: 0 };
+  }
+
   mobSound(m) { const [f, d, t] = m.info.sound; playTone(f * (m.baby ? 1.6 : 1) * (0.9 + Math.random() * 0.2), d, t, 0.05); }
 
   update(dt, camPos) {
@@ -413,7 +652,7 @@ export class MobManager {
           m.physics(dt, world, ai.wantX, ai.wantZ, ai.speed);
         }
         // despawn far away
-        let far = true; for (const p of players) if (p.pos.distanceTo(m.pos) < 110) far = false;
+        let far = true; for (const p of players) if (p.pos.distanceTo(m.pos) < (m.info.hostile ? 64 : 110)) far = false;
         if (far) { this.remove(m); continue; }
       } else if (!m.rider || !m.riderLocal) {
         m.pos.lerp(m.target, Math.min(1, dt * 10));
@@ -499,6 +738,8 @@ export class MobManager {
       m.wingFlap += ((flap ? 1 : 0) - m.wingFlap) * Math.min(1, dt * 8);
       const wf = Math.sin(m.age * 28) * 0.9 * m.wingFlap + 0.05;
       P.wingL.rotation.z = -wf; P.wingR.rotation.z = wf;
+    } else if (info.humanoid) {
+      this.animHumanoid(m, P, s, a, dt);
     } else if (m.type === 'bunny') {
       // Hop: cycle tied to phase while moving; squash on landing.
       const moving = a > 0.15;
@@ -529,7 +770,7 @@ export class MobManager {
     }
     // Behaviour poses: sleeping, rooting, freezing, scratching, dust-bathing.
     const st = m.state;
-    m.sleepAmt += ((st === 'sleep' ? 1 : 0) - m.sleepAmt) * Math.min(1, dt * 2);
+    m.sleepAmt += ((st === 'sleep' && !info.humanoid ? 1 : 0) - m.sleepAmt) * Math.min(1, dt * 2);
     if (m.sleepAmt > 0.01) {
       const k = m.sleepAmt;
       m.inner.position.y = -({ yak: 0.5, boar: 0.32, sheep: 0.4, hen: 0.22, bunny: 0.1 }[m.type]) * k * m.scale;
@@ -563,11 +804,63 @@ export class MobManager {
     if (m.deadT >= 0) { m.root.rotation.z = Math.min(1, m.deadT * 2.5) * Math.PI / 2; m.mat.emissive.setRGB(0.5, 0, 0); }
   }
 
+  animHumanoid(m, P, s, a, dt) {
+    const sw = Math.sin(s * 0.9) * 0.9 * a;
+    P.legL.rotation.x = sw; P.legR.rotation.x = -sw;
+    P.armL.rotation.x = -sw * 0.8; P.armR.rotation.x = sw * 0.8;
+    P.armL.rotation.z = 0.06 + Math.sin(m.age * 1.3) * 0.03; P.armR.rotation.z = -0.06 - Math.sin(m.age * 1.3) * 0.03;
+    if (m.type === 'shade') {
+      // Arms reach out; the whole body flickers and sways.
+      const reach = m.state === 'chase' ? 1 : 0.3;
+      P.armL.rotation.x = -1.45 * reach + Math.sin(m.age * 3) * 0.12; P.armR.rotation.x = -1.45 * reach + Math.sin(m.age * 3 + 1) * 0.12;
+      m.swingT = Math.max(0, (m.swingT || 0) - dt);
+      if (m.swingT > 0) { const k = Math.sin(m.swingT / 0.35 * Math.PI); P.armL.rotation.x -= k * 0.8; P.armR.rotation.x -= k * 0.8; }
+      P.body.rotation.z = Math.sin(m.age * 2.1) * 0.05; P.head.rotation.z = Math.sin(m.age * 1.7) * 0.12;
+      m.inner.position.y = Math.sin(m.age * 2) * 0.03;
+      if (Math.random() < dt * 6) this.ctx.fx().emit({ x: m.pos.x + (Math.random() - 0.5) * 0.5, y: m.pos.y + Math.random() * 0.6, z: m.pos.z + (Math.random() - 0.5) * 0.5, vx: 0, vy: 0.3, vz: 0, life: 0.9, color: [0.1, 0.08, 0.14], grav: -0.3, drag: 1, glow: false, size: 0.16 });
+    } else if (m.type === 'villager') {
+      // Talking: hands move as they speak; otherwise arms rest folded-ish.
+      if (m.talkT > 0 || m.state === 'talk') { P.armL.rotation.x = -0.6 + Math.sin(m.age * 5) * 0.35; P.armR.rotation.x = -0.4 + Math.sin(m.age * 4 + 2) * 0.45; P.head.rotation.z = Math.sin(m.age * 3) * 0.08; }
+      else if (a < 0.1) { P.armL.rotation.x = -0.35; P.armR.rotation.x = -0.35; P.armL.rotation.z = -0.35; P.armR.rotation.z = 0.35; }
+      if (m.state === 'flee') { P.armL.rotation.x = -2.8; P.armR.rotation.x = -2.8; }
+    } else if (m.type === 'alien') {
+      // Chill sway; every few seconds bring the joint up, puff, then exhale a cloud.
+      const sway = Math.sin(m.age * 1.4);
+      P.body.rotation.z = sway * 0.05; P.head.rotation.z = sway * 0.1; P.armL.rotation.z = 0.2 + sway * 0.05;
+      P.legL.rotation.z = 0.05; P.legR.rotation.z = -0.05;
+      const sm = m.smokeT || 0;
+      if (sm > 0) {
+        const k = sm > 1.1 ? Math.min(1, (1.6 - sm) / 0.3) : sm > 0.7 ? 1 : sm / 0.7;
+        P.armR.rotation.x = -2.1 * k; P.armR.rotation.z = -0.55 * k; P.armR.rotation.y = 0.3 * k;
+        if (sm < 0.75 && sm > 0.1 && Math.random() < dt * 40) {
+          const hx = m.pos.x + Math.sin(m.yaw) * 0.45, hz = m.pos.z + Math.cos(m.yaw) * 0.45;
+          this.ctx.fx().emit({ x: hx, y: m.pos.y + 1.45, z: hz, vx: Math.sin(m.yaw) * 0.6 + (Math.random() - 0.5) * 0.3, vy: 0.5 + Math.random() * 0.3, vz: Math.cos(m.yaw) * 0.6 + (Math.random() - 0.5) * 0.3, life: 1.8, color: [0.78, 0.8, 0.82], grav: -0.25, drag: 0.8, glow: false, size: 0.22 });
+        }
+        if (sm > 1.1 && Math.random() < dt * 10) this.ctx.fx().emit({ x: m.pos.x + Math.sin(m.yaw) * 0.4, y: m.pos.y + 1.4, z: m.pos.z + Math.cos(m.yaw) * 0.4, vx: 0, vy: 0.2, vz: 0, life: 0.4, color: [1, 0.5, 0.15], grav: 0, drag: 1, glow: true, size: 0.06 });
+      } else {
+        P.armR.rotation.x = -0.5; P.armR.rotation.z = -0.15;
+        if (Math.random() < dt * 2.5) { // thin wisp from the joint's tip
+          const hx = m.pos.x + Math.sin(m.yaw) * 0.5 - Math.cos(m.yaw) * 0.25, hz = m.pos.z + Math.cos(m.yaw) * 0.5 + Math.sin(m.yaw) * 0.25;
+          this.ctx.fx().emit({ x: hx, y: m.pos.y + 0.95, z: hz, vx: 0, vy: 0.4, vz: 0, life: 1.2, color: [0.75, 0.76, 0.8], grav: -0.2, drag: 1, glow: false, size: 0.08 });
+        }
+      }
+      if (m.talkT > 0) P.head.rotation.x += Math.sin(m.age * 6) * 0.05;
+    }
+  }
+
   // ----- interactions (authority) -----
   hurt(m, dmg, from, knock = 4) {
     if (m.deadT >= 0) return;
+    if (m.type === 'alien') { m.hurtT = 0.2; this.ctx.npcHurt && this.ctx.npcHurt(m); return; }
     m.hp -= dmg; m.hurtT = 0.35;
-    if (from) { const dx = m.pos.x - from.x, dz = m.pos.z - from.z, l = Math.hypot(dx, dz) || 1; m.vel.x += dx / l * knock; m.vel.z += dz / l * knock; m.vel.y = Math.min(8, 4 + knock * 0.4); }
+    if (from) { const dx = m.pos.x - from.x, dz = m.pos.z - from.z, l = Math.hypot(dx, dz) || 1; const kk = m.info.hostile ? knock * 0.7 : knock; m.vel.x += dx / l * kk; m.vel.z += dz / l * kk; m.vel.y = Math.min(8, 4 + kk * 0.4); }
+    if (m.info.hostile || m.type === 'villager') {
+      if (m.info.hostile && m.state !== 'charge') m.state = m.type === 'shade' ? 'chase' : 'stalk';
+      if (m.type === 'villager') { m.state = 'flee'; m.timer = 3; m.fleeFrom = from ? from.clone() : null; this.ctx.npcHurt && this.ctx.npcHurt(m); }
+      this.mobSound(m);
+      if (m.hp <= 0) { m.deadT = 0; this.deathDrops(m); }
+      return;
+    }
     m.state = 'flee'; m.timer = 4; m.fleeFrom = from ? from.clone() : null; m.tame = false;
     // Panic spreads through the herd.
     for (const o of this.mobs.values()) if (o !== m && o.deadT < 0 && (o.herd && o.herd === m.herd || o.type === m.type) && o.pos.distanceTo(m.pos) < 12) { o.state = 'flee'; o.timer = 3 + Math.random() * 2; o.fleeFrom = m.fleeFrom || m.pos.clone(); }
@@ -577,7 +870,16 @@ export class MobManager {
       m.deadT = 0;
       if (m.type === 'hen' && Math.random() < 0.6) this.dropItem(EGG, 1, m.pos.x, m.pos.y + 0.3, m.pos.z, true);
       if (m.type === 'sheep' && !m.sheared) this.dropItem(WOOL_COLORS[m.woolIdx][1], 1, m.pos.x, m.pos.y + 0.5, m.pos.z, true);
+      this.deathDrops(m);
     }
+  }
+  deathDrops(m) {
+    this.ctx.onKill && this.ctx.onKill(m);
+    if (m.noDrop || m.baby) return;
+    const mt = MEAT[m.type];
+    if (mt) { const n = mt[0] + Math.floor(Math.random() * (mt[1] - mt[0] + 1)); this.dropItem(m.status.burn ? IT.COOKED_MEAT : IT.RAW_MEAT, n, m.pos.x, m.pos.y + 0.5, m.pos.z, true); }
+    if (m.type === 'shade') { this.dropItem(IT.GLOOM_DUST, 1 + Math.floor(Math.random() * 2), m.pos.x, m.pos.y + 0.8, m.pos.z, true); if (Math.random() < 0.3) this.dropItem(IT.COAL, 1, m.pos.x, m.pos.y + 0.8, m.pos.z, true); }
+    if (m.type === 'thornback' && Math.random() < 0.5) this.dropItem(IT.STRING, 1 + Math.floor(Math.random() * 2), m.pos.x, m.pos.y + 0.6, m.pos.z, true);
   }
   setStatus(m, s, t) { if (m.deadT >= 0) return; m.status[s] = Math.max(m.status[s] || 0, t); if (s === 'freeze' || s === 'web') { m.vel.x = m.vel.z = 0; } }
   pull(m, to) { const d = to.clone().sub(m.pos); const l = d.length() || 1; m.vel.set(d.x / l * Math.min(18, l * 2.2), 6, d.z / l * Math.min(18, l * 2.2)); }
@@ -599,7 +901,7 @@ export class MobManager {
 
   // ----- eggs -----
   hatchAt(x, y, z, type, baby = true, colors) {
-    if (type === 'random') type = MOB_TYPES[Math.floor(Math.random() * MOB_TYPES.length)];
+    if (type === 'random') type = ANIMALS[Math.floor(Math.random() * ANIMALS.length)];
     const it = colors || (ITEMS[Object.keys(ITEMS).find(k => ITEMS[k].mob === type)] || ITEMS[EGG]).colors;
     const mat = new THREE.MeshLambertMaterial({ color: it[0], emissive: new THREE.Color(it[1]).multiplyScalar(0.25) });
     const mesh = new THREE.Mesh(this.eggGeo, mat);
@@ -620,13 +922,14 @@ export class MobManager {
   }
   createDrop(id, item, count, x, y, z, v, extra) {
     let mesh;
-    if (isItem(item)) mesh = new THREE.Mesh(this.eggGeo, new THREE.MeshLambertMaterial({ color: ITEMS[item].colors[0] }));
+    if (isItem(item) && this.ctx.itemMesh && ITEMS[item].kind !== 'egg' && ITEMS[item].kind !== 'spawn') mesh = this.ctx.itemMesh(item);
+    else if (isItem(item)) mesh = new THREE.Mesh(this.eggGeo, new THREE.MeshLambertMaterial({ color: ITEMS[item].colors[0] }));
     else { mesh = this.ctx.blockMesh(item); mesh.scale.setScalar(0.25); }
-    if (isItem(item)) mesh.scale.setScalar(0.7);
+    if (isItem(item) && !mesh.userData.flat) mesh.scale.setScalar(0.7);
     mesh.position.set(x, y, z); this.scene.add(mesh);
     this.drops.set(id, { id, item, count, pos: new THREE.Vector3(x, y, z), vel: new THREE.Vector3(...v), mesh, age: 0, extra: extra || null, grounded: false });
   }
-  removeDrop(id) { const d = this.drops.get(id); if (!d) return; this.scene.remove(d.mesh); if (isItem(d.item)) d.mesh.material.dispose(); else d.mesh.geometry.dispose(); this.drops.delete(id); }
+  removeDrop(id) { const d = this.drops.get(id); if (!d) return; this.scene.remove(d.mesh); if (d.mesh.userData.flat) { /* shared */ } else if (isItem(d.item)) d.mesh.material.dispose(); else d.mesh.geometry.dispose(); this.drops.delete(id); }
   updateDrop(d, dt, world) {
     d.age += dt;
     if (!d.grounded) {
@@ -663,7 +966,7 @@ export class MobManager {
   }
 
   // ----- network snapshot -----
-  stateCode(m) { return m.deadT >= 0 ? 5 : m.state === 'graze' ? 2 : m.state === 'flee' ? 3 : m.love > 0 ? 4 : m.state === 'sleep' ? 6 : m.state === 'root' || m.state === 'scratch' ? 7 : m.state === 'freeze' ? 8 : m.state === 'dust' ? 9 : 0; }
+  stateCode(m) { return m.deadT >= 0 ? 5 : m.state === 'chase' || m.state === 'charge' ? 10 : m.state === 'graze' ? 2 : m.state === 'flee' ? 3 : m.love > 0 ? 4 : m.state === 'sleep' ? 6 : m.state === 'root' || m.state === 'scratch' ? 7 : m.state === 'freeze' ? 8 : m.state === 'dust' ? 9 : 0; }
   snapshot() {
     const out = [];
     for (const m of this.mobs.values()) out.push([m.id, MOB_TYPES.indexOf(m.type), +m.pos.x.toFixed(2), +m.pos.y.toFixed(2), +m.pos.z.toFixed(2), +m.yaw.toFixed(2), this.stateCode(m), (m.baby ? 1 : 0) | (m.sheared ? 2 : 0) | (m.hurtT > 0 ? 4 : 0) | (m.status.freeze ? 8 : 0) | (m.status.web ? 16 : 0) | (m.status.burn ? 32 : 0) | (m.status.stun ? 64 : 0), m.woolIdx, m.rider || 0]);
@@ -678,7 +981,7 @@ export class MobManager {
       if (m.riderLocal) continue;
       m.target.set(x, y, z);
       if (Math.abs(wrap(yaw - m.yaw)) > 0.01 && m.speedVis < 0.3) m.yaw += wrap(yaw - m.yaw) * 0.5;
-      m.netState = st; m.state = ['idle', 'idle', 'graze', 'flee', 'idle', 'idle', 'sleep', m.type === 'boar' ? 'root' : 'scratch', 'freeze', 'dust'][st] || 'idle';
+      m.netState = st; m.state = ['idle', 'idle', 'graze', 'flee', 'idle', 'idle', 'sleep', m.type === 'boar' ? 'root' : 'scratch', 'freeze', 'dust', m.type === 'shade' ? 'chase' : 'charge'][st] || 'idle';
       if (st === 5 && m.deadT < 0) m.deadT = 0;
       if ((fl & 4) && m.hurtT <= 0) m.hurtT = 0.3;
       m.status = {}; if (fl & 8) m.status.freeze = 1; if (fl & 16) m.status.web = 1; if (fl & 32) m.status.burn = 1; if (fl & 64) m.status.stun = 1;
@@ -689,6 +992,6 @@ export class MobManager {
     for (const m of [...this.mobs.values()]) if (!seen.has(m.id) && m.deadT < 0 && !m.riderLocal) this.remove(m);
   }
 
-  serialize() { return [...this.mobs.values()].filter(m => m.deadT < 0).map(m => ({ t: m.type, x: m.pos.x, y: m.pos.y, z: m.pos.z, b: m.baby, s: m.sheared, w: m.woolIdx, g: m.growT })); }
+  serialize() { return [...this.mobs.values()].filter(m => m.deadT < 0 && ANIMALS.includes(m.type)).map(m => ({ t: m.type, x: m.pos.x, y: m.pos.y, z: m.pos.z, b: m.baby, s: m.sheared, w: m.woolIdx, g: m.growT })); }
   load(arr) { for (const o of arr || []) this.spawn(o.t, o.x, o.y, o.z, { baby: o.b, sheared: o.s, woolIdx: o.w, growT: o.g }); }
 }

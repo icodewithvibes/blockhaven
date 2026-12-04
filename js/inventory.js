@@ -1,4 +1,5 @@
 import { B } from './blocks.js';
+import { ITEMS, maxStack } from './items.js';
 
 export const MAX_STACK = 64;
 
@@ -25,12 +26,20 @@ export class Inventory {
   touch() { this.version++; }
   setCreativeDefaults() { CREATIVE_HOTBAR.forEach((id, i) => { this.slots[i] = { id, count: 1 }; }); this.touch(); }
   count(id) { let n = 0; for (const s of this.slots) if (s && s.id === id) n += s.count; return n; }
-  add(id, n = 1) {
+  add(id, n = 1, dur) {
     if (!id) return 0;
-    for (const s of this.slots) if (s && s.id === id && s.count < MAX_STACK) { const k = Math.min(n, MAX_STACK - s.count); s.count += k; n -= k; if (!n) break; }
-    for (let i = 0; i < 36 && n > 0; i++) if (!this.slots[i]) { const k = Math.min(n, MAX_STACK); this.slots[i] = { id, count: k }; n -= k; }
+    const M = maxStack(id), tool = ITEMS[id] && ITEMS[id].kind === 'tool';
+    if (!tool) for (const s of this.slots) if (s && s.id === id && s.count < M) { const k = Math.min(n, M - s.count); s.count += k; n -= k; if (!n) break; }
+    for (let i = 0; i < 36 && n > 0; i++) if (!this.slots[i]) { const k = Math.min(n, M); this.slots[i] = { id, count: k }; if (tool) this.slots[i].dur = dur ?? ITEMS[id].dur; n -= k; }
     this.touch();
     return n;
+  }
+  // Wear down the selected tool; returns true if it broke.
+  wear(n = 1) {
+    const s = this.slots[this.sel]; if (!s || s.dur === undefined) return false;
+    s.dur -= n; this.touch();
+    if (s.dur <= 0) { this.slots[this.sel] = null; return true; }
+    return false;
   }
   remove(id, n) {
     for (let i = 35; i >= 0 && n > 0; i--) { const s = this.slots[i]; if (s && s.id === id) { const k = Math.min(n, s.count); s.count -= k; n -= k; if (!s.count) this.slots[i] = null; } }

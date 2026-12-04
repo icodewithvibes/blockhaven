@@ -24,13 +24,19 @@
   <div id="bottom">
     <div id="abilityBar"></div>
     <div id="heldName"></div>
-    <div id="hearts"></div>
-    <div id="hotbar"></div>
+    <div id="airRow"><div id="air"></div></div>
+    <div id="statRow"><div id="hearts"></div><div id="hunger"></div></div>
+    <div id="hotRow"><div id="hotbar"></div><div id="invHint"></div></div>
   </div>
+  <div id="questLog"></div>
+  <div id="spaceHud" class="hidden"></div>
+  <div id="bubbles"></div>
   <div id="chatLog"></div>
   <input id="chatInput" class="hidden" maxlength="200" autocomplete="off" spellcheck="false">
 </div>
 <div id="toast"></div>
+<div id="talk" class="hidden"></div>
+<div id="fade"></div>
 
 <div id="clickToPlay" class="overlay hidden"><div class="panel small"><b>Click to play</b><p class="muted">Esc opens the menu</p></div></div>
 
@@ -90,6 +96,8 @@
       <label class="field">Render distance <span id="v_renderDist"></span><input type="range" id="s_renderDist" min="2" max="10" step="1"></label>
       <label class="field">Resolution
         <select id="s_res"><option value="360">360p (fastest)</option><option value="450">450p</option><option value="540">540p (recommended)</option><option value="720">720p</option><option value="0">Native</option></select></label>
+      <label class="field">Graphics
+        <select id="s_gfx"><option value="shaders">Shaders (shadows, glow, sun rays)</option><option value="fancy">Fancy (faster)</option></select></label>
       <label class="field">Max FPS
         <select id="s_fpsCap"><option value="30">30 (battery saver)</option><option value="45">45</option><option value="60">60</option><option value="0">Unlimited</option></select></label>
       <label class="field">Field of view <span id="v_fov"></span><input type="range" id="s_fov" min="50" max="100" step="1"></label>
@@ -135,12 +143,27 @@
 <div id="scrInv" class="screen hidden dim">
   <div class="panel inv">
     <div id="invTitle" class="invtitle">Inventory</div>
-    <div id="invPalette" class="slots"></div>
-    <div id="invMain" class="slots"></div>
+    <div id="creativeBox">
+      <div id="cTabs" class="ctabs"></div>
+      <input id="cSearch" class="csearch" placeholder="Search every block and item…" autocomplete="off" spellcheck="false">
+      <div id="invPalette" class="slots pal"></div>
+      <div id="cInfo" class="muted small"></div>
+    </div>
+    <div id="survBox">
+      <div class="craftRow">
+        <div id="craftArea"></div>
+        <div id="bookBox">
+          <div class="invtitle small">Recipe Book <label class="small"><input type="checkbox" id="bookCan"> only what I can make</label></div>
+          <input id="bookSearch" class="csearch" placeholder="Search recipes…" autocomplete="off" spellcheck="false">
+          <div id="bookList"></div>
+        </div>
+      </div>
+      <div class="invtitle small">Inventory</div>
+      <div id="invMain" class="slots"></div>
+    </div>
     <div class="invtitle small">Hotbar</div>
     <div id="invHot" class="slots"></div>
-    <div id="craftBox"><div class="invtitle small">Crafting</div><div id="craftList"></div></div>
-    <p class="muted">E or Esc to close</p>
+    <p class="muted small">E or Esc to close · Shift-click to move fast · Right-click to split a stack</p>
   </div>
   <div id="cursorStack" class="slot floating hidden"></div>
 </div>

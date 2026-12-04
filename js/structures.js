@@ -19,13 +19,26 @@ function cached(world, k, fn) {
   return v;
 }
 
+// There's always a village a short walk from spawn, so new players meet people quickly.
+export function homeVillagePos(seed) {
+  const a = hash3(9, 9, 9, seed) * Math.PI * 2;
+  return { x: Math.round(Math.cos(a) * 75), z: Math.round(Math.sin(a) * 75) };
+}
+const VILLAGE_OK = new Set(['plains', 'savanna', 'desert', 'taiga', 'forest', 'birch', 'snowy']);
+
 export function regionStructure(world, rx, rz) {
   return cached(world, rx + ',' + rz, () => {
     const s = world.seed, r = hash3(rx, 50, rz, s);
-    const x = rx * REGION + 20 + Math.floor(hash3(rx, 51, rz, s) * (REGION - 40));
-    const z = rz * REGION + 20 + Math.floor(hash3(rx, 52, rz, s) * (REGION - 40));
+    let x = rx * REGION + 20 + Math.floor(hash3(rx, 51, rz, s) * (REGION - 40));
+    let z = rz * REGION + 20 + Math.floor(hash3(rx, 52, rz, s) * (REGION - 40));
     const d = doomPos(s);
+    const hv = homeVillagePos(s);
+    if (Math.floor(hv.x / REGION) === rx && Math.floor(hv.z / REGION) === rz) return village(world, hv.x, hv.z);
     if (Math.hypot(x - d.x, z - d.z) < 110) return null;
+    if (r > 0.86 && r < 0.97 && Math.hypot(x, z) > 160) {
+      x = rx * REGION + 26 + Math.floor(hash3(rx, 51, rz, s) * (REGION - 52)); z = rz * REGION + 26 + Math.floor(hash3(rx, 52, rz, s) * (REGION - 52));
+      if (VILLAGE_OK.has(world.biomeAt(x, z)) && world.heightAt(x, z) > SEA_L + 1 && world.heightAt(x, z) < 50) return village(world, x, z);
+    }
     if (Math.hypot(x, z) < 40) return null; // keep spawn clear
     const b = world.biomeAt(x, z), h = world.heightAt(x, z);
     let type = null;
@@ -41,6 +54,40 @@ export function regionStructure(world, rx, rz) {
     const size = { tower: 6, temple: 9, hive: 8, henge: 9, dungeon: 5, library: 6 }[type];
     return { type, x, z, y: h, b, size };
   });
+}
+
+function village(world, x, z) {
+  const b = world.biomeAt(x, z);
+  return { type: 'village', x, z, y: Math.max(world.heightAt(x, z), SEA_L + 1), b, size: 25 };
+}
+// Is (x, z) inside a village (trees don't grow there)?
+export function inVillage(world, x, z) {
+  const rx = Math.floor(x / REGION), rz = Math.floor(z / REGION);
+  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+    const st = regionStructure(world, rx + dx, rz + dz);
+    if (st && st.type === 'village' && Math.abs(st.x - x) <= st.size + 2 && Math.abs(st.z - z) <= st.size + 2) return true;
+  }
+  return false;
+}
+// The house plots of a village: where villagers live. Same for every chunk and every player.
+export function villagePlan(world, st) {
+  if (st.plan) return st.plan;
+  const s = world.seed, rnd = i => hash3(st.x, 600 + i, st.z, s);
+  const houses = [], farms = [], lamps = [];
+  // Houses sit on one side of each road, rotating, so they never overlap.
+  const AX = [[1, 0, 0, -1], [0, 1, 1, 0], [-1, 0, 0, 1], [0, -1, -1, 0]];
+  AX.forEach(([ax, az, px, pz], i) => {
+    for (const [j, dist] of [[0, 11], [1, 19]]) {
+      if (rnd(i * 4 + j) < 0.18) continue;
+      const w = 5 + Math.floor(rnd(i * 4 + j + 40) * 2) * 2, dpt = 5 + Math.floor(rnd(i * 4 + j + 80) * 2);
+      houses.push({ x: st.x + ax * dist + px * 6, z: st.z + az * dist + pz * 6, w, d: dpt, fx: -px, fz: -pz, kind: Math.floor(rnd(i * 4 + j + 120) * 4) });
+    }
+    // Farms on the other side.
+    if (rnd(i + 200) < 0.6) farms.push({ x: st.x + ax * 15 - px * 7, z: st.z + az * 15 - pz * 7, ax: Math.abs(ax) });
+    lamps.push({ x: st.x + ax * 23 + pz * 2, z: st.z + az * 23 + px * 2 }, { x: st.x + ax * 5 - px * 2, z: st.z + az * 5 - pz * 2 });
+  });
+  st.plan = { houses, farms, lamps };
+  return st.plan;
 }
 
 // All structures whose footprint overlaps a box (used for stamping and for the guide/minimap hints).
@@ -81,6 +128,7 @@ export function stampStructures(world, cx, cz, data) {
       case 'dungeon': dungeon(K, st); break;
       case 'library': library(K, st); break;
       case 'citadel': citadel(K, st); break;
+      case 'village': villageStamp(K, st); break;
     }
   }
 }
@@ -209,6 +257,89 @@ function library(K, st) {
   for (const [a, c] of [[-2, -2], [2, -2], [-2, 2], [2, 2]]) K.put(x + a, y, z + c, B.BOOKSHELF);
   K.put(x, y, z, B.CHEST); K.put(x, y + 3, z, B.LANTERN); K.put(x + 3, y, z - 3, B.DIAMOND_BLOCK);
   if (h > SEA_L) { K.put(x, h + 1, z, B.CHISELED); K.put(x, h + 2, z, B.LANTERN); }
+}
+
+// ---------- Villages ----------
+const ground = (K, x, z) => Math.max(K.world.heightAt(x, z), SEA_L);
+function villageStamp(K, st) {
+  const plan = villagePlan(K.world, st), desert = st.b === 'desert', snowy = st.b === 'snowy' || st.b === 'taiga';
+  const pathId = desert ? B.SANDSTONE : B.PATH;
+  // Roads: a plus sign of packed dirt, planks where they cross water.
+  const road = (x, z) => {
+    const h = ground(K, x, z);
+    if (K.world.heightAt(x, z) < SEA_L) K.put(x, SEA_L, z, B.PLANKS); else K.put(x, h, z, pathId);
+    for (let y = h + 1; y < h + 5; y++) K.put(x, y, z, 0);
+  };
+  for (let d = -24; d <= 24; d++) for (let w = -1; w <= 1; w++) {
+    if (Math.abs(w) === 1 && K.rnd(st.x + d, 5, st.z + w) < 0.25 && Math.abs(d) > 3) continue;
+    road(st.x + d, st.z + w); road(st.x + w, st.z + d);
+  }
+  // Well in the square.
+  const wy = ground(K, st.x, st.z);
+  for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+    const x = st.x + dx, z = st.z + dz, edge = Math.abs(dx) === 2 || Math.abs(dz) === 2;
+    for (let y = wy - 4; y <= wy; y++) K.put(x, y, z, edge ? B.COBBLE : y > wy - 4 ? B.WATER : B.COBBLE);
+    K.put(x, wy + 1, z, edge && !(Math.abs(dx) === 2 && Math.abs(dz) === 2) ? B.COBBLE : 0);
+    for (let y = wy + 2; y <= wy + 4; y++) K.put(x, y, z, Math.abs(dx) === 2 && Math.abs(dz) === 2 ? B.LOG : 0);
+    K.put(x, wy + 5, z, Math.abs(dx) <= 2 && Math.abs(dz) <= 2 ? (edge ? B.PLANKS : B.COBBLE) : 0);
+  }
+  K.put(st.x, wy + 4, st.z, B.LANTERN);
+  for (const f of plan.farms) farm(K, f);
+  for (const h of plan.houses) house(K, h, desert, snowy);
+  for (const l of plan.lamps) {
+    const y = ground(K, l.x, l.z);
+    K.put(l.x, y + 1, l.z, B.LOG); K.put(l.x, y + 2, l.z, B.LOG); K.put(l.x, y + 3, l.z, B.LANTERN);
+  }
+}
+function farm(K, f) {
+  const y = ground(K, f.x, f.z), W = f.ax ? 4 : 3, D = f.ax ? 3 : 4;
+  for (let dz = -D; dz <= D; dz++) for (let dx = -W; dx <= W; dx++) {
+    const x = f.x + dx, z = f.z + dz, edge = Math.abs(dx) === W || Math.abs(dz) === D;
+    for (let yy = ground(K, x, z); yy < y; yy++) K.put(x, yy, z, B.DIRT);
+    for (let yy = y + 1; yy < y + 5; yy++) K.put(x, yy, z, 0);
+    const mid = f.ax ? dz === 0 : dx === 0;
+    if (edge) { K.put(x, y, z, B.LOG); continue; }
+    if (mid) { K.put(x, y, z, B.WATER); continue; }
+    K.put(x, y, z, B.FARMLAND);
+    K.put(x, y + 1, z, K.rnd(x, y, z) < 0.12 ? 0 : B.WHEAT);
+  }
+  K.put(f.x + W, y + 1, f.z + D, B.HAY);
+}
+function house(K, h, desert, snowy) {
+  const hw = h.w >> 1, hd = h.d >> 1;
+  const x0 = h.x - hw, x1 = h.x + hw, z0 = h.z - hd, z1 = h.z + hd;
+  const y = ground(K, h.x, h.z) + 1;
+  const wall = desert ? B.SANDSTONE : snowy ? B.SPRUCE_LOG : [B.PLANKS, B.PLANKS, B.COBBLE, B.BIRCH_LOG][h.kind];
+  const corner = desert ? B.SANDSTONE : snowy ? B.STONE_BRICK : B.LOG;
+  const roof = desert ? B.SANDSTONE : snowy ? B.SPRUCE_LOG : h.kind === 2 ? B.PLANKS : B.BRICK;
+  foundation(K, x0, z0, x1, z1, y, B.COBBLE);
+  box(K, x0 - 1, y, z0 - 1, x1 + 1, y + 9, z1 + 1, 0);
+  box(K, x0, y - 1, z0, x1, y - 1, z1, desert ? B.SANDSTONE : B.PLANKS);
+  for (let yy = y; yy <= y + 3; yy++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
+    const ex = x === x0 || x === x1, ez = z === z0 || z === z1;
+    if (!ex && !ez) continue;
+    const win = yy === y + 1 && ((ex && !ez && (z - h.z) % 2 === 0 && z !== h.z) || (ez && !ex && (x - h.x) % 2 === 0 && x !== h.x));
+    K.put(x, yy, z, ex && ez ? corner : yy === y + 3 ? corner : win ? B.GLASS : wall);
+  }
+  // Roof: a stepped pyramid (flat with a parapet in the desert).
+  if (desert) { box(K, x0, y + 4, z0, x1, y + 4, z1, B.SANDSTONE); for (let x = x0; x <= x1; x++) for (const z of [z0, z1]) if ((x + z) % 2 === 0) K.put(x, y + 5, z, B.SANDSTONE); }
+  else for (let i = 0; i <= Math.max(hw, hd) + 1; i++) {
+    const a0 = x0 - 1 + i, a1 = x1 + 1 - i, b0 = z0 - 1 + i, b1 = z1 + 1 - i;
+    if (a0 > a1 || b0 > b1) break;
+    for (let z = b0; z <= b1; z++) for (let x = a0; x <= a1; x++) if (x === a0 || x === a1 || z === b0 || z === b1 || a1 - a0 < 2 || b1 - b0 < 2) K.put(x, y + 4 + i, z, roof);
+  }
+  // Door facing the road, with a step of path outside.
+  const dx = h.x + h.fx * (hw), dz = h.z + h.fz * (hd);
+  K.put(dx, y, dz, 0); K.put(dx, y + 1, dz, 0);
+  K.put(dx + h.fx, ground(K, dx + h.fx, dz + h.fz), dz + h.fz, desert ? B.SANDSTONE : B.PATH);
+  K.put(dx + h.fx, y + 2, dz + h.fz, B.TORCH);
+  // Inside: a lamp, a bed, a crafting table and a chest (or a little library).
+  K.put(h.x, y + 3, h.z, B.LANTERN);
+  const bx = h.x - h.fx * (hw - 1) + (h.fz ? 1 - hw + 1 : 0), bz = h.z - h.fz * (hd - 1) + (h.fx ? 1 - hd + 1 : 0);
+  K.put(bx, y, bz, B.WOOL_RED); K.put(bx + Math.abs(h.fz), y, bz + Math.abs(h.fx), B.WOOL_RED);
+  const cx = h.x - h.fx * (hw - 1) - (h.fz ? 1 - hw + 1 : 0), cz = h.z - h.fz * (hd - 1) - (h.fx ? 1 - hd + 1 : 0);
+  K.put(cx, y, cz, h.kind === 3 ? B.BOOKSHELF : B.CRAFTING_TABLE);
+  K.put(cx + Math.abs(h.fz) * (cx > h.x ? -1 : 1), y, cz + Math.abs(h.fx) * (cz > h.z ? -1 : 1), h.kind === 1 ? B.FURNACE : B.CHEST);
 }
 
 // Doom's Citadel: walls of doom steel and obsidian, four towers, and the throne hall with Doom's altar.

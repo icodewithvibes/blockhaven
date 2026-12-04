@@ -263,7 +263,7 @@ function shapeMesh(shape, col) {
     case 'rock': return new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.9, 1.0), lam('#7c7468'));
     case 'bat': { const g = new THREE.Group(); const w = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.04, 0.16), basic('#1a1a1e')); const t = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 0.28), basic('#1a1a1e')); g.add(w, t); return g; }
     case 'missile': return new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.4), lam('#d8d8d8'));
-    case 'web': return new THREE.Mesh(new THREE.IcosahedronGeometry(0.22, 0), basic('#f4f4f4'));
+    case 'web': { const g = new THREE.Group(); const m = new THREE.LineBasicMaterial({ color: 0xf4f4f4 }); const pts = []; for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; pts.push(0, 0, 0, Math.cos(a) * 0.32, Math.sin(a) * 0.32, 0); const b = (i + 1) / 8 * Math.PI * 2; pts.push(Math.cos(a) * 0.2, Math.sin(a) * 0.2, 0, Math.cos(b) * 0.2, Math.sin(b) * 0.2, 0); } const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); const ls = new THREE.LineSegments(geo, m); g.add(ls); const ls2 = ls.clone(); ls2.rotation.y = Math.PI / 2; g.add(ls2); return g; }
     case 'trident': { const g = new THREE.Group(); const s = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 1.2), lam('#e6c050')); g.add(s); for (const x of [-0.12, 0, 0.12]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.3), lam('#e6c050')); p.position.set(x, 0, 0.7); g.add(p); } return g; }
     case 'disc': return new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.05, 12), basic(C));
     case 'rope': return new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.05, 6, 14), basic('#ffd24a'));
@@ -360,6 +360,8 @@ export function playVis(c, list) {
       case 'portal': portalFx(fx, V3(a[1], a[2], a[3]), V3(a[4], a[5], a[6]), a[7]); break;
       case 'proj': { const d = V3(a[5], a[6], a[7]); const spd = a[10] || 30; launchProj(c, { shape: a[1], o: V3(a[2], a[3], a[4]), v: d.normalize().multiplyScalar(spd), col: a[8], grav: a[9], owner: false, explode: a[11], life: a[12] || 3 }); break; }
       case 'sound': playTone(a[1], a[2], a[3], a[4]); break;
+      case 'web': fx.web(V3(a[1], a[2], a[3]), V3(a[4], a[5], a[6]), { dur: a[7] || 0.3, shoot: a[8] || 0 }); break;
+      case 'splat': fx.webSplat(V3(a[1], a[2], a[3]), V3(a[4], a[5], a[6]), a[7] || 6, a[8] || 0.5); break;
     }
   }
 }
@@ -383,7 +385,8 @@ export class Powers {
   reset() {
     const p = this.ctx.player();
     for (let i = 0; i < 4; i++) { if (this.on[i]) this.toggleOff(i); this.on[i] = false; this.held[i] = false; this.cds[i] = 0; this.timedT[i] = 0; }
-    this.rope = null; this.leaping = false; this.blocking = false; this.beamHeld = false;
+    if (this.rope && this.rope.web) this.rope.web.end(0.1);
+    this.rope = null; this.flipT = 0; this.leaping = false; this.blocking = false; this.beamHeld = false;
     p.flying = false; p.phase = false; p.climb = false; p.ballistic = false; p.sizeMul = 1; this.ctx.setModelScale(1);
     this.clearXray();
   }
@@ -459,7 +462,8 @@ export class Powers {
     // Leaps and dives land with a crater.
     if (this.leaping && (p.onGround || p.inWater)) { this.leaping = false; p.keepBallistic = false; this.land(); }
     if (this.dashT > 0) { this.dashT -= dt; const d = this.dashDir; p.vel.x = d.x * 22; p.vel.z = d.z * 22; for (const m of c.mobsNear(p.pos.x, p.pos.y + 1, p.pos.z, 1.8)) if (!this.dashHit.has(m)) { this.dashHit.add(m); c.hitMob(m, 6, 16, [p.pos.x, p.pos.y, p.pos.z]); c.statusMob(m, 'stun', 1.5); c.shake(0.2); } if (Math.random() < 0.5) c.fx.emit({ x: p.pos.x, y: p.pos.y + 0.1, z: p.pos.z, vx: rnd(1), vy: 1, vz: rnd(1), life: 0.4, color: [0.6, 0.55, 0.5], grav: 4, drag: 1, glow: false }); }
-    this.ropeTick(dt);
+    this.ropeTick(dt, input);
+    if (this.flipT > 0) this.flipT -= dt;
     this.passives(dt);
     if (this.isOn('iceSlide')) this.iceTick(dt);
     if (this.isOn('thunderstorm')) { this.stormT -= dt; if (this.stormT <= 0) { this.stormT = 0.45 + Math.random() * 0.4; const ms = c.mobsNear(p.pos.x, p.pos.y, p.pos.z, 24); const m = ms[Math.floor(Math.random() * ms.length)]; const t = m ? V3(m.pos.x, m.pos.y + m.h * 0.5, m.pos.z) : V3(p.pos.x + rnd(16), p.pos.y, p.pos.z + rnd(16)); if (!m) { const h = c.world().raycast(V3(t.x, t.y + 20, t.z), V3(0, -1, 0), 40); if (h) t.set(h.x + 0.5, h.y + 1, h.z + 0.5); } this.vis('strike', [t.x, t.y, t.z, this.color]); if (m) { c.hitMob(m, 8, 6, [t.x, t.y + 1, t.z]); c.statusMob(m, 'stun', 1); } } }
@@ -517,7 +521,8 @@ export class Powers {
     if (this.blocking) return 'beam';
     if (this.beamHeld) return 'beam';
     if (this.castT > 0) return 'cast';
-    if (this.rope) return 'cast';
+    if (this.rope) return 'swing';
+    if (this.flipT > 0) return 'flip';
     if (this.isOn('speedForce') && p.onGround && p.speed > 7) return 'run';
     if (this.isOn('hellRide') && p.onGround && p.speed > 7) return 'run';
     if (p.flying && p.canFly) return p.speed > 6 ? 'fly' : 'hover';
@@ -604,7 +609,7 @@ export class Powers {
         if (!ok && this.phaseSafe) p.pos.copy(this.phaseSafe);
       }
     }
-    if (name === 'webSwing') { if (this.rope) { p.ballistic = true; p.keepBallistic = false; const v = p.vel; v.y += 3; } this.rope = null; }
+    if (name === 'webSwing') this.releaseSwing();
   }
   holdTick(name, dt) {
     const c = this.ctx, p = c.player();
@@ -698,7 +703,9 @@ export class Powers {
     this.castT = 0.4; playTone(900, 0.12, 'sawtooth', 0.05);
   }
   webShot() {
-    this.shoot('web', { speed: 40, grav: 2, dmg: 1, knock: 1, status: 'web', statusT: 6, col: [1, 1, 1], onBlock: (hit) => { const c = this.ctx, w = c.world(); const x = hit.x + hit.nx, y = hit.y + hit.ny, z = hit.z + hit.nz; if (!w.getBlock(x, y, z)) c.setBlock(x, y, z, B.WEB); } });
+    this.shoot('web', { speed: 40, grav: 2, dmg: 1, knock: 1, status: 'web', statusT: 6, col: [1, 1, 1], onBlock: (hit) => { const c = this.ctx, w = c.world(); const x = hit.x + hit.nx, y = hit.y + hit.ny, z = hit.z + hit.nz; if (!w.getBlock(x, y, z)) c.setBlock(x, y, z, B.WEB); const pt = V3(hit.x + 0.5 + hit.nx * 0.5, hit.y + 0.5 + hit.ny * 0.5, hit.z + 0.5 + hit.nz * 0.5); this.vis('splat', [pt.x, pt.y, pt.z, hit.nx, hit.ny, hit.nz, 8, 0.7]); } });
+    const h = this.ctx.handPos(), a = this.aim(40); this.vis('web', [h.x, h.y, h.z, a.point.x, a.point.y, a.point.z, 0.22, 0.12]);
+    this.castT = 0.25;
     playTone(1700, 0.04, 'triangle', 0.05); playTone(1300, 0.05, 'triangle', 0.04);
   }
   webZip() { return this.zipTo([1, 1, 1], 34, 50); }
@@ -707,38 +714,96 @@ export class Powers {
     const c = this.ctx, p = c.player(), a = this.aim(max);
     if (!a.hit && !a.mob) { c.toast('Nothing to latch onto'); return false; }
     const h = c.handPos();
-    this.vis('beam', [h.x, h.y, h.z, a.point.x, a.point.y, a.point.z, col, 0.025, 0.35]);
+    if (this.id === 'spider') { this.vis('web', [h.x, h.y, h.z, a.point.x, a.point.y, a.point.z, 0.4, 0.08]); if (a.hit) { const H = a.hit; this.vis('splat', [H.x + 0.5 + H.nx * 0.5, H.y + 0.5 + H.ny * 0.5, H.z + 0.5 + H.nz * 0.5, H.nx, H.ny, H.nz, 5, 0.5]); } this.flipT = 0; }
+    else this.vis('beam', [h.x, h.y, h.z, a.point.x, a.point.y, a.point.z, col, 0.025, 0.35]);
     const d = a.point.clone().sub(p.pos.clone().add(V3(0, 1, 0))).normalize();
     p.vel.copy(d.multiplyScalar(spd)); p.vel.y += 4; p.onGround = false; p.ballistic = true; p.keepBallistic = false; p.flying = false;
     playTone(700, 0.15, 'sawtooth', 0.05); this.castT = 0.3;
   }
-  startSwing() {
-    const c = this.ctx, p = c.player(), o = c.eye(), d = c.dir();
-    const up = d.clone().add(V3(0, 0.9, 0)).normalize();
-    let hit = c.world().raycast(o, up, 45) || c.world().raycast(o, d, 45);
-    if (!hit) { c.toast('Nothing to swing from — aim at something high'); this.rope = null; return; }
-    const anchor = V3(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
-    const chest = p.pos.clone().add(V3(0, 1.2, 0));
-    this.rope = { anchor, len: Math.max(3, chest.distanceTo(anchor) * 0.92), visT: 0 };
-    p.ballistic = true; p.keepBallistic = true; p.flying = false;
-    if (p.onGround) { p.vel.y = 6; p.onGround = false; }
-    playTone(1500, 0.06, 'triangle', 0.05);
+  // Aim assist: look for the best thing to stick a web to (tall, ahead of you, near where you aim).
+  findAnchor(maxD = 50) {
+    const c = this.ctx, o = c.eye(), d = c.dir(), p = c.player(), w = c.world();
+    const fwd = V3(d.x, 0, d.z); if (fwd.lengthSq() < 1e-4) fwd.set(-Math.sin(p.yaw), 0, -Math.cos(p.yaw)); fwd.normalize();
+    const right = V3(-fwd.z, 0, fwd.x);
+    const cands = [];
+    const direct = w.raycast(o, d, maxD); if (direct) cands.push([direct, d.clone(), 12]);
+    for (const el of [0.45, 0.7, 0.95, 1.2]) for (const side of [-0.55, -0.28, 0, 0.28, 0.55]) {
+      const dir = fwd.clone().multiplyScalar(Math.cos(el)).addScaledVector(right, side * Math.cos(el)).add(V3(0, Math.sin(el), 0)).normalize();
+      const h = w.raycast(o, dir, maxD); if (h) cands.push([h, dir, 0]);
+    }
+    let best = null, bs = -1e9;
+    for (const [h, dir, bonus] of cands) {
+      const pt = V3(h.x + 0.5 + h.nx * 0.5, h.y + 0.5 + h.ny * 0.5, h.z + 0.5 + h.nz * 0.5), rel = pt.clone().sub(o);
+      if (rel.y < 2.5 || h.ny > 0) continue; // must be above you, and not the top of a floor
+      const ahead = rel.dot(fwd), dist = rel.length();
+      const sc = ahead * 0.9 + Math.min(rel.y, 22) * 0.7 - Math.abs(dist - 20) * 0.35 + d.dot(dir) * 10 + bonus;
+      if (sc > bs) { bs = sc; best = { point: pt, normal: V3(h.nx, h.ny, h.nz) }; }
+    }
+    return best;
   }
-  ropeTick(dt) {
-    const r = this.rope; if (!r) return;
+  startSwing() {
     const c = this.ctx, p = c.player();
+    let a = this.findAnchor();
+    let sky = false;
+    if (!a) { // Nothing around: web to the clouds (a little Spidey cheat so swinging always works).
+      const d = c.dir(), f = V3(d.x, 0, d.z).normalize();
+      a = { point: p.pos.clone().addScaledVector(f, 18).add(V3(0, 22, 0)), normal: V3(0, -1, 0) }; sky = true;
+    }
     const chest = p.pos.clone().add(V3(0, 1.2, 0));
-    const rel = chest.clone().sub(r.anchor), dist = rel.length(), n = rel.clone().divideScalar(dist || 1);
-    // Pendulum: rope can't stretch, so cancel the outward part of velocity; pump forward.
-    const next = chest.clone().addScaledVector(p.vel, dt);
-    if (next.distanceTo(r.anchor) > r.len) { const out = p.vel.dot(n); if (out > 0) p.vel.addScaledVector(n, -out); if (dist > r.len) p.pos.addScaledVector(n, -(dist - r.len) * 0.5); }
-    const d = c.dir(); p.vel.x += d.x * 9 * dt; p.vel.z += d.z * 9 * dt;
-    r.len = Math.max(3, r.len - dt * 1.5); // reel in a little
+    const len = Math.max(4, chest.distanceTo(a.point) * 0.9);
+    const h = c.handPos();
+    this.rope = { anchor: a.point, len, visT: 0, sky, t: 0, web: c.fx.web(h, a.point, { shoot: 0.1 }) };
+    if (!sky) { c.fx.webSplat(a.point, a.normal, 6, 0.5); this.visQ.push(['splat', a.point.x, a.point.y, a.point.z, a.normal.x, a.normal.y, a.normal.z]); }
+    this.visQ.push(['web', h.x, h.y, h.z, a.point.x, a.point.y, a.point.z, 0.25, 0.1]);
+    p.ballistic = true; p.keepBallistic = true; p.flying = false;
+    // Assist: a little hop and forward push so the first swing gets going.
+    if (p.onGround) { p.vel.y = 7; p.onGround = false; }
+    const f = V3(c.dir().x, 0, c.dir().z).normalize(); const hs = Math.hypot(p.vel.x, p.vel.z);
+    if (hs < 9) { p.vel.x += f.x * (9 - hs); p.vel.z += f.z * (9 - hs); }
+    playTone(1500, 0.05, 'triangle', 0.05); playTone(2300, 0.04, 'sine', 0.03);
+    this.castT = 0.15;
+  }
+  ropeTick(dt, input = {}) {
+    const r = this.rope; if (!r) return;
+    const c = this.ctx, p = c.player(), w = c.world();
+    r.t += dt;
+    const chest = p.pos.clone().add(V3(0, 1.2, 0));
+    const rel = chest.clone().sub(r.anchor), dist = rel.length() || 1, n = rel.clone().divideScalar(dist);
+    // Space reels in, so you can climb up to a rooftop.
+    if (input.jump) r.len = Math.max(3, r.len - dt * 14);
+    // Don't scrape the ground at the bottom of the arc: shorten the web.
+    const feetBlock = w.getBlock(Math.floor(p.pos.x), Math.floor(p.pos.y - 1.2), Math.floor(p.pos.z));
+    if (feetBlock && p.vel.y < 0) r.len = Math.max(3, r.len - dt * 9);
+    // Pendulum: the web can't stretch.
+    if (dist > r.len) {
+      p.pos.addScaledVector(n, -(dist - r.len));
+      const out = p.vel.dot(n); if (out > 0) p.vel.addScaledVector(n, -out);
+    }
+    // Pump along where you look (tangent to the swing), stronger near the bottom of the arc.
+    const look = c.dir(), tang = look.clone().addScaledVector(n, -look.dot(n));
+    if (tang.lengthSq() > 1e-4) { tang.normalize(); const bottom = Math.max(0, -n.y); p.vel.addScaledVector(tang, (10 + 12 * bottom) * dt); }
+    if (input.strafe) { const rt = V3(Math.cos(p.yaw), 0, -Math.sin(p.yaw)); p.vel.addScaledVector(rt, input.strafe * 8 * dt); }
+    const sp = p.vel.length(); if (sp > 42) p.vel.multiplyScalar(42 / sp);
     p.ballistic = true; p.keepBallistic = true;
     const h = c.handPos();
-    c.fx.beam(h, r.anchor, [1, 1, 1], 0.025, 0.04);
-    r.visT -= dt; if (r.visT <= 0) { r.visT = 0.1; this.visQ.push(['beam', h.x, h.y, h.z, r.anchor.x, r.anchor.y, r.anchor.z, [1, 1, 1], 0.025, 0.12]); }
-    if (p.onGround && p.vel.y <= 0 && dist < r.len * 0.6) { p.keepBallistic = false; }
+    if (r.web) r.web.set(h, r.anchor, dist < r.len * 0.85 ? 0.4 : 0);
+    r.visT -= dt; if (r.visT <= 0) { r.visT = 0.1; this.visQ.push(['web', h.x, h.y, h.z, r.anchor.x, r.anchor.y, r.anchor.z, 0.13, 0]); }
+    if (Math.random() < dt * Math.min(1, sp / 20) * 20) c.fx.emit({ x: p.pos.x, y: p.pos.y + 1, z: p.pos.z, vx: -p.vel.x * 0.05, vy: -p.vel.y * 0.05, vz: -p.vel.z * 0.05, life: 0.25, color: [1, 1, 1], grav: 0, drag: 0, glow: false });
+    if (p.onGround && p.vel.y <= 0 && r.t > 0.4) p.keepBallistic = false;
+  }
+  releaseSwing() {
+    const r = this.rope, c = this.ctx, p = c.player(); if (!r) return;
+    this.rope = null;
+    if (r.web) r.web.end(0.35);
+    p.ballistic = true; p.keepBallistic = false;
+    // Sling: let go while rising and you get flung up and forward with a flip.
+    const sp = p.vel.length();
+    if (p.vel.y > 1 && sp > 8) {
+      const d = p.vel.clone().normalize();
+      p.vel.addScaledVector(d, 5); p.vel.y += 7;
+      this.flipT = 0.7; c.fovKick(8);
+      playTone(520, 0.12, 'sine', 0.05); playTone(780, 0.16, 'sine', 0.04);
+    } else p.vel.y += 3;
   }
   heatVisionTick() {
     const c = this.ctx, a = this.aim(50), e = c.eye(), p = c.player();

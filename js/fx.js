@@ -10,7 +10,7 @@ export class FX {
     // Glow particles (additive) and solid particles (normal blending).
     this.glow = this.makePoints(0.17, THREE.AdditiveBlending);
     this.solid = this.makePoints(0.12, THREE.NormalBlending);
-    this.shapes = []; this.rings = []; this.bolts = []; this.beams = []; this.projectiles = []; this.timers = [];
+    this.webs = []; this.shapes = []; this.rings = []; this.bolts = []; this.beams = []; this.projectiles = []; this.timers = [];
     this.flash = 0;
     this.ringGeo = new THREE.RingGeometry(0.85, 1, 28).rotateX(-Math.PI / 2);
     this.beamGeo = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
@@ -135,7 +135,62 @@ export class FX {
 
   after(sec, fn) { this.timers.push({ t: sec, fn }); }
 
+  // A web strand: three thin twisted threads from a to b, optionally shooting out over `shoot` seconds.
+  web(a, b, o = {}) {
+    const N = 16, g = new THREE.Group(), mat = new THREE.LineBasicMaterial({ color: o.color ?? 0xf4f4f4, transparent: true, opacity: 0.95, fog: true });
+    const lines = [];
+    for (let k = 0; k < 3; k++) { const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3)); const l = new THREE.Line(geo, mat); l.frustumCulled = false; g.add(l); lines.push(l); }
+    const w = { g, lines, mat, a: a.clone(), b: b.clone(), t: 0, dur: o.dur ?? Infinity, sag: o.sag ?? 0, shoot: o.shoot ?? 0, seed: Math.random() * 10, N };
+    w.set = (a2, b2, sag) => { w.a.copy(a2); w.b.copy(b2); if (sag !== undefined) w.sag = sag; };
+    w.end = (fade = 0.3) => { w.dur = w.t + fade; w.fadeFrom = w.t; };
+    this.scene.add(g); this.webs.push(w); this.layoutWeb(w);
+    return w;
+  }
+  layoutWeb(w) {
+    const d = new THREE.Vector3().subVectors(w.b, w.a), len = d.length() || 1;
+    const k = w.shoot > 0 ? Math.min(1, w.t / w.shoot) : 1;
+    const dn = d.clone().divideScalar(len), u = new THREE.Vector3(0, 1, 0).cross(dn); if (u.lengthSq() < 1e-4) u.set(1, 0, 0); u.normalize();
+    const v = new THREE.Vector3().crossVectors(dn, u);
+    for (let s = 0; s < 3; s++) {
+      const arr = w.lines[s].geometry.attributes.position.array;
+      for (let i = 0; i < w.N; i++) {
+        const f = i / (w.N - 1) * k;
+        const ang = f * len * 1.7 + s * 2.094 + w.seed, r = 0.03 + 0.025 * Math.sin(f * Math.PI);
+        const sag = w.sag * 4 * f * (1 - f) * Math.min(6, len * 0.12);
+        arr[i * 3] = w.a.x + d.x * f + (u.x * Math.cos(ang) + v.x * Math.sin(ang)) * r;
+        arr[i * 3 + 1] = w.a.y + d.y * f + (u.y * Math.cos(ang) + v.y * Math.sin(ang)) * r - sag;
+        arr[i * 3 + 2] = w.a.z + d.z * f + (u.z * Math.cos(ang) + v.z * Math.sin(ang)) * r;
+      }
+      w.lines[s].geometry.attributes.position.needsUpdate = true;
+    }
+  }
+  // A web splat stuck on a surface: spokes plus sagging rings.
+  webSplat(pos, normal, life = 5, size = 0.6) {
+    const pts = [], S = 8, rings = [0.3, 0.55, 0.8, 1];
+    const sp = []; for (let i = 0; i < S; i++) { const a = i / S * Math.PI * 2 + Math.random() * 0.3; sp.push([Math.cos(a), Math.sin(a), 0.85 + Math.random() * 0.3]); }
+    for (const [x, y, l] of sp) pts.push(0, 0, 0, x * size * l, y * size * l, 0);
+    for (const r of rings.slice(0, 3)) for (let i = 0; i < S; i++) {
+      const a = sp[i], b = sp[(i + 1) % S], rr = r * size;
+      const mx = (a[0] + b[0]) * 0.5 * 0.86, my = (a[1] + b[1]) * 0.5 * 0.86;
+      pts.push(a[0] * rr, a[1] * rr, 0, mx * rr, my * rr, 0, mx * rr, my * rr, 0, b[0] * rr, b[1] * rr, 0);
+    }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    const mat = new THREE.LineBasicMaterial({ color: 0xf4f4f4, transparent: true, opacity: 0.95 });
+    const g = new THREE.LineSegments(geo, mat);
+    const n = normal.clone().normalize();
+    g.position.copy(pos).addScaledVector(n, 0.03); g.lookAt(pos.clone().add(n)); g.rotateZ(Math.random() * 6);
+    this.scene.add(g);
+    this.webs.push({ g, lines: [g], mat, t: 0, dur: life, fadeFrom: life - 0.8, static: true });
+    return g;
+  }
   update(dt) {
+    for (let i = this.webs.length - 1; i >= 0; i--) {
+      const w = this.webs[i]; w.t += dt;
+      if (w.t >= w.dur) { this.scene.remove(w.g); for (const l of w.lines) l.geometry.dispose(); w.mat.dispose(); this.webs.splice(i, 1); continue; }
+      const ff = w.fadeFrom ?? (w.dur - 0.25);
+      w.mat.opacity = w.t > ff ? 0.95 * (1 - (w.t - ff) / Math.max(0.05, w.dur - ff)) : 0.95;
+      if (!w.static) this.layoutWeb(w);
+    }
     const world = this.getWorld();
     for (const sys of [this.glow, this.solid]) {
       const pos = sys.geo.attributes.position.array, col = sys.geo.attributes.color.array;

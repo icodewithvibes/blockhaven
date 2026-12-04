@@ -93,7 +93,7 @@ export class Player {
     } else if (this.ballistic && !this.onGround) {
       // Swinging / leaping: keep momentum, light steering only.
       v.x += wx * 7 * dt; v.z += wz * 7 * dt;
-      v.y -= 28 * dt; if (v.y < -60) v.y = -60;
+      v.y -= 28 * (this.gravMul ?? 1) * dt; if (v.y < -60) v.y = -60;
     } else {
       const under = world.getBlock(Math.floor(p.x), Math.floor(p.y - 0.1), Math.floor(p.z));
       const acc = this.onGround ? (under === B.ICE ? 1.6 : this.runSpeed ? 9 : 14) : this.inWater ? 6 : this.runSpeed ? 5 : 2.5;
@@ -104,7 +104,7 @@ export class Player {
         if (input.jump) v.y = Math.min(v.y + 26 * dt, 3.6);
         if (v.y < -3.5) v.y = -3.5;
       } else {
-        v.y -= 28 * dt; if (v.y < -55) v.y = -55;
+        v.y -= 28 * (this.gravMul ?? 1) * dt; if (v.y < -55) v.y = -55;
         if (input.jump && this.onGround) { v.y = 8.6 * Math.sqrt(Math.max(0.5, this.sizeMul)); this.onGround = false; }
         if (this.onWall) { v.y = input.jump || input.fwd > 0 ? 5 : input.sneak ? -3 : 0; }
         if (this.glide && !this.onGround && input.jump && v.y < 0) { v.y = Math.max(v.y, -2.2); v.x += fx * 9 * dt; v.z += fz * 9 * dt; const hs = Math.hypot(v.x, v.z); if (hs > 14) { v.x *= 14 / hs; v.z *= 14 / hs; } }
@@ -135,7 +135,7 @@ export class Player {
     // Fall damage.
     if (this.onGround || this.inWater || this.flying || this.onWall || (this.glide && v.y > -3)) {
       if (this.maxFallY !== null && survival && !this.inWater && !this.flying && !this.noFall && !this.onWall) {
-        const fall = this.maxFallY - p.y;
+        const fall = (this.maxFallY - p.y) * (this.gravMul ?? 1);
         if (fall > 3.5 && this.onDamage) this.onDamage(Math.floor(fall - 3));
       }
       this.maxFallY = null;

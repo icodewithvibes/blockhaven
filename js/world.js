@@ -2,7 +2,8 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { BLOCKS, B, TYPE, OPQ, SOLID, LIQUID, OPAQUE, TRANSLUCENT, PLANT, IS_LEAVES } from './blocks.js';
 import { Simplex, hash3 } from './noise.js';
-import { stampStructures } from './structures.js';
+import { stampStructures, inVillage } from './structures.js';
+import { generatePlanet, stampCrash, nearCrash, planetHeight, planetSpawn } from './space.js';
 
 export const CS = 16, H = 80, SEA = 28;
 const PW = CS + 2, PL = PW * PW;
@@ -16,6 +17,7 @@ export function makeBlockMaterials(tex) {
     uFogNear: { value: 40 }, uFogFar: { value: 64 }, uTime: { value: 0 }, uWind: { value: 1 },
     uSunDir: { value: new THREE.Vector3(0.3, 0.9, 0.2) }, uSunCol: { value: new THREE.Color(1, 0.95, 0.85) },
     uSkyTop: { value: new THREE.Color(0.35, 0.55, 0.95) },
+    uShadow: { value: null }, uShadowMat: { value: new THREE.Matrix4() }, uShadowOn: { value: 0 }, uShadowTexel: { value: 1 / 1024 },
   };
   const vs = `
     attribute vec3 aData;
@@ -45,6 +47,19 @@ export function makeBlockMaterials(tex) {
     uniform sampler2DArray uTex; uniform float uDay; uniform float uTime; uniform float uAlphaMode;
     uniform vec3 uFogColor; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uSkyTop;
     uniform float uFogNear; uniform float uFogFar;
+    uniform sampler2D uShadow; uniform mat4 uShadowMat; uniform float uShadowOn; uniform float uShadowTexel;
+    float sunShadow(vec3 wpos) {
+      vec4 sp = uShadowMat * vec4(wpos, 1.0);
+      vec3 s = sp.xyz / sp.w * 0.5 + 0.5;
+      if (s.x < 0.0 || s.x > 1.0 || s.y < 0.0 || s.y > 1.0 || s.z > 1.0) return 1.0;
+      float b = 0.0009, r = 0.0;
+      r += step(s.z - b, texture2D(uShadow, s.xy + vec2(-0.6, -0.6) * uShadowTexel).r);
+      r += step(s.z - b, texture2D(uShadow, s.xy + vec2(0.6, -0.6) * uShadowTexel).r);
+      r += step(s.z - b, texture2D(uShadow, s.xy + vec2(-0.6, 0.6) * uShadowTexel).r);
+      r += step(s.z - b, texture2D(uShadow, s.xy + vec2(0.6, 0.6) * uShadowTexel).r);
+      float edge = smoothstep(0.0, 0.08, min(min(s.x, 1.0 - s.x), min(s.y, 1.0 - s.y)));
+      return mix(1.0, r * 0.25, edge);
+    }
     varying vec2 vUv; varying float vLayer; varying float vAO; varying float vFlag; varying vec3 vWorld; varying float vDist;
     void main(){
       vec2 f = vec2(fract(vUv.x), 1.0 - fract(vUv.y));
@@ -62,22 +77,28 @@ export function makeBlockMaterials(tex) {
         float up = mix(n.y, 0.55, plant);
         float sunL = mix(max(dot(n, uSunDir), 0.0), 0.5, plant);
         float moonL = mix(max(dot(n, -uSunDir), 0.0), 0.5, plant);
-        vec3 amb = mix(vec3(0.1, 0.12, 0.2), vec3(0.5, 0.55, 0.66), uDay) * (0.7 + 0.3 * up);
-        vec3 lit = amb + uSunCol * sunL * 0.62 * uDay + vec3(0.14, 0.17, 0.3) * moonL * (1.0 - uDay);
-        col = c.rgb * lit * vAO * 1.18;
+        float sh = 1.0;
+        if (uShadowOn > 0.01 && sunL > 0.001) sh = mix(1.0, sunShadow(vWorld + n * 0.07 + vec3(0.0, plant * 0.3, 0.0)), uShadowOn);
+        vec3 skyAmb = mix(vec3(0.1, 0.12, 0.2), mix(vec3(0.5, 0.55, 0.66), vec3(0.36, 0.45, 0.66), uShadowOn), uDay);
+        vec3 amb = skyAmb * (0.7 + 0.3 * up) + uSunCol * 0.07 * uDay * uShadowOn * (1.0 - up);
+        vec3 lit = amb + uSunCol * sunL * mix(0.62, 1.0, uShadowOn) * sh * uDay + vec3(0.14, 0.17, 0.3) * moonL * (1.0 - uDay);
+        col = c.rgb * lit * mix(vAO, vAO * vAO, uShadowOn * 0.6) * 1.18;
         if (water) {
           // Fake reflections: ripple normal + fresnel mix toward the sky + a sun glint.
           vec2 p = vWorld.xz;
-          float w1 = sin(p.x * 1.7 + uTime * 1.4 + sin(p.y * 1.3)), w2 = sin(p.y * 2.1 - uTime * 1.1 + sin(p.x * 0.9));
-          vec3 wn = vFlag < 4.5 ? normalize(vec3(w1 * 0.12, 1.0, w2 * 0.12)) : n;
+          float w1 = sin(p.x * 1.7 + uTime * 1.4 + sin(p.y * 1.3)) + 0.5 * sin(p.x * 4.3 - uTime * 2.3 + p.y * 2.9);
+          float w2 = sin(p.y * 2.1 - uTime * 1.1 + sin(p.x * 0.9)) + 0.5 * sin(p.y * 5.1 + uTime * 2.7 - p.x * 3.3);
+          vec3 wn = vFlag < 4.5 ? normalize(vec3(w1 * 0.07, 1.0, w2 * 0.07)) : n;
           vec3 V = normalize(cameraPosition - vWorld);
-          float fres = pow(1.0 - max(dot(V, wn), 0.0), 3.0) * 0.8 + 0.1;
+          float fres = pow(1.0 - max(dot(V, wn), 0.0), 4.0) * 0.85 + 0.08;
           vec3 R = reflect(-V, wn);
-          vec3 sky = mix(uFogColor, uSkyTop, clamp(R.y * 2.5, 0.0, 1.0));
-          col = mix(col, sky * (0.35 + 0.65 * uDay), fres);
-          float spec = pow(max(dot(reflect(-uSunDir, wn), V), 0.0), 90.0) * uDay;
-          col += uSunCol * spec * 1.6;
-          alpha = mix(0.6, 0.93, fres);
+          vec3 sky = mix(uFogColor, uSkyTop, clamp(R.y * 2.0, 0.0, 1.0));
+          float wsh = uShadowOn > 0.01 ? mix(1.0, sunShadow(vWorld), uShadowOn) : 1.0;
+          vec3 deep = mix(vec3(0.015, 0.05, 0.09), vec3(0.04, 0.2, 0.3), uDay) * (0.5 + 0.5 * wsh);
+          col = mix(deep + c.rgb * 0.25 * lit, sky * (0.3 + 0.7 * uDay), fres);
+          float spec = pow(max(dot(reflect(-uSunDir, wn), V), 0.0), 220.0) * uDay * wsh;
+          col += uSunCol * spec * mix(1.6, 4.0, uShadowOn);
+          alpha = mix(0.72, 0.96, fres);
         }
       }
       // Colour grading: a little extra saturation, warm highlights, cool shadows.
@@ -85,15 +106,27 @@ export function makeBlockMaterials(tex) {
       col = mix(vec3(l), col, 1.15);
       col = mix(col * vec3(0.92, 0.96, 1.08), col * vec3(1.05, 1.0, 0.94), smoothstep(0.15, 0.7, l));
       float fog = smoothstep(uFogNear, uFogFar, vDist);
-      col = mix(col, uFogColor, fog);
+      vec3 vd = normalize(vWorld - cameraPosition);
+      vec3 fogC = mix(uFogColor, uSunCol * 1.1, pow(max(dot(vd, uSunDir), 0.0), 6.0) * 0.45 * uDay);
+      col = mix(col, fogC, fog);
       gl_FragColor = vec4(col, alpha);
     }`;
+  const shadowFs = `
+    precision highp sampler2DArray;
+    uniform sampler2DArray uTex;
+    varying vec2 vUv; varying float vLayer; varying float vFlag;
+    void main(){
+      vec2 f = vec2(fract(vUv.x), 1.0 - fract(vUv.y));
+      if (vFlag > 0.5 && vFlag < 3.5 && texture(uTex, vec3(f, vLayer)).a < 0.5) discard;
+      gl_FragColor = vec4(1.0);
+    }`;
+  const depth = new THREE.ShaderMaterial({ uniforms: shared, vertexShader: vs, fragmentShader: shadowFs, side: THREE.DoubleSide });
   const opaque = new THREE.ShaderMaterial({ uniforms: { ...shared, uAlphaMode: { value: 0 } }, vertexShader: vs, fragmentShader: fs });
   const water = new THREE.ShaderMaterial({
     uniforms: { ...shared, uAlphaMode: { value: 1 } }, vertexShader: vs, fragmentShader: fs,
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
   });
-  return { opaque, water, shared };
+  return { opaque, water, shared, depth };
 }
 
 // ---------- Geometry building ----------
@@ -114,13 +147,19 @@ class Builder {
 const AO_CURVE = [0.5, 0.68, 0.84, 1.0];
 const _c = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]];
 
+const EPS = 0.0016;
 function emitQuad(b, d, dir, px, py, pz, w, h, tile, ao, flag, yDrop, off) {
   const u = (d + 1) % 3, v = (d + 2) % 3;
   for (let k = 0; k < 4; k++) { _c[k][0] = px; _c[k][1] = py; _c[k][2] = pz; }
   _c[1][u] += w; _c[2][u] += w; _c[2][v] += h; _c[3][v] += h;
+  // Grow every face a hair so neighbouring merged faces overlap: no see-through pixel cracks.
+  _c[0][u] -= EPS; _c[3][u] -= EPS; _c[1][u] += EPS; _c[2][u] += EPS;
+  _c[0][v] -= EPS; _c[1][v] -= EPS; _c[2][v] += EPS; _c[3][v] += EPS;
   const auv = [[0, 0], [w, 0], [w, h], [0, h]];
+  const topY = py + (u === 1 ? w : v === 1 ? h : 0);
   for (let k = 0; k < 4; k++) {
-    b.pos.push(_c[k][0] + off, _c[k][1] + off - yDrop, _c[k][2] + off);
+    const drop = d === 1 ? yDrop : (yDrop && _c[k][1] > topY - 0.5 ? yDrop : 0);
+    b.pos.push(_c[k][0] + off, _c[k][1] + off - drop, _c[k][2] + off);
     const au = auv[k][0], av = auv[k][1];
     if (d === 2) b.uv.push(au, av); else b.uv.push(av, au);
     b.data.push(tile, flag === 5 ? 1 : AO_CURVE[ao[k]], flag);
@@ -173,23 +212,23 @@ const ss = (a, b, v) => { v = Math.min(1, Math.max(0, (v - a) / (b - a))); retur
 
 // Biomes and their tree / plant settings.
 export const BIOMES = {
-  plains: { name: 'Plains', trees: 0.003, grass: 0.32, flowers: 0.05 },
-  forest: { name: 'Forest', trees: 0.045, grass: 0.12, flowers: 0.015 },
-  birch: { name: 'Birch Forest', trees: 0.04, grass: 0.14, flowers: 0.03 },
-  swamp: { name: 'Swamp', trees: 0.018, grass: 0.1, flowers: 0.006 },
-  taiga: { name: 'Taiga', trees: 0.038, grass: 0.12, flowers: 0.004 },
+  plains: { name: 'Plains', trees: 0.004, grass: 0.58, flowers: 0.06 },
+  forest: { name: 'Forest', trees: 0.04, grass: 0.4, flowers: 0.02 },
+  birch: { name: 'Birch Forest', trees: 0.036, grass: 0.42, flowers: 0.04 },
+  swamp: { name: 'Swamp', trees: 0.018, grass: 0.32, flowers: 0.008 },
+  taiga: { name: 'Taiga', trees: 0.034, grass: 0.34, flowers: 0.006 },
   snowy: { name: 'Snowy Taiga', trees: 0.016, grass: 0, flowers: 0 },
   desert: { name: 'Desert', trees: 0.005, grass: 0, flowers: 0 },
   mesa: { name: 'Badlands', trees: 0.002, grass: 0, flowers: 0 },
-  savanna: { name: 'Savanna', trees: 0.007, grass: 0.3, flowers: 0.004 },
-  jungle: { name: 'Jungle', trees: 0.07, grass: 0.3, flowers: 0.01 },
+  savanna: { name: 'Savanna', trees: 0.006, grass: 0.55, flowers: 0.004 },
+  jungle: { name: 'Jungle', trees: 0.06, grass: 0.5, flowers: 0.012 },
 };
 const TERRA = [B.TERRA_ORANGE, B.TERRA_ORANGE, B.TERRA_YELLOW, B.TERRA_BROWN, B.TERRA_RED, B.TERRA_WHITE, B.TERRA_ORANGE, B.TERRA_RED];
 
 // ---------- World ----------
 export class World {
-  constructor(seed, scene, mats) {
-    this.seed = seed >>> 0;
+  constructor(seed, scene, mats, dim = 'earth') {
+    this.seed = seed >>> 0; this.dim = dim;
     this.n1 = new Simplex(this.seed);
     this.n2 = new Simplex((this.seed ^ 0x5bd1e995) >>> 0);
     this.n3 = new Simplex((this.seed ^ 0x2c1b3c6d) >>> 0);
@@ -207,6 +246,7 @@ export class World {
   temp(x, z) { return this.n2.n2(x / 720 + 31, z / 720 - 17) + this.n3.n2(x / 90, z / 90) * 0.04; }
   humid(x, z) { return this.n1.n2(x / 560 - 200, z / 560 + 400) + this.n3.n2(x / 70 + 9, z / 70) * 0.04; }
   biomeAt(x, z) {
+    if (this.dim !== 'earth') return this.dim;
     const t = this.temp(x, z), h = this.humid(x, z);
     if (t < -0.36) return 'snowy';
     if (t < -0.12) return 'taiga';
@@ -216,6 +256,7 @@ export class World {
     return 'jungle';
   }
   heightAt(x, z) {
+    if (this.dim !== 'earth') return planetHeight(this, x, z);
     const n = this.n1;
     let h = 32 + n.n2(x / 420, z / 420) * 10 + n.n2(x / 110, z / 110) * 7 + n.n2(x / 32, z / 32) * 2.5;
     const m = this.n2.n2(x / 260, z / 260);
@@ -238,11 +279,17 @@ export class World {
     return a * a + b * b < 0.0055;
   }
   treeAt(x, z) {
-    const r = hash3(x, 0, z, this.seed);
-    if (r > 0.08) return null;
+    if (nearCrash(this, x, z)) return null;
+    // One possible tree per 5x5 cell, at a jittered spot: trunks never crowd each other.
+    const C = 5, gx = Math.floor(x / C), gz = Math.floor(z / C), s = this.seed;
+    if (x !== gx * C + Math.floor(hash3(gx, 11, gz, s) * C) || z !== gz * C + Math.floor(hash3(gx, 12, gz, s) * C)) return null;
     const b = this.biomeAt(x, z), info = BIOMES[b];
-    const forest = this.n1.n2(x / 140 + 300, z / 140 + 300);
-    if (r > info.trees * (0.55 + Math.max(0, forest) * 1.3)) return null;
+    // Groves and clearings: big soft noise blobs decide where trees gather.
+    const grove = this.n1.n2(x / 70 + 300, z / 70 + 300) + this.n3.n2(x / 23, z / 23) * 0.35;
+    const k = 0.15 + 1.9 * ss(-0.25, 0.45, grove);
+    if (hash3(gx, 13, gz, s) > info.trees * C * C * k) return null;
+    if (inVillage(this, x, z)) return null;
+    const r = hash3(x, 0, z, s);
     const h = this.heightAt(x, z);
     if (h <= SEA + (b === 'swamp' ? 0 : 1) || h > 58) return null;
     const v = hash3(x, 1, z, this.seed);
@@ -262,6 +309,7 @@ export class World {
   key(cx, cz) { return cx + ',' + cz; }
 
   generate(cx, cz) {
+    if (this.dim !== 'earth') return this.finishChunk(cx, cz, generatePlanet(this, cx, cz));
     const data = new Uint8Array(CS * CS * H);
     const ox = cx * CS, oz = cz * CS, s = this.seed;
     const tops = new Int16Array(CS * CS), biomes = new Array(CS * CS);
@@ -328,10 +376,11 @@ export class World {
       const ground = data[(h * CS + z) * CS + x], above = (h + 1) * CS * CS + z * CS + x;
       if (data[above]) continue;
       const wx = ox + x, wz = oz + z, r = hash3(wx, 7, wz, s), r2 = hash3(wx, 9, wz, s);
-      const field = 0.6 + this.n3.n2(wx / 24, wz / 24) * 0.8;
+      const field = Math.max(0.15, 0.85 + this.n3.n2(wx / 18, wz / 18) * 0.9);
       let id = 0;
       if (ground === B.GRASS || ground === B.LUSH_GRASS || ground === B.SWAMP_GRASS || ground === B.DRY_GRASS) {
-        if (r < info.flowers * field) {
+        const clump = this.n2.n2(wx / 7 + 50, wz / 7 - 50);
+        if (r < info.flowers * (clump > 0.35 ? 6 : 0.3)) {
           const fl = b === 'swamp' ? B.FLOWER_BLUE : [B.FLOWER_RED, B.FLOWER_YELLOW, B.FLOWER_WHITE, B.FLOWER_BLUE][Math.floor(r2 * (b === 'birch' ? 4 : 3))];
           id = fl;
         } else if (r < (info.flowers + info.grass) * field) id = b === 'savanna' ? B.DRY_TALL_GRASS : (b === 'taiga' || b === 'jungle') && r2 < 0.45 ? B.FERN : B.TALL_GRASS;
@@ -344,6 +393,10 @@ export class World {
     }
     // Ruins, temples, dungeons, altars and Doom's citadel.
     stampStructures(this, cx, cz, data);
+    stampCrash(this, cx, cz, data);
+    return this.finishChunk(cx, cz, data);
+  }
+  finishChunk(cx, cz, data) {
     const ed = this.edits.get(this.key(cx, cz));
     if (ed) for (const [i, id] of ed) data[i] = id;
     const ch = { cx, cz, data, mesh: null, wmesh: null, dirty: true };
@@ -533,7 +586,7 @@ export class World {
             const flag = blk.emissive ? 5 : liquid ? (d === 1 && dir > 0 ? 4 : 6) : IS_LEAVES(a) ? 1 : 0;
             mask[n] = (tile + 1) | (a0 << 8) | (a1 << 10) | (a2 << 12) | (a3 << 14) |
               ((liquid || TYPE[a] === TRANSLUCENT ? 1 : 0) << 16) | (flag << 17) |
-              ((liquid && d === 1 && dir > 0 && get(pos[0], pos[1] + 1, pos[2]) !== B.WATER ? 1 : 0) << 20);
+              ((liquid && (d !== 1 || dir > 0) && get(pos[0], pos[1] + 1, pos[2]) !== B.WATER ? 1 : 0) << 20);
             any = true;
           }
           if (!any) continue;
@@ -580,6 +633,7 @@ export class World {
     m.position.set(ch.cx * CS, 0, ch.cz * CS);
     m.matrixAutoUpdate = false; m.updateMatrix();
     m.renderOrder = order;
+    if (slot === 'mesh') m.layers.enable(1);
     this.triangles += geo.index.count / 3;
     this.scene.add(m);
     ch[slot] = m;
@@ -660,12 +714,17 @@ export class World {
     return null;
   }
 
+  clearAround(x, z, r) {
+    for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) if (this.treeAt(x + dx, z + dz)) return false;
+    return true;
+  }
   findSpawn() {
+    if (this.dim !== 'earth') return planetSpawn();
     for (let r = 0; r < 400; r += 8) {
       for (let a = 0; a < 8; a++) {
         const x = Math.round(Math.cos(a * Math.PI / 4) * r) + 8, z = Math.round(Math.sin(a * Math.PI / 4) * r) + 8;
         const h = this.heightAt(x, z);
-        if (h > SEA + 1 && h < 54 && !this.treeAt(x, z)) return { x: x + 0.5, y: h + 1, z: z + 0.5 };
+        if (h > SEA + 1 && h < 54 && this.clearAround(x, z, 4)) return { x: x + 0.5, y: h + 1, z: z + 0.5 };
         if (r === 0) break;
       }
     }
