@@ -4,6 +4,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { B, BLOCKS, TYPE, LIQUID, PLANT, IS_LEAVES } from './blocks.js';
 import { playTone, playSound } from './audio.js';
 import { spawnConstruct, CONSTRUCT_TIMES } from './constructs.js';
+import { getFire, flammable } from './fire.js';
 
 export const KEYS = ['F', 'G', 'C', 'X'];
 
@@ -296,6 +297,7 @@ export function launchProj(c, s) {
         if (mobHit) { c.hitMob(mobHit.mob, s.dmg || 4, s.knock ?? 6, [pr.pos.x - pr.vel.x * 0.05, pr.pos.y, pr.pos.z - pr.vel.z * 0.05]); if (s.status) c.statusMob(mobHit.mob, s.status, s.statusT || 3); if (s.pull) c.pullMob(mobHit.mob, s.pull()); }
         if (s.aoe) for (const m of c.mobsNear(pr.pos.x, pr.pos.y, pr.pos.z, s.aoe)) if (!mobHit || m !== mobHit.mob) { c.hitMob(m, (s.dmg || 4) * 0.7, s.knock ?? 6, [pr.pos.x, pr.pos.y, pr.pos.z]); if (s.status) c.statusMob(m, s.status, s.statusT || 3); }
         if (s.blocks && hit) breakSphere(c, pr.pos.x, pr.pos.y, pr.pos.z, s.blocks);
+        if (s.ignite) getFire(c).igniteArea(pr.pos.x, pr.pos.y, pr.pos.z, s.ignite, 0.55);
         if (s.onBlock && hit && !mobHit) s.onBlock(hit, pr);
       }
       // Ricochet to the next target, then come home.
@@ -362,6 +364,8 @@ export function playVis(c, list) {
       case 'proj': { const d = V3(a[5], a[6], a[7]); const spd = a[10] || 30; launchProj(c, { shape: a[1], o: V3(a[2], a[3], a[4]), v: d.normalize().multiplyScalar(spd), col: a[8], grav: a[9], owner: false, explode: a[11], life: a[12] || 3 }); break; }
       case 'sound': playTone(a[1], a[2], a[3], a[4]); break;
       case 'web': fx.web(V3(a[1], a[2], a[3]), V3(a[4], a[5], a[6]), { dur: a[7] || 0.3, shoot: a[8] || 0 }); break;
+      case 'fire': getFire(c).show(a[1] | 0, a[2] | 0, a[3] | 0, Math.min(30, +a[4] || 2), a[5] | 0); break;
+      case 'douse': getFire(c).douseLocal(+a[1], +a[2], +a[3], Math.min(12, +a[4] || 1)); break;
       case 'construct': spawnConstruct(fx, c.scene, a[1], V3(a[2], a[3], a[4]), V3(a[5], a[6], a[7]), a[8], a[9]); break;
       case 'splat': fx.webSplat(V3(a[1], a[2], a[3]), V3(a[4], a[5], a[6]), a[7] || 6, a[8] || 0.5); break;
     }
@@ -498,7 +502,7 @@ export class Powers {
     if (this.flipT > 0) this.flipT -= dt;
     this.passives(dt);
     if (this.isOn('iceSlide')) this.iceTick(dt);
-    if (this.isOn('thunderstorm')) { this.stormT -= dt; if (this.stormT <= 0) { this.stormT = 0.45 + Math.random() * 0.4; const ms = c.mobsNear(p.pos.x, p.pos.y, p.pos.z, 24); const m = ms[Math.floor(Math.random() * ms.length)]; const t = m ? V3(m.pos.x, m.pos.y + m.h * 0.5, m.pos.z) : V3(p.pos.x + rnd(16), p.pos.y, p.pos.z + rnd(16)); if (!m) { const h = c.world().raycast(V3(t.x, t.y + 20, t.z), V3(0, -1, 0), 40); if (h) t.set(h.x + 0.5, h.y + 1, h.z + 0.5); } this.vis('strike', [t.x, t.y, t.z, this.color]); if (m) { c.hitMob(m, 8, 6, [t.x, t.y + 1, t.z]); c.statusMob(m, 'stun', 1); } } }
+    if (this.isOn('thunderstorm')) { this.stormT -= dt; if (this.stormT <= 0) { this.stormT = 0.45 + Math.random() * 0.4; const ms = c.mobsNear(p.pos.x, p.pos.y, p.pos.z, 24); const m = ms[Math.floor(Math.random() * ms.length)]; const t = m ? V3(m.pos.x, m.pos.y + m.h * 0.5, m.pos.z) : V3(p.pos.x + rnd(16), p.pos.y, p.pos.z + rnd(16)); if (!m) { const h = c.world().raycast(V3(t.x, t.y + 20, t.z), V3(0, -1, 0), 40); if (h) t.set(h.x + 0.5, h.y + 1, h.z + 0.5); } this.vis('strike', [t.x, t.y, t.z, this.color]); if (m) { c.hitMob(m, 8, 6, [t.x, t.y + 1, t.z]); c.statusMob(m, 'stun', 1); } if (Math.random() < 0.3) this.fire.igniteArea(t.x, t.y, t.z, 1.6, 0.5); } }
     if (this.isOn('rage') || this.isOn('berserker')) if (Math.random() < dt * 20) c.fx.emit({ x: p.pos.x + rnd(0.5), y: p.pos.y + Math.random() * 2, z: p.pos.z + rnd(0.5), vx: 0, vy: 1.5, vz: 0, life: 0.5, color: this.id === 'hulk' ? [0.4, 1, 0.3] : [1, 0.3, 0.2], grav: -1, drag: 1, glow: true });
     if (this.isOn('detective') || this.isOn('xray')) this.xrayFollow();
     if (this.godT > 0) this.godTick(dt);
@@ -847,29 +851,71 @@ export class Powers {
       playTone(520, 0.12, 'sine', 0.05); playTone(780, 0.16, 'sine', 0.04);
     } else p.vel.y += 3;
   }
+  // ---- world reactions shared by the elemental powers ----
+  get fire() { return getFire(this.ctx); }
+  // Heat a block: flammable things catch fire, sand turns to glass, ice and snow melt, and anything
+  // else glows and finally melts away if you keep the heat on it.
+  heatBlock(x, y, z, amt) {
+    const c = this.ctx, w = c.world(), id = w.getBlock(x, y, z); if (!id) return;
+    const F = this.fire, k = x + ',' + y + ',' + z, h = (F.heat.get(k) || 0) + amt; F.heat.set(k, h); if (F.heat.size > 500) F.heat.clear();
+    if (flammable(id)) { if (h >= 1) F.ignite(x, y, z); return; }
+    if (TYPE[id] === LIQUID) { if (Math.random() < 0.5) this.vis('burst', [x + 0.5, y + 1, z + 0.5, [0.9, 0.9, 0.95], 4, 1.5, { glow: false, grav: -2, life: 1 }]); return; }
+    const MELT = { [B.SAND]: [3, B.GLASS], [B.RED_SAND]: [3, B.GLASS], [B.ICE]: [2, B.WATER], [B.PACKED_ICE]: [3, B.WATER], [B.SNOW_BLOCK]: [2, B.WATER], [B.SNOW]: [1.5, B.DIRT], [B.GLASS]: [6, 0] };
+    const m = MELT[id];
+    if (m) { if (h >= m[0]) { c.setBlock(x, y, z, m[1]); F.heat.delete(k); this.vis('burst', [x + 0.5, y + 0.5, z + 0.5, m[1] === B.WATER ? [0.8, 0.9, 1] : [1, 0.6, 0.2], 10, 2.5, { grav: -1, life: 0.6 }]); } return; }
+    const hard = BLOCKS[id].hardness; if (hard === Infinity || id === B.BEDROCK || hard === undefined) return;
+    const thr = 4 + hard * 3;
+    if (h >= thr) { c.setBlock(x, y, z, 0); F.heat.delete(k); this.vis('burst', [x + 0.5, y + 0.5, z + 0.5, [[1, 0.45, 0.05], [1, 0.85, 0.3]], 18, 4, { grav: 6, life: 0.8 }]); playTone(140, 0.12, 'sawtooth', 0.04); }
+    else if (Math.random() < 0.6) this.vis('burst', [x + 0.5, y + 0.5, z + 0.5, [1, 0.25 + 0.5 * (1 - h / thr), 0.05], 3, 1.5, { grav: 3, life: 0.5 }]);
+  }
+  // Frost a spot: water freezes, grass and dirt get snowed over, fires go out, small plants shatter.
+  frostBlock(x, y, z, spread = 0) {
+    const c = this.ctx, w = c.world(), id = w.getBlock(x, y, z);
+    this.fire.douse(x + 0.5, y + 0.5, z + 0.5, 1.6 + spread);
+    const one = (x, y, z) => {
+      const id = w.getBlock(x, y, z), up = w.getBlock(x, y + 1, z);
+      if (id === B.WATER && up !== B.WATER) { c.setBlock(x, y, z, B.ICE); return; }
+      if ((id === B.GRASS || id === B.DRY_GRASS || id === B.LUSH_GRASS || id === B.SWAMP_GRASS || id === B.DIRT) && (!up || TYPE[up] === PLANT)) { c.setBlock(x, y, z, B.SNOW); if (TYPE[up] === PLANT && up !== B.WEB) c.setBlock(x, y + 1, z, 0); return; }
+      if (TYPE[id] === PLANT && id !== B.WEB) { c.setBlock(x, y, z, 0); this.vis('burst', [x + 0.5, y + 0.4, z + 0.5, [0.85, 0.95, 1], 6, 2, { glow: false, grav: 6, life: 0.6 }]); }
+    };
+    one(x, y, z);
+    if (spread) for (const [a, d] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (Math.random() < 0.6) { for (let dy = 1; dy >= -1; dy--) { const t = w.getBlock(x + a, y + dy, z + d); if (t) { one(x + a, y + dy, z + d); break; } } }
+  }
+
   heatVisionTick() {
-    const c = this.ctx, a = this.aim(50), e = c.eye(), p = c.player();
-    const right = V3(Math.cos(p.yaw), 0, -Math.sin(p.yaw)).multiplyScalar(0.09);
-    for (const s of [-1, 1]) { const o = e.clone().addScaledVector(right, s).add(V3(0, 0.02, 0)); this.vis('beam', [o.x, o.y, o.z, a.point.x, a.point.y, a.point.z, [1, 0.15, 0.05], 0.05, 0.1]); }
-    this.vis('burst', [a.point.x, a.point.y, a.point.z, [[1, 0.5, 0.1], [1, 0.9, 0.4]], 5, 2, { grav: -1, life: 0.3 }]);
-    if (a.mob) { c.hitMob(a.mob, 1.5, 1, [e.x, e.y, e.z]); c.statusMob(a.mob, 'burn', 2); }
-    if (a.hit && Math.random() < 0.35) {
-      const { x, y, z, id } = a.hit, w = c.world();
-      const melt = { [B.SAND]: B.GLASS, [B.RED_SAND]: B.GLASS, [B.ICE]: B.WATER, [B.PACKED_ICE]: B.WATER, [B.SNOW]: 0, [B.SNOW_BLOCK]: B.WATER };
-      if (melt[id] !== undefined) c.setBlock(x, y, z, melt[id]);
-      else if (IS_LEAVES(id) || TYPE[id] === PLANT || [B.LOG, B.PLANKS, B.BIRCH_LOG, B.SPRUCE_LOG, B.JUNGLE_LOG, B.ACACIA_LOG, B.WOOL_WHITE, B.CACTUS, B.BOOKSHELF].includes(id)) c.setBlock(x, y, z, 0);
-      else if (id === B.STONE && Math.random() < 0.15) c.setBlock(x, y, z, B.COBBLE);
-      if (w && Math.random() < 0.3) playTone(2000 + Math.random() * 500, 0.03, 'sawtooth', 0.02);
+    const c = this.ctx, a = this.aim(60), e = c.eye(), p = c.player();
+    const right = V3(Math.cos(p.yaw), 0, -Math.sin(p.yaw)).multiplyScalar(0.1);
+    for (const s of [-1, 1]) {
+      const o = e.clone().addScaledVector(right, s).add(V3(0, 0.02, 0)).addScaledVector(c.dir(), 0.25);
+      this.vis('beam', [o.x, o.y, o.z, a.point.x, a.point.y, a.point.z, [1, 0.1, 0.03], 0.075, 0.12]);
+      this.vis('beam', [o.x, o.y, o.z, a.point.x, a.point.y, a.point.z, [1, 0.85, 0.7], 0.022, 0.12]);
     }
+    this.vis('burst', [a.point.x, a.point.y, a.point.z, [[1, 0.35, 0.05], [1, 0.9, 0.4], [1, 1, 1]], 9, 3.5, { grav: 5, life: 0.45 }]);
+    if (Math.random() < 0.5) this.vis('burst', [a.point.x, a.point.y + 0.3, a.point.z, [0.25, 0.24, 0.23], 2, 0.8, { glow: false, grav: -1.5, life: 1.2 }]);
+    if (a.mob) { c.hitMob(a.mob, 2.2, 1.5, [e.x, e.y, e.z]); c.statusMob(a.mob, 'burn', 3); }
+    if (a.hit) {
+      this.heatBlock(a.hit.x, a.hit.y, a.hit.z, 1);
+      // The beam scorches the spot it sweeps over: things right next to it catch too.
+      if (Math.random() < 0.25) { const nx = a.hit.x + a.hit.nx, ny = a.hit.y + a.hit.ny, nz = a.hit.z + a.hit.nz; const id = c.world().getBlock(nx, ny, nz); if (TYPE[id] === PLANT) this.fire.ignite(nx, ny, nz); }
+    }
+    if (Math.random() < 0.35) playTone(1700 + Math.random() * 600, 0.04, 'sawtooth', 0.025);
   }
   breathTick() {
-    const c = this.ctx, e = c.eye(), d = c.dir();
-    for (let i = 0; i < 3; i++) { const s = 12 + Math.random() * 6; c.fx.emit({ x: e.x + d.x * 0.5, y: e.y - 0.15 + d.y * 0.5, z: e.z + d.z * 0.5, vx: d.x * s + rnd(2.5), vy: d.y * s + rnd(2.5), vz: d.z * s + rnd(2.5), life: 0.7, color: [0.85, 0.95, 1], grav: 0, drag: 1.5, glow: true }); }
-    this.visQ.push(['burst', e.x + d.x * 3, e.y + d.y * 3, e.z + d.z * 3, [0.85, 0.95, 1], 6, 4, { grav: 0, life: 0.5 }]);
-    this.cone(10, 0.4, m => { c.statusMob(m, 'freeze', 4); c.hitMob(m, 0.5, 3, [e.x, e.y, e.z]); });
-    const w = c.world();
-    for (let k = 2; k < 10; k += 2) { const x = Math.floor(e.x + d.x * k), y = Math.floor(e.y + d.y * k), z = Math.floor(e.z + d.z * k); for (let dy = 0; dy >= -3; dy--) { const id = w.getBlock(x, y + dy, z); if (id === B.WATER && w.getBlock(x, y + dy + 1, z) !== B.WATER) { c.setBlock(x, y + dy, z, B.ICE); break; } if (id) break; } }
-    if (Math.random() < 0.3) playTone(300 + Math.random() * 100, 0.1, 'sine', 0.02);
+    const c = this.ctx, e = c.eye(), d = c.dir(), w = c.world();
+    const mouth = e.clone().add(V3(0, -0.18, 0)).addScaledVector(d, 0.45);
+    for (let i = 0; i < 7; i++) { const s = 11 + Math.random() * 8; c.fx.emit({ x: mouth.x, y: mouth.y, z: mouth.z, vx: d.x * s + rnd(3), vy: d.y * s + rnd(3), vz: d.z * s + rnd(3), life: 0.75, color: Math.random() < 0.4 ? [1, 1, 1] : [0.75, 0.9, 1], grav: 0.5, drag: 1.6, glow: true }); }
+    for (let i = 0; i < 3; i++) { const s = 6 + Math.random() * 5; c.fx.emit({ x: mouth.x, y: mouth.y, z: mouth.z, vx: d.x * s + rnd(2), vy: d.y * s + rnd(2), vz: d.z * s + rnd(2), life: 1.1, color: [0.88, 0.94, 1], grav: 1.5, drag: 1.2, glow: false }); }
+    this.visQ.push(['burst', e.x + d.x * 3, e.y + d.y * 3, e.z + d.z * 3, [[0.85, 0.95, 1], [1, 1, 1]], 8, 4, { grav: 0, life: 0.6 }]);
+    this.vis('beam', [mouth.x, mouth.y, mouth.z, e.x + d.x * 9, e.y + d.y * 9, e.z + d.z * 9, [0.55, 0.8, 1], 0.35, 0.12]);
+    this.cone(11, 0.42, m => { c.statusMob(m, 'freeze', 4); c.hitMob(m, 0.8, 3.5, [e.x, e.y, e.z]); });
+    // Frost everything the gale touches: a spread of rays through the cone.
+    const up = V3(0, 1, 0), side = V3().crossVectors(d, up).normalize(), vup = V3().crossVectors(side, d).normalize();
+    for (let i = 0; i < 4; i++) {
+      const r = d.clone().addScaledVector(side, rnd(0.6)).addScaledVector(vup, rnd(0.6)).normalize();
+      const hit = w.raycast(e, r, 12, true);
+      if (hit) { this.frostBlock(hit.x, hit.y, hit.z, 1); this.vis('burst', [hit.x + 0.5, hit.y + 1, hit.z + 0.5, [0.9, 0.97, 1], 3, 1.2, { glow: false, grav: 1, life: 0.8 }]); }
+    }
+    if (Math.random() < 0.35) playTone(260 + Math.random() * 120, 0.12, 'sine', 0.025);
   }
   uniTick() {
     const c = this.ctx, p = c.player(), d = c.dir(), o = p.pos.clone().add(V3(0, 1.25, 0)).addScaledVector(d, 0.4);
@@ -879,8 +925,9 @@ export class Powers {
     this.vis('beam', [o.x, o.y, o.z, end.x, end.y, end.z, [1, 1, 1], 0.14, 0.1]);
     this.vis('burst', [end.x, end.y, end.z, [[0.7, 0.95, 1], [1, 1, 1]], 10, 5, { grav: 1, life: 0.3 }]);
     c.shake(0.08);
-    if (mh && (!hit || mh.dist < hit.t)) c.hitMob(mh.mob, 4, 6, [o.x, o.y, o.z]);
-    else if (hit) breakSphere(c, end.x, end.y, end.z, 1.2);
+    if (mh && (!hit || mh.dist < hit.t)) c.hitMob(mh.mob, 4.5, 9, [o.x, o.y, o.z]);
+    else if (hit) { breakSphere(c, end.x, end.y, end.z, 1.6); if (Math.random() < 0.3) this.fire.igniteArea(end.x, end.y, end.z, 2.2, 0.35); }
+    this.vis('beam', [o.x, o.y, o.z, end.x, end.y, end.z, [0.4, 0.75, 1], 0.8, 0.1]);
     if (Math.random() < 0.4) playTone(180 + Math.random() * 40, 0.1, 'sawtooth', 0.04);
   }
   freezeBeamTick() {
@@ -892,22 +939,27 @@ export class Powers {
     if (Math.random() < 0.5) playTone(1800 + Math.random() * 600, 0.05, 'sine', 0.03);
     if (mh && (!hit || mh.dist < hit.t)) { c.statusMob(mh.mob, 'freeze', 5); c.hitMob(mh.mob, 0.7, 0.5, [o.x, o.y, o.z]); return; }
     if (!hit) return;
+    this.frostBlock(hit.x, hit.y, hit.z, 1);
     if (hit.id === B.WATER) { for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) if (w.getBlock(hit.x + dx, hit.y, hit.z + dz) === B.WATER && w.getBlock(hit.x + dx, hit.y + 1, hit.z + dz) !== B.WATER) c.setBlock(hit.x + dx, hit.y, hit.z + dz, B.ICE); }
     else { const x = hit.x + hit.nx, y = hit.y + hit.ny, z = hit.z + hit.nz, cur = w.getBlock(x, y, z); if ((cur === 0 || cur === B.WATER || TYPE[cur] === PLANT) && !boxHitsPlayer(c.player(), x, y, z)) c.setBlock(x, y, z, B.ICE); }
   }
   simpleBeam(col, w, dmg, max) {
     const c = this.ctx, o = c.handPos(), a = this.aim(max);
-    this.vis('beam', [o.x, o.y, o.z, a.point.x, a.point.y, a.point.z, col, w * 0.06, 0.1]); this.vis('beam', [o.x, o.y, o.z, a.point.x, a.point.y, a.point.z, [1, 1, 1], w * 0.02, 0.1]);
+    this.vis('beam', [o.x, o.y, o.z, a.point.x, a.point.y, a.point.z, col, w * 0.08, 0.12]); this.vis('beam', [o.x, o.y, o.z, a.point.x, a.point.y, a.point.z, [1, 1, 1], w * 0.025, 0.12]);
+    if (a.hit && Math.random() < 0.3) breakSphere(c, a.point.x, a.point.y, a.point.z, 0.8, id => IS_LEAVES(id) || TYPE[id] === PLANT || id === B.GLASS);
     this.vis('burst', [a.point.x, a.point.y, a.point.z, col, 5, 3, { grav: 0, life: 0.3 }]);
-    if (a.mob) c.hitMob(a.mob, dmg * 6, 3, [o.x, o.y, o.z]);
+    if (a.mob) c.hitMob(a.mob, dmg * 6, 5, [o.x, o.y, o.z]);
     if (Math.random() < 0.4) playTone(400 + Math.random() * 60, 0.08, 'sine', 0.04);
   }
   waterJetTick() {
     const c = this.ctx, o = c.handPos(), d = c.dir();
     for (let i = 0; i < 4; i++) { const s = 18 + Math.random() * 6; c.fx.emit({ x: o.x, y: o.y, z: o.z, vx: d.x * s + rnd(1), vy: d.y * s + rnd(1), vz: d.z * s + rnd(1), life: 0.8, color: [0.4, 0.75, 1], grav: 9, drag: 0.5, glow: false }); }
     const a = this.aim(18);
-    this.visQ.push(['beam', o.x, o.y, o.z, a.point.x, a.point.y, a.point.z, [0.4, 0.75, 1], 0.08, 0.1]);
-    if (a.mob) c.hitMob(a.mob, 1.2, 9, [o.x, o.y, o.z]);
+    this.vis('beam', [o.x, o.y, o.z, a.point.x, a.point.y, a.point.z, [0.35, 0.65, 1], 0.12, 0.12]);
+    this.vis('burst', [a.point.x, a.point.y, a.point.z, [[0.5, 0.8, 1], [0.9, 0.97, 1]], 8, 4, { glow: false, grav: 9, life: 0.6 }]);
+    this.fire.douse(a.point.x, a.point.y, a.point.z, 2.5);
+    if (a.hit) { const h = a.hit, w = c.world(), up = w.getBlock(h.x, h.y + 1, h.z); if (TYPE[up] === PLANT && up !== B.WEB && Math.random() < 0.3) c.setBlock(h.x, h.y + 1, h.z, 0); }
+    if (a.mob) c.hitMob(a.mob, 1.2, 11, [o.x, o.y, o.z]);
     if (Math.random() < 0.3) playSound('sand', 'hit');
   }
 
@@ -1001,6 +1053,7 @@ export class Powers {
     this.vis('strike', [t.x, t.y, t.z, this.color]); c.shake(0.5);
     if (a.hit) breakSphere(c, a.hit.x + 0.5, a.hit.y + 0.5, a.hit.z + 0.5, 1.1, id => id !== B.SAND);
     if (a.hit && (a.hit.id === B.SAND || a.hit.id === B.RED_SAND)) c.setBlock(a.hit.x, a.hit.y, a.hit.z, B.GLASS);
+    this.fire.igniteArea(t.x, t.y, t.z, 2.2, 0.5);
     this.aoe(t.x, t.y, t.z, 3.5, 9, 7, 'stun', 1.5);
     this.castT = 0.5;
   }
@@ -1018,7 +1071,7 @@ export class Powers {
       const e = c.eye(), d = c.dir(), end = e.clone().addScaledVector(d, 45);
       for (let i = 0; i < 4; i++) this.vis('bolt', [e.x, e.y, e.z, end.x + rnd(1.5), end.y + rnd(1.5), end.z + rnd(1.5), i ? this.color : [1, 1, 1], 0.5, 1.4, 2, i ? 0.18 : 0.08]);
       this.vis('beam', [e.x, e.y - 0.2, e.z, end.x, end.y, end.z, this.color, 0.4, 0.4]);
-      for (let k = 4; k <= 45; k += 3) { const x = e.x + d.x * k, y = e.y + d.y * k, z = e.z + d.z * k; this.aoe(x, y, z, 2.5, 14, 12, 'stun', 2); if (k % 9 === 1) this.vis('burst', [x, y, z, [this.color, [1, 1, 1]], 20, 5, { grav: 0, life: 0.4 }]); breakSphere(c, x, y, z, 1.2, id => id !== B.STONE || Math.random() < 0.3); }
+      for (let k = 4; k <= 45; k += 3) { const x = e.x + d.x * k, y = e.y + d.y * k, z = e.z + d.z * k; this.aoe(x, y, z, 2.5, 14, 12, 'stun', 2); if (k % 9 === 1) this.vis('burst', [x, y, z, [this.color, [1, 1, 1]], 20, 5, { grav: 0, life: 0.4 }]); breakSphere(c, x, y, z, 1.2, id => id !== B.STONE || Math.random() < 0.3); if (k % 6 === 4) this.fire.igniteArea(x, y, z, 2, 0.4); }
       c.fx.flash = 1; c.shake(1.2); c.fovKick(14); playTone(35, 1.2, 'sawtooth', 0.3);
     }
   }
@@ -1031,17 +1084,17 @@ export class Powers {
     playSound('sand', 'dig'); playTone(200, 0.4, 'sine', 0.06);
   }
   fireball() {
-    this.shoot('fire', { speed: 28, grav: 2, dmg: 7, knock: 8, explode: true, aoe: 3.5, blocks: 2.2, status: 'burn', statusT: 4, col: [1, 0.5, 0.12] });
+    this.shoot('fire', { speed: 28, grav: 2, dmg: 7, knock: 8, explode: true, aoe: 3.5, blocks: 2.2, ignite: 3, status: 'burn', statusT: 4, col: [1, 0.5, 0.12] });
     playTone(220, 0.25, 'sawtooth', 0.08);
   }
-  hellfire() { this.shoot('fire', { speed: 30, grav: 1, dmg: 7, knock: 8, explode: true, aoe: 3, blocks: 1.6, status: 'burn', statusT: 5, col: [1, 0.4, 0.05] }); playTone(160, 0.3, 'sawtooth', 0.1); }
+  hellfire() { this.shoot('fire', { speed: 30, grav: 1, dmg: 7, knock: 8, explode: true, aoe: 3, blocks: 1.6, ignite: 2.6, status: 'burn', statusT: 5, col: [1, 0.4, 0.05] }); playTone(160, 0.3, 'sawtooth', 0.1); }
   flameNova() {
     const c = this.ctx, q = c.player().pos;
     this.vis('ring', [q.x, q.y + 0.3, q.z, [1, 0.5, 0.1], 8, 0.6]); this.vis('ring', [q.x, q.y + 1, q.z, [1, 0.85, 0.3], 6, 0.45]);
     this.vis('burst', [q.x, q.y + 1, q.z, [[1, 0.9, 0.4], [1, 0.45, 0.08], [1, 0.2, 0]], 120, 10, { grav: -1, drag: 2.5, life: 0.7 }]);
     this.vis('shell', [q.x, q.y + 1, q.z, [1, 0.5, 0.1], 7, 0.45, 0.4]);
     this.aoe(q.x, q.y + 1, q.z, 7, 8, 12, 'burn', 5);
-    breakSphere(c, q.x, q.y + 0.5, q.z, 5, id => IS_LEAVES(id) || TYPE[id] === PLANT);
+    this.fire.igniteArea(q.x, q.y + 0.5, q.z, 6, 0.45);
     c.shake(0.5); playTone(90, 0.6, 'sawtooth', 0.18);
   }
   supernova() {
@@ -1051,14 +1104,14 @@ export class Powers {
     c.fx.after(0.9, () => {
       this.vis('shell', [q.x, q.y + 1, q.z, [1, 0.6, 0.15], 18, 0.9, 0.6]); this.vis('shell', [q.x, q.y + 1, q.z, [1, 1, 0.9], 10, 0.5, 0.7]);
       this.vis('explode', [q.x, q.y + 1, q.z, [1, 0.5, 0.1]]); this.vis('ring', [q.x, q.y + 0.3, q.z, [1, 0.7, 0.2], 20, 1]);
-      breakSphere(c, q.x, q.y + 1, q.z, 4.5); this.aoe(q.x, q.y + 1, q.z, 14, 22, 26, 'burn', 6);
+      breakSphere(c, q.x, q.y + 1, q.z, 4.5); this.aoe(q.x, q.y + 1, q.z, 14, 22, 26, 'burn', 6); this.fire.igniteArea(q.x, q.y + 1, q.z, 10, 0.4);
       c.fx.flash = 1; c.shake(1.5); c.fovKick(16); playTone(30, 1.5, 'sawtooth', 0.3); playTone(60, 1, 'square', 0.15);
     });
   }
   chainWhip() {
     const c = this.ctx, p = c.player(), e = c.eye(), d = c.dir(), right = V3(Math.cos(p.yaw), 0, -Math.sin(p.yaw));
     let prev = c.handPos();
-    for (let i = 1; i <= 10; i++) { const t = i / 10, sw = Math.sin(t * Math.PI) * 3.5; const pt = e.clone().addScaledVector(d, t * 9).addScaledVector(right, sw - 1.5).add(V3(0, -0.3, 0)); this.vis('beam', [prev.x, prev.y, prev.z, pt.x, pt.y, pt.z, [1, 0.5, 0.08], 0.06, 0.25]); if (i % 2 === 0) this.vis('burst', [pt.x, pt.y, pt.z, [[1, 0.8, 0.3], [1, 0.4, 0.05]], 5, 2, { grav: -2, life: 0.4 }]); prev = pt; }
+    for (let i = 1; i <= 10; i++) { const t = i / 10, sw = Math.sin(t * Math.PI) * 3.5; const pt = e.clone().addScaledVector(d, t * 9).addScaledVector(right, sw - 1.5).add(V3(0, -0.3, 0)); this.vis('beam', [prev.x, prev.y, prev.z, pt.x, pt.y, pt.z, [1, 0.5, 0.08], 0.06, 0.25]); if (i % 2 === 0) { this.vis('burst', [pt.x, pt.y, pt.z, [[1, 0.8, 0.3], [1, 0.4, 0.05]], 5, 2, { grav: -2, life: 0.4 }]); this.fire.igniteArea(pt.x, pt.y - 0.5, pt.z, 1.2, 0.35); } prev = pt; }
     this.cone(9.5, 0.65, m => { c.hitMob(m, 6, 10, [p.pos.x, p.pos.y, p.pos.z]); c.statusMob(m, 'burn', 4); });
     playTone(300, 0.12, 'sawtooth', 0.08); playSound('stone', 'hit'); this.castT = 0.35;
   }
@@ -1089,7 +1142,8 @@ export class Powers {
     this.vis('ring', [q.x, q.y + 0.2, q.z, [0.7, 0.95, 1], 9, 0.7]); this.vis('shell', [q.x, q.y + 1, q.z, [0.7, 0.95, 1], 8, 0.5, 0.35]);
     this.vis('burst', [q.x, q.y + 1, q.z, [[0.85, 0.95, 1], [1, 1, 1]], 90, 9, { grav: 2, drag: 2, life: 0.9 }]);
     this.aoe(q.x, q.y + 1, q.z, 9, 4, 6, 'freeze', 6);
-    for (let dx = -7; dx <= 7; dx++) for (let dz = -7; dz <= 7; dz++) { if (dx * dx + dz * dz > 49) continue; for (let dy = 2; dy >= -3; dy--) { const x = Math.floor(q.x) + dx, y = Math.floor(q.y) + dy, z = Math.floor(q.z) + dz, id = w.getBlock(x, y, z); if (id === B.WATER && w.getBlock(x, y + 1, z) !== B.WATER) { c.setBlock(x, y, z, B.ICE); break; } if (id && SOLIDISH(id)) { if (!w.getBlock(x, y + 1, z) && Math.random() < 0.5) c.setBlock(x, y + 1, z, B.SNOW); break; } } }
+    for (let dx = -7; dx <= 7; dx++) for (let dz = -7; dz <= 7; dz++) { if (dx * dx + dz * dz > 49) continue; for (let dy = 2; dy >= -3; dy--) { const x = Math.floor(q.x) + dx, y = Math.floor(q.y) + dy, z = Math.floor(q.z) + dz, id = w.getBlock(x, y, z); if (id === B.WATER && w.getBlock(x, y + 1, z) !== B.WATER) { c.setBlock(x, y, z, B.ICE); break; } if (id && SOLIDISH(id)) { if (Math.random() < 0.7) this.frostBlock(x, y, z); break; } } }
+    this.fire.douse(q.x, q.y + 1, q.z, 10);
     c.shake(0.4); playTone(1200, 0.6, 'sine', 0.08); playTone(600, 0.8, 'triangle', 0.06);
   }
   blink() {
@@ -1221,7 +1275,7 @@ export class Powers {
     for (let k = 1; k <= 8; k++) c.fx.after(k * 0.07, () => {
       const cx = p.pos.x + hx / l * k * 2, cz = p.pos.z + hz / l * k * 2;
       for (let s = -3; s <= 3; s++) this.vis('burst', [cx + rx * s, p.pos.y + 0.5, cz + rz * s, [[0.35, 0.65, 1], [0.8, 0.95, 1]], 6, 3, { glow: false, grav: 8, up: 4, life: 0.8 }]);
-      this.aoe(cx, p.pos.y + 1, cz, 3, 3, 16, null);
+      this.aoe(cx, p.pos.y + 1, cz, 3, 3, 16, null); this.fire.douse(cx, p.pos.y + 0.5, cz, 4);
     });
     playSound('sand', 'dig'); playTone(120, 0.8, 'sine', 0.08);
   }

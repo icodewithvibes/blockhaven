@@ -123,11 +123,17 @@ export class FX {
   }
 
   // Thick glowing beam (cylinder) from a to b for dur seconds.
+  // Beam: a bright core inside a soft wide glow so it reads clearly at any distance, with a flare where it lands.
   beam(a, b, color, width = 0.12, dur = 0.08) {
-    const m = new THREE.Mesh(this.beamGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(...color), transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false }));
-    m.position.copy(a); m.lookAt(b); m.scale.set(width, width, a.distanceTo(b));
-    this.scene.add(m);
-    this.beams.push({ m, t: 0, dur });
+    const g = new THREE.Group(), L = a.distanceTo(b);
+    const mk = (w, op, col) => { const m = new THREE.Mesh(this.beamGeo, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false })); m.scale.set(w, w, L); m.userData.base = op; m.renderOrder = 5; g.add(m); return m; };
+    const col = new THREE.Color(...color);
+    mk(width, 0.85, col); mk(width * 2.8, 0.22, col);
+    const fl = new THREE.Mesh(this.sphereGeo, new THREE.MeshBasicMaterial({ color: col.clone().lerp(new THREE.Color(1, 1, 1), 0.4), transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false }));
+    fl.position.z = L; fl.scale.setScalar(Math.min(0.9, width * 3.5 + 0.08)); fl.userData.base = 0.6; g.add(fl);
+    g.position.copy(a); g.lookAt(b); g.frustumCulled = false; g.traverse(o => { o.frustumCulled = false; });
+    this.scene.add(g);
+    this.beams.push({ m: g, t: 0, dur });
   }
 
   // proj: {pos, vel, grav, mesh, trail(fx,proj), onHit(hit,proj), life, owner}
@@ -230,7 +236,7 @@ export class FX {
       const b = arr[i]; b.t += dt;
       if (b.t >= b.dur) {
         this.scene.remove(b.m);
-        b.m.traverse(o => { if (o.isMesh) { o.material.dispose(); if (o.geometry !== this.beamGeo) o.geometry.dispose(); } });
+        b.m.traverse(o => { if (o.isMesh) { o.material.dispose(); if (!o.geometry.userData.shared) o.geometry.dispose(); } });
         arr.splice(i, 1); continue;
       }
       const flick = (1 - b.t / b.dur) * (0.6 + Math.random() * 0.4);
