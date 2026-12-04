@@ -83,7 +83,12 @@ function glow(col, size, op = 1) {
 
 // Interior surfaces. Light is baked into the textures and vertex colours so the cabins look the same by day,
 // at night and out in space.
+const intTexCache = new Map();
 function interiorTex(look) {
+  if (!intTexCache.has(look)) intTexCache.set(look, makeInteriorTex(look));
+  return intTexCache.get(look);
+}
+function makeInteriorTex(look) {
   const A = look.accent;
   const wall = cnv(128), g = wall.getContext('2d');
   g.fillStyle = look.wall; g.fillRect(0, 0, 128, 128);
@@ -355,6 +360,18 @@ function buildScout(d) {
   return { g, L, pulse: [thr] };
 }
 const BUILD = { saucer: buildSaucer, cigar: buildCigar, triangle: buildTriangle, scout: buildScout };
+// Each design is built once; later ships of the same type are clones that share its geometry and hull
+// materials. Only the blinking lights and pulsing glows get their own materials, since they animate per ship.
+const protos = new Map();
+function buildExt(type, d) {
+  const P = protos.get(type);
+  if (!P) { const e = BUILD[type](d); protos.set(type, e); return e; }
+  const g = P.g.clone(), a = [], b = []; P.g.traverse(o => a.push(o)); g.traverse(o => b.push(o));
+  const map = new Map(a.map((o, i) => [o, b[i]])), own = o => { if (o) o.material = o.material.clone(); return o; };
+  return { g, L: P.L.map(l => ({ ...l, m: own(map.get(l.m) || null), s: own(map.get(l.s)) })), spin: P.spin && map.get(P.spin), pulse: (P.pulse || []).map(x => own(map.get(x))) };
+}
+let beamGeo = null;
+const beamGeos = () => beamGeo || (beamGeo = { cone: new THREE.CylinderGeometry(1.4, 6.5, 60, 24, 1, true), ring: new THREE.TorusGeometry(1, 0.06, 6, 32) });
 
 // ---------- interiors ----------
 function buildInterior(ship) {
@@ -493,7 +510,7 @@ export class Ufos {
   reset() { this.at = null; this.beaming = null; this.beamDown = null; this.endVisit(); this.lastDim = null; }
 
   make(type, dim) {
-    const d = DESIGNS[type], ext = BUILD[type](d), group = new THREE.Group();
+    const d = DESIGNS[type], ext = buildExt(type, d), group = new THREE.Group();
     group.add(ext.g); this.scene.add(group); group.visible = false;
     const s = { id: this.ships.length, type, d, name: this.names[this.ships.length % this.names.length], group, ext, dim, active: true, heading: rnd() * 6.28,
       vel: new THREE.Vector3(), W: d.plan[0].length, D: d.plan.length, crew: [], int: null, alarm: false, yielded: false, friendly: false, mine: false, duel: null, greeted: false, flown: false };
@@ -506,10 +523,10 @@ export class Ufos {
     s.hatch = s.cells.H[0]; s.seat = s.cells.P[0];
     // the boarding beam under the hatch
     const beam = new THREE.Group(); beam.position.set(s.hatch.x, d.bottom, s.hatch.z); group.add(beam);
-    const cone = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 6.5, 60, 24, 1, true), new THREE.MeshBasicMaterial({ color: d.look.accent, transparent: true, opacity: 0.13, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+    const BG = beamGeos(), cone = new THREE.Mesh(BG.cone, new THREE.MeshBasicMaterial({ color: d.look.accent, transparent: true, opacity: 0.13, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
     cone.position.y = -30; beam.add(cone);
     const rings = [];
-    for (let k = 0; k < 4; k++) { const r = new THREE.Mesh(new THREE.TorusGeometry(1, 0.06, 6, 32), new THREE.MeshBasicMaterial({ color: d.look.accent, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); r.rotation.x = Math.PI / 2; beam.add(r); rings.push(r); }
+    for (let k = 0; k < 4; k++) { const r = new THREE.Mesh(BG.ring, new THREE.MeshBasicMaterial({ color: d.look.accent, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); r.rotation.x = Math.PI / 2; beam.add(r); rings.push(r); }
     beam.visible = false; s.beam = beam; s.beamRings = rings;
     this.ships.push(s); return s;
   }
@@ -731,7 +748,11 @@ export class Ufos {
           if (!s.greeted && dCam < 110 && state === 'playing') { s.greeted = true; this.greet(s); }
         } else { this.placeOrbit(s, dt); if (dCam > 420) s.greeted = false; }
       } else if (s.kind === 'mine' && !mineAboard) { s.vel.multiplyScalar(Math.exp(-dt * 1.5)); s.group.position.addScaledVector(s.vel, dt); if (dim !== 'space') this.clearGround(s); this.setTransform(s); }
-      this.animShip(s, dt, dCam);
+      // far away: keep orbiting but draw nothing; past ~650 the light sprites are sub-pixel, so hide and skip them
+      if (dCam > 2600 && !mineAboard) { s.group.visible = false; continue; }
+      const lightsOn = dCam < 650 || mineAboard;
+      if (lightsOn !== s.lightsOn) { s.lightsOn = lightsOn; for (const l of s.ext.L) { l.s.visible = lightsOn; if (l.m) l.m.visible = lightsOn; } }
+      if (lightsOn) this.animShip(s, dt, dCam); else if (s.ext.spin) s.ext.spin.rotation.y += dt * 1.2;
       if (dCam < 260) this.ensureInterior(s);
       if (s.int) { s.int.visible = dCam < 200; if (dCam < 110) this.crewUpdate(s, dt); }
       if (!(this.beaming && this.beaming.ship === s) && !(this.beamDown && this.beamDown.ship === s) && !(this.visit && this.visit.ship === s && this.visit.beam)) s.beam.visible = false;
@@ -822,12 +843,11 @@ export class Ufos {
       const m = c.m; c.t -= dt; c.sayT -= dt;
       let wx = 0, wz = 0, sp = 0;
       const dP = pl ? Math.hypot(pl.x - c.lp.x, pl.z - c.lp.z) : 99;
-      const faceP = () => { if (pl) c.yaw += wrapA(Math.atan2(pl.x - c.lp.x, pl.z - c.lp.z) - c.yaw) * Math.min(1, dt * 8); };
-      if (talkMob === m) { faceP(); if (c.ai === 'walk') c.ai = 'idle'; }
+      if (talkMob === m) { this.faceP(c, pl, dt); if (c.ai === 'walk') c.ai = 'idle'; }
       else switch (c.ai) {
         case 'seated': if (pl && dP < 4) { /* turn the head instead */ } break;
         case 'idle':
-          if (pl && dP < 3) faceP();
+          if (pl && dP < 3) this.faceP(c, pl, dt);
           if (c.t <= 0) {
             const seatFree = s.cells.s.filter(x => !s.crew.some(o => o !== c && o.seatAt === x));
             if (seatFree.length && rnd() < 0.3) { c.goal = pick(seatFree); c.goal.seat = true; } else c.goal = pick(s.cells.floor);
@@ -843,7 +863,7 @@ export class Ufos {
           if (!pl) { c.ai = 'idle'; break; }
           if (c.t <= 0 || !c.goal) { c.t = 1.6; let best = null, bd = -1; for (let i = 0; i < 10; i++) { const g = pick(s.cells.floor), dd = Math.hypot(g.x - pl.x, g.z - pl.z); if (dd > bd) { bd = dd; best = g; } } c.goal = best; }
           const dx = c.goal.x - c.lp.x, dz = c.goal.z - c.lp.z, d = Math.hypot(dx, dz);
-          if (d > 0.3) { wx = dx / d; wz = dz / d; sp = 3.3; } else faceP();
+          if (d > 0.3) { wx = dx / d; wz = dz / d; sp = 3.3; } else this.faceP(c, pl, dt);
           if (c.sayT <= 0) { c.sayT = 3 + rnd() * 3; ctx.say(m, pick(P[c.persona].panic)); ctx.blip(m); }
           c.nearT = dP < 1.8 ? c.nearT + dt : Math.max(0, c.nearT - dt);
           if (c.nearT > 1.2 || c.hp < c.maxHp * 0.5) this.surrender(c);
@@ -851,7 +871,7 @@ export class Ufos {
         }
         case 'fight': {
           if (!pl) { c.ai = 'idle'; break; }
-          faceP();
+          this.faceP(c, pl, dt);
           const dx = pl.x - c.lp.x, dz = pl.z - c.lp.z, d = Math.max(0.01, dP);
           if (d > 5) { wx = dx / d; wz = dz / d; sp = 2.6; } else if (d < 2.2) { wx = -dx / d; wz = -dz / d; sp = 2; } else { const side = Math.sin(this.t * 0.9 + c.k * 2) > 0 ? 1 : -1; wx = -dz / d * side; wz = dx / d * side; sp = 1.2; }
           c.shootT -= dt;
@@ -860,7 +880,7 @@ export class Ufos {
           if (c.hp < c.maxHp * 0.3 && c.persona !== 'tough' && !s.duel) this.surrender(c);
           break;
         }
-        case 'surrender': faceP(); break;
+        case 'surrender': this.faceP(c, pl, dt); break;
         case 'ko': if (c.t <= 0) { c.ai = 'surrender'; c.hp = Math.ceil(c.maxHp * 0.5); c.m.info.npc = true; ctx.say(m, pick(['ugh... my head...', 'wha... what happened?', '...did we win? we didn\'t win, did we.'])); } break;
       }
       if (sp) {
@@ -872,6 +892,7 @@ export class Ufos {
       this.toWorld(s, c.lp, m.pos);
     }
   }
+  faceP(c, pl, dt) { if (pl) c.yaw += wrapA(Math.atan2(pl.x - c.lp.x, pl.z - c.lp.z) - c.yaw) * Math.min(1, dt * 8); }
   animCrew(c, dt, pl) {
     const m = c.m, Pt = m.parts, spd = Math.hypot(c.vel.x, c.vel.z);
     c.amt += (Math.min(1, spd / 2) - c.amt) * Math.min(1, dt * 8); c.phase += dt * (3 + spd * 2.2);
@@ -1038,20 +1059,20 @@ export class Ufos {
   }
 
   // ---------- camera ----------
-  camera(camera, camMode, eye) {
+  camera(camera, camMode, eyeFn) {
     const A = this.at; if (!A || camMode === 0) return;
-    const s = A.ship;
+    const s = A.ship, V = this.cv || (this.cv = { dir: new THREE.Vector3(), e: new THREE.Vector3(), d: new THREE.Vector3(), q: new THREE.Vector3() });
     if (A.piloting) {
       const c = this.tmp.copy(s.group.position); c.y += 1.6;
-      const dir = new THREE.Vector3(); camera.getWorldDirection(dir);
+      camera.getWorldDirection(V.dir);
       const dist = s.d.radius * 2.6;
-      if (camMode === 1) camera.position.copy(c).addScaledVector(dir, -dist).add(this.tmp2.set(0, s.d.radius * 0.35, 0));
-      else camera.position.copy(c).addScaledVector(dir, -dist);
+      camera.position.copy(c).addScaledVector(V.dir, -dist);
+      if (camMode === 1) camera.position.y += s.d.radius * 0.35;
       return;
     }
     // keep the third-person camera inside the cabin walls
-    const e = s.group.worldToLocal(eye.clone()), cl = s.group.worldToLocal(camera.position.clone()), d = cl.clone().sub(e), L = d.length(); d.normalize();
-    let t = 0; while (t < L) { const q = e.clone().addScaledVector(d, t + 0.25); if (this.solidAt(s, q.x, q.z) || q.y > s.d.ceil - 0.1 || q.y < 0.1) break; t += 0.1; }
+    const e = s.group.worldToLocal(eyeFn(V.e)), d = s.group.worldToLocal(V.d.copy(camera.position)).sub(e), L = d.length(); d.normalize();
+    let t = 0; while (t < L) { const q = V.q.copy(e).addScaledVector(d, t + 0.25); if (this.solidAt(s, q.x, q.z) || q.y > s.d.ceil - 0.1 || q.y < 0.1) break; t += 0.1; }
     camera.position.copy(s.group.localToWorld(e.addScaledVector(d, t)));
   }
 

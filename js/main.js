@@ -1635,7 +1635,7 @@ function frame(now) {
     heldT -= dt; if (heldT <= 0) $('heldName').style.opacity = 0;
   }
 
-  updateCamera(); ufos.camera(camera, G.camMode, eyePos(new THREE.Vector3()));
+  updateCamera(); ufos.camera(camera, G.camMode, eyePos);
   updateSky(dt);
   spaceView.update(dt, camera, G.dim, { alt: G.dim === 'earth' ? G.alt || 0 : 0 });
   ufos.update(dt, camera, { alt: G.dim === 'earth' ? G.alt || 0 : 0, night: dayAmount() < 0.25 });
