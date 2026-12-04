@@ -1447,6 +1447,7 @@ function updateSky(dt = 0) {
   sunDirV.set(Math.cos(a), Math.sin(a), 0.25).normalize();
   const sh = mats.shared, wind = 0.75 + 0.45 * Math.sin(skyT * 0.07) + 0.2 * Math.sin(skyT * 0.31);
   sh.uTime.value = skyT; sh.uWind.value = wind; sh.uSkyTop.value.copy(skyTop); sh.uSunCol.value.copy(sunCol);
+  sh.uCloudTex.value = sky.cloudSoft; sh.uCloudT.value = sky.t; sh.uCloudOn.value = under ? 0 : 1;   // cloud shadows track the sky's clouds
   sh.uSunDir.value.copy(s > -0.05 ? sunDirV : sunDirV.clone().negate());
   sky.setVisible(!under);
   if (!under) sky.update(dt, camera, { top: skyTop, horizon: col, sunDir: sunDirV, sunCol, day: day * (1 - alt), dusk: dusk * (1 - alt), biome: G.biome, underwater: under, wind,
@@ -1995,6 +1996,7 @@ function reentry(dt) {
 }
 function spaceSky(dt) {
   const p = G.player, sh = mats.shared;
+  sh.uCloudOn.value = 0;
   const col = G.dim === 'rubra' ? rubraSky : G.dim === 'moon' ? moonFog : spaceBlack;
   scene.background.copy(col); scene.fog.color.copy(col); sh.uFogColor.value.copy(col);
   sh.uDay.value = G.dim === 'rubra' ? 0.85 : 1; skyT += dt;

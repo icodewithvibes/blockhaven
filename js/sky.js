@@ -38,18 +38,27 @@ export class Sky {
     this.dome.renderOrder = -3; this.dome.frustumCulled = false;
     scene.add(this.dome);
 
-    // Blocky clouds: one big plane, pattern computed per-pixel from world position.
-    this.cu = { uTime: { value: 0 }, uDay: { value: 1 }, uCol: { value: new THREE.Color(1, 1, 1) }, uFog: { value: new THREE.Color() } };
+    // Blocky clouds: one big plane. The cloud pattern is baked into a small wrapping texture (one texel per 12-block
+    // cloud cell) that the terrain also reads, so cloud shadows on the ground line up exactly with the clouds.
+    const CN = 256, cd = new Uint8Array(CN * CN);
+    const hh = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
+    const nn = (x, y) => { const ix = Math.floor(x), iy = Math.floor(y); let fx = x - ix, fy = y - iy; fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+      const a = hh(ix, iy), b = hh(ix + 1, iy), c = hh(ix, iy + 1), d = hh(ix + 1, iy + 1); return (a + (b - a) * fx) + ((c + (d - c) * fx) - (a + (b - a) * fx)) * fy; };
+    for (let y = 0; y < CN; y++) for (let x = 0; x < CN; x++) cd[y * CN + x] = Math.round((nn(x * 0.23, y * 0.23) * 0.65 + nn(x * 0.71, y * 0.71) * 0.35) * 255);
+    this.cloudTex = new THREE.DataTexture(cd, CN, CN, THREE.RedFormat, THREE.UnsignedByteType);
+    this.cloudTex.wrapS = this.cloudTex.wrapT = THREE.RepeatWrapping; this.cloudTex.magFilter = this.cloudTex.minFilter = THREE.NearestFilter; this.cloudTex.needsUpdate = true;
+    // Same map, smoothly filtered, for soft-edged cloud shadows on the ground.
+    this.cloudSoft = new THREE.DataTexture(cd, CN, CN, THREE.RedFormat, THREE.UnsignedByteType);
+    this.cloudSoft.wrapS = this.cloudSoft.wrapT = THREE.RepeatWrapping; this.cloudSoft.magFilter = this.cloudSoft.minFilter = THREE.LinearFilter; this.cloudSoft.generateMipmaps = false; this.cloudSoft.needsUpdate = true;
+    this.cu = { uTime: { value: 0 }, uDay: { value: 1 }, uCol: { value: new THREE.Color(1, 1, 1) }, uFog: { value: new THREE.Color() }, uCloudTex: { value: this.cloudTex } };
     this.clouds = new THREE.Mesh(new THREE.PlaneGeometry(700, 700).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
       uniforms: this.cu, transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide,
       vertexShader: `varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
       fragmentShader: `
-        uniform float uTime, uDay; uniform vec3 uCol, uFog; varying vec3 vW;
-        float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
-        float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
+        uniform float uTime, uDay; uniform vec3 uCol, uFog; uniform sampler2D uCloudTex; varying vec3 vW;
         void main(){
           vec2 p = floor((vW.xz + vec2(uTime * 1.6, uTime * 0.4)) / 12.0);
-          float v = n(p * 0.23) * 0.65 + n(p * 0.71) * 0.35;
+          float v = texture2D(uCloudTex, (p + 0.5) / 256.0).r;
           if (v < 0.56) discard;
           float edge = smoothstep(0.56, 0.62, v);
           float dist = length(vW.xz - cameraPosition.xz);

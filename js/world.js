@@ -18,6 +18,7 @@ export function makeBlockMaterials(tex) {
     uFogNear: { value: 40 }, uFogFar: { value: 64 }, uTime: { value: 0 }, uWind: { value: 1 },
     uSunDir: { value: new THREE.Vector3(0.3, 0.9, 0.2) }, uSunCol: { value: new THREE.Color(1, 0.95, 0.85) },
     uSkyTop: { value: new THREE.Color(0.35, 0.55, 0.95) }, uUnder: { value: 0 }, uSeaY: { value: 28 },
+    uCloudTex: { value: null }, uCloudT: { value: 0 }, uCloudOn: { value: 0 },
     uShadow: { value: null }, uShadowMat: { value: new THREE.Matrix4() }, uShadowOn: { value: 0 }, uShadowTexel: { value: 1 / 1024 },
   };
   const vs = `
@@ -61,6 +62,7 @@ export function makeBlockMaterials(tex) {
     uniform sampler2DArray uTex; uniform float uDay; uniform float uTime; uniform float uAlphaMode;
     uniform vec3 uFogColor; uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uSkyTop;
     uniform float uFogNear; uniform float uFogFar; uniform float uUnder; uniform float uSeaY; uniform float uWind;
+    uniform sampler2D uCloudTex; uniform float uCloudT; uniform float uCloudOn;
     uniform sampler2D uShadow; uniform mat4 uShadowMat; uniform float uShadowOn; uniform float uShadowTexel;
     float sunShadow(vec3 wpos) {
       vec4 sp = uShadowMat * vec4(wpos, 1.0);
@@ -124,16 +126,35 @@ export function makeBlockMaterials(tex) {
         if (uShadowOn > 0.01 && sunL > 0.001) sh = mix(1.0, sunShadow(vWorld + n * 0.07 + vec3(0.0, plant * 0.3, 0.0)), uShadowOn);
         vec3 skyAmb = mix(vec3(0.17, 0.21, 0.36), mix(vec3(0.5, 0.55, 0.66), vec3(0.36, 0.45, 0.66), uShadowOn), uDay);
         vec3 amb = skyAmb * (0.7 + 0.3 * up) + uSunCol * 0.07 * uDay * uShadowOn * (1.0 - up);
+        // Cloud shadows: follow the sun ray up to the cloud layer and look up the same cloud map the sky draws,
+        // so dark patches sweep across the land under each drifting cloud.
+        float cs = 0.0;
+        if (uCloudOn > 0.5 && uDay > 0.05 && sunL > 0.001 && uSunDir.y > 0.08) {
+          vec3 cq = vWorld + uSunDir * ((112.0 - vWorld.y) / uSunDir.y);
+          float cv = texture2D(uCloudTex, (cq.xz + vec2(uCloudT * 1.6, uCloudT * 0.4)) / 3072.0).r;
+          cs = smoothstep(0.5, 0.62, cv) * uDay;
+        }
+        float cloudK = cs; sh *= 1.0 - 0.72 * cloudK;
         vec3 lit = amb + uSunCol * sunL * mix(0.62, 1.0, uShadowOn) * sh * uDay + vec3(0.3, 0.38, 0.62) * moonL * (1.0 - uDay);
         // Warm lamp light spreading from lanterns, glow lamps and other glowing blocks, with a gentle flicker.
         float bl = pow(vLight, 1.7);
         lit += vec3(1.0, 0.68, 0.36) * bl * mix(2.1, 0.5, uDay) * (1.0 + 0.05 * sin(uTime * 8.0 + floor(vWorld.x * 0.3) * 1.7 + floor(vWorld.z * 0.3) * 2.3));
+        lit *= 1.0 - 0.14 * cloudK;   // a cloud overhead also dims the sky light a little
         col = c.rgb * lit * mix(vAO, vAO * vAO, uShadowOn * 0.6) * 1.18;
         if (plant > 0.5) col *= mix(0.6, 1.1, clamp(vFlag - 2.0, 0.0, 1.0));   // dark at the roots, bright tips
         if (green && vFlag < 6.5) {
           // Sunlight glowing through leaves and blades when you look toward the sun.
           float back = pow(max(dot(normalize(vWorld - cameraPosition), uSunDir), 0.0), 3.0);
           col += c.rgb * uSunCol * back * 0.6 * uDay * sh;
+        }
+        // Sun sparkle: a few texels of sunlit stone, sand, snow and ore catch the light and twinkle.
+        if (vFlag < 0.5 && !water && sunL > 0.25 && uDay > 0.3) {
+          vec3 sb = floor(vWorld - n * 0.02);
+          float sp = h21(floor(f * 16.0) + sb.xz * 17.0 + sb.y * 3.1);
+          if (sp > 0.965) {
+            float spec = pow(max(dot(reflect(-uSunDir, n), normalize(cameraPosition - vWorld)), 0.0), 5.0);
+            col += uSunCol * spec * (0.55 + 0.45 * sin(uTime * 2.6 + sp * 90.0)) * 0.9 * sh * uDay * dot(c.rgb, vec3(0.4));
+          }
         }
         if (vFlag > 6.5) col *= 1.0 + 0.06 * sin(vWorld.x * 0.7 + vWorld.z * 0.5 + uTime * 1.3) * uWind;  // wind ripples over grass
         // Wet sand and stone right at the waterline.
