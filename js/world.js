@@ -23,9 +23,11 @@ export function makeBlockMaterials(tex) {
   const vs = `
     attribute vec3 aData;
     uniform float uTime; uniform float uWind;
-    varying vec2 vUv; varying float vLayer; varying float vAO; varying float vFlag; varying vec3 vWorld; varying float vDist;
+    varying vec2 vUv; varying float vLayer; varying float vAO; varying float vFlag; varying vec3 vWorld; varying float vDist; varying float vLight;
     void main(){
-      vUv = uv; vLayer = aData.x; vAO = aData.y; vFlag = aData.z;
+      // aData.y packs ambient occlusion (0..1) plus 2x the lamp-light level (0..15).
+      float lq = floor(aData.y * 0.5 + 0.001);
+      vUv = uv; vLayer = aData.x; vAO = aData.y - 2.0 * lq; vLight = lq / 12.0; vFlag = aData.z;
       vec4 wp = modelMatrix * vec4(position, 1.0);
       if (vFlag > 0.5 && vFlag < 1.5) {
         float ph = wp.x * 0.45 + wp.z * 0.35 + wp.y * 0.25;
@@ -61,7 +63,7 @@ export function makeBlockMaterials(tex) {
       float edge = smoothstep(0.0, 0.08, min(min(s.x, 1.0 - s.x), min(s.y, 1.0 - s.y)));
       return mix(1.0, r * 0.25, edge);
     }
-    varying vec2 vUv; varying float vLayer; varying float vAO; varying float vFlag; varying vec3 vWorld; varying float vDist;
+    varying vec2 vUv; varying float vLayer; varying float vAO; varying float vFlag; varying vec3 vWorld; varying float vDist; varying float vLight;
     // Slope of one travelling wave (for an analytic water normal).
     vec2 waveG(vec2 p, vec2 d, float fr, float sp, float amp) { return d * fr * amp * cos(dot(p, d) * fr + uTime * sp); }
     float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -104,7 +106,7 @@ export function makeBlockMaterials(tex) {
       vec3 col;
       float alpha = uAlphaMode < 0.5 ? 1.0 : c.a;
       if (vFlag > 4.5 && vFlag < 5.5) {
-        col = c.rgb * 1.08;
+        col = c.rgb * mix(1.15, 1.7, 1.0 - uDay);   // glowing blocks shine brighter in the dark (and bloom)
       } else {
         float plant = (vFlag > 1.5 && vFlag < 3.5) ? 1.0 : 0.0;
         float up = mix(n.y, 0.55, plant);
@@ -115,6 +117,9 @@ export function makeBlockMaterials(tex) {
         vec3 skyAmb = mix(vec3(0.17, 0.21, 0.36), mix(vec3(0.5, 0.55, 0.66), vec3(0.36, 0.45, 0.66), uShadowOn), uDay);
         vec3 amb = skyAmb * (0.7 + 0.3 * up) + uSunCol * 0.07 * uDay * uShadowOn * (1.0 - up);
         vec3 lit = amb + uSunCol * sunL * mix(0.62, 1.0, uShadowOn) * sh * uDay + vec3(0.3, 0.38, 0.62) * moonL * (1.0 - uDay);
+        // Warm lamp light spreading from lanterns, glow lamps and other glowing blocks, with a gentle flicker.
+        float bl = pow(vLight, 1.7);
+        lit += vec3(1.0, 0.68, 0.36) * bl * mix(2.1, 0.5, uDay) * (1.0 + 0.05 * sin(uTime * 8.0 + floor(vWorld.x * 0.3) * 1.7 + floor(vWorld.z * 0.3) * 2.3));
         col = c.rgb * lit * mix(vAO, vAO * vAO, uShadowOn * 0.6) * 1.18;
         if (plant > 0.5) col *= mix(0.6, 1.1, clamp(vFlag - 2.0, 0.0, 1.0));   // dark at the roots, bright tips
         if (green && vFlag < 6.5) {
@@ -203,7 +208,7 @@ export function makeBlockMaterials(tex) {
       col = mix(vec3(l), col, 1.2);
       col = mix(col * vec3(0.9, 0.96, 1.1), col * vec3(1.07, 1.01, 0.92), smoothstep(0.15, 0.7, l));
       // Moonlight grade: cool silver-blue, gently desaturated, shadows lifted so the night stays readable.
-      float nite = (1.0 - uDay) * (1.0 - uUnder);
+      float nite = (1.0 - uDay) * (1.0 - uUnder) * (1.0 - min(1.0, vLight * 1.4));   // lamplight stays warm
       if (nite > 0.0 && vFlag != 5.0) {
         float ln = dot(col, vec3(0.299, 0.587, 0.114));
         vec3 mg = mix(vec3(ln), col, 0.6) * vec3(0.86, 0.93, 1.26) + vec3(0.008, 0.014, 0.034);
@@ -255,10 +260,15 @@ class Builder {
 }
 
 const AO_CURVE = [0.5, 0.68, 0.84, 1.0];
+let _pl = 0;   // lamp light (0..15) for the plant being emitted
+// Lamp light: flood-filled around each chunk, out to LR blocks from any glowing block.
+const LR = 12, LW = CS + 2 * LR, LA = LW * LW;
+const EMIT = new Uint8Array(256);
+for (let i = 0; i < 256; i++) if (BLOCKS[i] && BLOCKS[i].emissive) EMIT[i] = 1;
 const _c = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]];
 
 const EPS = 0.0016;
-function emitQuad(b, d, dir, px, py, pz, w, h, tile, ao, flag, yDrop, off) {
+function emitQuad(b, d, dir, px, py, pz, w, h, tile, ao, flag, yDrop, off, lt) {
   const u = (d + 1) % 3, v = (d + 2) % 3;
   for (let k = 0; k < 4; k++) { _c[k][0] = px; _c[k][1] = py; _c[k][2] = pz; }
   _c[1][u] += w; _c[2][u] += w; _c[2][v] += h; _c[3][v] += h;
@@ -272,7 +282,7 @@ function emitQuad(b, d, dir, px, py, pz, w, h, tile, ao, flag, yDrop, off) {
     b.pos.push(_c[k][0] + off, _c[k][1] + off - drop, _c[k][2] + off);
     const au = auv[k][0], av = auv[k][1];
     if (d === 2) b.uv.push(au, av); else b.uv.push(av, au);
-    b.data.push(tile, flag === 5 ? 1 : AO_CURVE[ao[k]], flag);
+    b.data.push(tile, flag === 5 ? 1 : AO_CURVE[ao[k]] + (lt ? 2 * lt[k] : 0), flag);
   }
   const i = b.n;
   const flip = ao[1] + ao[3] > ao[0] + ao[2];
@@ -313,7 +323,7 @@ function emitCross(b, x, y, z, tile) {
     const i = b.n;
     b.pos.push(x + x0, y, z + z0, x + x1, y, z + z1, x + x1, y + 1, z + z1, x + x0, y + 1, z + z0);
     b.uv.push(0, 0, 1, 0, 1, 1, 0, 1);
-    b.data.push(tile, 0.95, 2, tile, 0.95, 2, tile, 1, 3, tile, 1, 3);
+    b.data.push(tile, 0.95 + 2 * _pl, 2, tile, 0.95 + 2 * _pl, 2, tile, 1 + 2 * _pl, 3, tile, 1 + 2 * _pl, 3);
     b.idx.push(i, i + 1, i + 2, i, i + 2, i + 3, i, i + 2, i + 1, i, i + 3, i + 2);
     b.n += 4;
   }
@@ -333,7 +343,7 @@ function emitTuft(b, x, y, z, tile, wx, wz) {
     const dx = Math.cos(ang) * hw, dz = Math.sin(ang) * hw, px = cx + ox, pz = cz + oz, i = b.n;
     b.pos.push(px - dx, y, pz - dz, px + dx, y, pz + dz, px + dx, y + hh, pz + dz, px - dx, y + hh, pz - dz);
     b.uv.push(0, 0, 1, 0, 1, 1, 0, 1);
-    b.data.push(tile, 0.9, 2, tile, 0.9, 2, tile, 1, 3, tile, 1, 3);
+    b.data.push(tile, 0.9 + 2 * _pl, 2, tile, 0.9 + 2 * _pl, 2, tile, 1 + 2 * _pl, 3, tile, 1 + 2 * _pl, 3);
     b.idx.push(i, i + 1, i + 2, i, i + 2, i + 3, i, i + 2, i + 1, i, i + 3, i + 2);
     b.n += 4;
   }
@@ -349,7 +359,7 @@ function emitBlades(b, x, y, z, tile, wx, wz) {
     const dx = Math.cos(ang) * hw, dz = Math.sin(ang) * hw, i = b.n;
     b.pos.push(cx - dx, y, cz - dz, cx + dx, y, cz + dz, cx + dx, y + hh, cz + dz, cx - dx, y + hh, cz - dz);
     b.uv.push(0, 0.5, 1, 0.5, 1, 1, 0, 1);
-    b.data.push(tile, 0.85, 2, tile, 0.85, 2, tile, 1, 3, tile, 1, 3);
+    b.data.push(tile, 0.85 + 2 * _pl, 2, tile, 0.85 + 2 * _pl, 2, tile, 1 + 2 * _pl, 3, tile, 1 + 2 * _pl, 3);
     b.idx.push(i, i + 1, i + 2, i, i + 2, i + 3, i, i + 2, i + 1, i, i + 3, i + 2);
     b.n += 4;
   }
@@ -403,7 +413,8 @@ export class World {
     this.chunks = new Map();
     this.edits = new Map();
     this.pad = new Uint8Array(PL * H);
-    this.mask = new Int32Array(H * CS);
+    this.mask = new Int32Array(H * CS); this.lmask = new Uint16Array(H * CS);
+    this.lightV = new Uint8Array(LA * H); this.lightO = new Uint8Array(LA * H); this.lightQ = new Int32Array(LA * H * 2);
     this.renderDist = 4;
     this.lastPC = null; this.genList = []; this.meshList = [];
     this.triangles = 0;
@@ -721,12 +732,13 @@ export class World {
     ed.set(idx, id);
     const ch = this.chunks.get(k);
     if (!ch) return true;
+    const old = ch.data[idx];
     ch.data[idx] = id;
     // A plant can't float: remove it when the block under it goes.
     if (!SOLID[id] && y + 1 < H && TYPE[ch.data[idx + CS * CS]] === PLANT && ch.data[idx + CS * CS] !== B.WEB) { ch.data[idx + CS * CS] = 0; ed.set(idx + CS * CS, 0); }
-    const touch = [[0, 0]];
-    if (lx === 0) touch.push([-1, 0]); if (lx === CS - 1) touch.push([1, 0]);
-    if (lz === 0) touch.push([0, -1]); if (lz === CS - 1) touch.push([0, 1]);
+    const touch = [[0, 0]], reach = BLOCKS[id] && BLOCKS[id].emissive || BLOCKS[old] && BLOCKS[old].emissive ? LR : 0;
+    if (lx <= reach) touch.push([-1, 0]); if (lx >= CS - 1 - reach) touch.push([1, 0]);
+    if (lz <= reach) touch.push([0, -1]); if (lz >= CS - 1 - reach) touch.push([0, 1]);
     if (touch.length === 3) touch.push([touch[1][0] + touch[2][0], touch[1][1] + touch[2][1]]);
     for (const [dx, dz] of touch) {
       const n = this.chunks.get(this.key(cx + dx, cz + dz));
@@ -771,6 +783,19 @@ export class World {
       for (let y = 0; y < H; y++) P[y * PL + base] = sd[(y * CS + lz) * CS + lx];
     }
     const get = (x, y, z) => (y < 0 ? B.BEDROCK : y >= H ? 0 : P[y * PL + (z + 1) * PW + x + 1]);
+    const lit = this.computeLight(ch), LV = this.lightV, LO = this.lightO, lmask = this.lmask, lt = [0, 0, 0, 0];
+    const lget = (x, y, z) => (y < 0 || y >= H ? 0 : LV[(y * LW + z + LR) * LW + x + LR]);
+    const lopq = (x, y, z) => (y < 0 || y >= H ? 1 : LO[(y * LW + z + LR) * LW + x + LR]);
+    // Smooth light at a face corner: average of the open cells around it in front of the face.
+    const lcorner = (du, dv) => {
+      let s = 0, c = 0;
+      for (const [a, bb] of [[0, 0], [du, 0], [0, dv], [du, dv]]) {
+        q[u_] = qb[u_] + a; q[v_] = qb[v_] + bb; q[d_] = qb[d_];
+        if (a === 0 && bb === 0 || !lopq(q[0], q[1], q[2])) { s += lget(q[0], q[1], q[2]); c++; }
+      }
+      return Math.round(s / c);
+    };
+    const qb = [0, 0, 0]; let u_ = 0, v_ = 0, d_ = 0;
     const op = new Builder(), wt = new Builder();
     const dims = [CS, H, CS], pos = [0, 0, 0], q = [0, 0, 0], mask = this.mask, ao = [3, 3, 3, 3];
     for (let d = 0; d < 3; d++) {
@@ -796,6 +821,12 @@ export class World {
               a2 = aoV(sup, svp, occ(1, 1)); a3 = aoV(sum, svp, occ(-1, 1));
             }
             if (liquid && d === 1 && dir > 0) { emitWaterTop(wt, pos[0], pos[1], pos[2], tile, get(pos[0], pos[1] + 1, pos[2]) !== B.WATER ? 0.12 : 0, get); mask[n] = 0; continue; }
+            let lk = 0;
+            if (lit && !blk.emissive) {
+              qb[0] = q[0]; qb[1] = q[1]; qb[2] = q[2]; u_ = u; v_ = v; d_ = d;
+              lk = lcorner(-1, -1) | (lcorner(1, -1) << 4) | (lcorner(1, 1) << 8) | (lcorner(-1, 1) << 12);
+            }
+            lmask[n] = lk;
             const flag = blk.emissive ? 5 : liquid ? (d === 1 && dir > 0 ? 4 : 6) : IS_LEAVES(a) ? 1 : (d === 1 && dir > 0 && GRASSY.has(a)) ? 7 : 0;
             mask[n] = (tile + 1) | (a0 << 8) | (a1 << 10) | (a2 << 12) | (a3 << 14) |
               ((liquid || TYPE[a] === TRANSLUCENT ? 1 : 0) << 16) | (flag << 17) |
@@ -809,17 +840,19 @@ export class World {
               const k = mask[n];
               if (!k) { i++; continue; }
               ao[0] = (k >> 8) & 3; ao[1] = (k >> 10) & 3; ao[2] = (k >> 12) & 3; ao[3] = (k >> 14) & 3;
-              const uni = ao[0] === ao[1] && ao[1] === ao[2] && ao[2] === ao[3];
+              const lk = lmask[n];
+              lt[0] = lk & 15; lt[1] = (lk >> 4) & 15; lt[2] = (lk >> 8) & 15; lt[3] = (lk >> 12) & 15;
+              const uni = ao[0] === ao[1] && ao[1] === ao[2] && ao[2] === ao[3] && lt[0] === lt[1] && lt[1] === lt[2] && lt[2] === lt[3];
               let w = 1, h = 1;
               if (uni) {
-                while (i + w < nu && mask[n + w] === k) w++;
+                while (i + w < nu && mask[n + w] === k && lmask[n + w] === lk) w++;
                 outer: while (j + h < nv) {
-                  for (let kk = 0; kk < w; kk++) if (mask[n + kk + h * nu] !== k) break outer;
+                  for (let kk = 0; kk < w; kk++) if (mask[n + kk + h * nu] !== k || lmask[n + kk + h * nu] !== lk) break outer;
                   h++;
                 }
               }
               const p = [0, 0, 0]; p[d] = s + (dir > 0 ? 1 : 0); p[u] = i; p[v] = j;
-              emitQuad((k >> 16) & 1 ? wt : op, d, dir, p[0], p[1], p[2], w, h, (k & 255) - 1, ao, (k >> 17) & 7, (k >> 20) & 1 ? 0.12 : 0, 0);
+              emitQuad((k >> 16) & 1 ? wt : op, d, dir, p[0], p[1], p[2], w, h, (k & 255) - 1, ao, (k >> 17) & 7, (k >> 20) & 1 ? 0.12 : 0, 0, lk ? lt : null);
               for (let hh = 0; hh < h; hh++) for (let kk = 0; kk < w; kk++) mask[n + kk + hh * nu] = 0;
               i += w;
             }
@@ -831,12 +864,49 @@ export class World {
     const D = ch.data;
     for (let y = 0; y < H; y++) for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
       const id = D[(y * CS + z) * CS + x];
+      if (!id || (TYPE[id] !== PLANT && !GRASSY.has(id))) continue;
+      _pl = lit ? lget(x, GRASSY.has(id) ? y + 1 : y, z) : 0;
       if (id && GRASSY.has(id) && y + 1 < H && D[((y + 1) * CS + z) * CS + x] === 0) emitBlades(op, x, y + 1, z, BLOCKS[id === B.DRY_GRASS ? B.DRY_TALL_GRASS : B.TALL_GRASS].side, ch.cx * CS + x, ch.cz * CS + z);
       if (id && TYPE[id] === PLANT) { if (TUFTS.has(id)) emitTuft(op, x, y, z, BLOCKS[id].side, ch.cx * CS + x, ch.cz * CS + z); else emitCross(op, x, y, z, BLOCKS[id].side); }
     }
+    _pl = 0;
     this.setMesh(ch, 'mesh', op.geometry(), this.mats.opaque, 0);
     this.setMesh(ch, 'wmesh', wt.geometry(), this.mats.water, 1);
     ch.dirty = false;
+  }
+
+  // Flood-fill lamp light (12 at a glowing block, -1 per step, stopped by opaque blocks) over this chunk plus LR
+  // blocks around it. Returns false (and skips the work) when no glowing block is in range.
+  computeLight(ch) {
+    const L = this.lightV, O = this.lightO, Q = this.lightQ, QN = Q.length;
+    let qn = 0;
+    for (let ncz = -1; ncz <= 1; ncz++) for (let ncx = -1; ncx <= 1; ncx++) {
+      const src = this.chunks.get(this.key(ch.cx + ncx, ch.cz + ncz)), sd = src && src.data;
+      const x0 = Math.max(0, -LR - ncx * CS), x1 = Math.min(CS, CS + LR - ncx * CS);
+      const z0 = Math.max(0, -LR - ncz * CS), z1 = Math.min(CS, CS + LR - ncz * CS);
+      if (x0 >= x1 || z0 >= z1) continue;
+      for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) {
+        const base = (z + ncz * CS + LR) * LW + x + ncx * CS + LR;
+        for (let y = 0; y < H; y++) {
+          const id = sd ? sd[(y * CS + z) * CS + x] : B.STONE, i = y * LA + base;
+          O[i] = OPQ[id]; L[i] = 0;
+          if (EMIT[id]) { L[i] = 12; Q[qn++] = i; }
+        }
+      }
+    }
+    if (!qn) return false;
+    for (let head = 0; head < qn; head++) {
+      const i = Q[head], l = L[i] - 1;
+      if (l <= 0) continue;
+      const x = i % LW, z = ((i / LW) | 0) % LW, y = (i / LA) | 0;
+      if (x > 0 && !O[i - 1] && L[i - 1] < l) { L[i - 1] = l; if (qn < QN) Q[qn++] = i - 1; }
+      if (x < LW - 1 && !O[i + 1] && L[i + 1] < l) { L[i + 1] = l; if (qn < QN) Q[qn++] = i + 1; }
+      if (z > 0 && !O[i - LW] && L[i - LW] < l) { L[i - LW] = l; if (qn < QN) Q[qn++] = i - LW; }
+      if (z < LW - 1 && !O[i + LW] && L[i + LW] < l) { L[i + LW] = l; if (qn < QN) Q[qn++] = i + LW; }
+      if (y > 0 && !O[i - LA] && L[i - LA] < l) { L[i - LA] = l; if (qn < QN) Q[qn++] = i - LA; }
+      if (y < H - 1 && !O[i + LA] && L[i + LA] < l) { L[i + LA] = l; if (qn < QN) Q[qn++] = i + LA; }
+    }
+    return true;
   }
 
   setMesh(ch, slot, geo, mat, order) {
