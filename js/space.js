@@ -4,6 +4,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { B } from './blocks.js';
 import { IT } from './items.js';
 import { hash3 } from './noise.js';
+import { structuresIn } from './structures.js';
 
 const CS = 16, H = 80, SEA = 28;
 const ss = (a, b, v) => { v = Math.min(1, Math.max(0, (v - a) / (b - a))); return v * v * (3 - 2 * v); };
@@ -24,15 +25,19 @@ const crashCache = new Map();
 export function alienPos(seed, world) {
   if (crashCache.has(seed)) return crashCache.get(seed);
   const a0 = hash3(5, 5, 5, seed) * Math.PI * 2;
-  let best = null;
-  for (let k = 0; k < 24; k++) {
-    const a = a0 + k * 0.5, d = 150 + (k % 3) * 25;
+  let best = null, dry = null;
+  for (let k = 0; k < 120; k++) {
+    const a = a0 + k * 0.37, d = 150 + (k % 7) * 25;
     const x = Math.round(Math.cos(a) * d), z = Math.round(Math.sin(a) * d);
     if (!world) { best = { x, z }; break; }
     const h = world.heightAt(x, z);
-    if (h > SEA + 2 && h < 52) { best = { x, z }; break; }
-    if (!best) best = { x, z };
+    if (h > SEA + 2 && h < 52) {
+      if (!dry) dry = { x, z };
+      // Somewhere no village, ruin or fortress already stands (the site reaches about 48 blocks out).
+      if (!structuresIn(world, x - 50, z - 50, x + 50, z + 50).length) { best = { x, z }; break; }
+    }
   }
+  if (!best) best = dry || (() => { const x = Math.round(Math.cos(a0) * 150), z = Math.round(Math.sin(a0) * 150); return { x, z }; })();
   if (world) crashCache.set(seed, best);
   return best;
 }

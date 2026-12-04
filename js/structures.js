@@ -52,7 +52,11 @@ export function regionStructure(world, rx, rz) {
     else if (r < 0.85) type = 'library';
     if (!type) return null;
     const size = { tower: 6, temple: 9, hive: 10, henge: 11, dungeon: 5, library: 6 }[type];
-    return { type, x, z, y: h, b, size };
+    // Tall builds on high ground are set down into the hill so their tops stay under the world's ceiling.
+    // A cut ramp then leads down to the door (the structure's reach grows by its length, so chunks stamp it whole).
+    const y = Math.min(h, HMAX - 1 - ({ temple: 19, hive: 20, tower: 21 }[type] || 0));
+    const ramp = y < h ? Math.min(11, h - y + 3) : 0;
+    return { type, x, z, y, b, size: size + ramp, ramp };
   });
 }
 
@@ -135,9 +139,20 @@ export function stampStructures(world, cx, cz, data) {
       case 'citadel': citadel(K, st); break;
       case 'village': villageStamp(K, st); break;
     }
+    if (st.ramp) approach(K, st);
   }
 }
 
+// The sunk-in approach: a stepped cutting through the hillside up from a sunk structure's front door (-z).
+function approach(K, st) {
+  const z0 = st.z - ({ temple: 10, hive: 9, tower: 6 }[st.type] || 6), mat = { temple: B.SANDSTONE, hive: B.MOSSY_COBBLE }[st.type] || B.COBBLE;
+  for (let i = 0; i <= st.ramp; i++) for (let dx = -2; dx <= 2; dx++) {
+    const x = st.x + dx, z = z0 - i, g = K.world.heightAt(x, z), f = st.y + 1 + i;
+    if (f >= g) continue;
+    for (let y = f + 1; y <= g; y++) K.put(x, y, z, 0);
+    K.put(x, f, z, Math.abs(dx) === 2 ? B.COBBLE : mat);
+  }
+}
 // ---------- helpers ----------
 const brick = (K, x, y, z) => { const r = K.rnd(x, y, z); return r < 0.18 ? B.MOSSY_BRICK : r < 0.32 ? B.CRACKED_BRICK : B.STONE_BRICK; };
 const rubble = (K, x, y, z) => { const r = K.rnd(x, y + 7, z); return r < 0.3 ? B.MOSSY_COBBLE : r < 0.75 ? B.COBBLE : B.STONE_BRICK; };
@@ -279,7 +294,7 @@ function temple(K, st) {
   box(K, x - 2, y + 5, z - R - 1, x + 2, y + 5, z - R - 1, B.TERRA_ORANGE);
   box(K, x - 1, y + 6, z - R - 1, x + 1, y + 6, z - R - 1, B.SANDSTONE); K.put(x, y + 7, z - R - 1, B.GOLD_BLOCK);
   // Obelisks at the front corners.
-  for (const dx of [-6, 6]) { const g = K.world.heightAt(x + dx, z - R - 1); box(K, x + dx, g + 1, z - R - 1, x + dx, y + 4, z - R - 1, B.SANDSTONE); K.put(x + dx, y + 5, z - R - 1, B.GOLD_BLOCK); }
+  for (const dx of [-6, 6]) { const g = Math.min(K.world.heightAt(x + dx, z - R - 1), y - 1); box(K, x + dx, g + 1, z - R - 1, x + dx, y + 4, z - R - 1, B.SANDSTONE); K.put(x + dx, y + 5, z - R - 1, B.GOLD_BLOCK); }
   box(K, x - 1, y, z - 1, x + 1, y, z + 1, B.CHISELED);
   K.put(x, y, z, B.GHOST_BRICK);
   for (let yy = y - 6; yy < y; yy++) K.put(x, yy, z, 0);
@@ -326,7 +341,7 @@ function hive(K, st) {
   box(K, x - 1, y, z - 1, x + 1, y, z + 1, B.CHISELED);
   K.put(x - 5, y + 1, z + 5, B.CHEST); K.put(x + 5, y + 1, z + 5, B.CHEST);
   for (const [dx, dz] of [[-6, -6], [6, -6], [-6, 6], [6, 6]]) K.put(x + dx, y + 4, z + dz, B.LANTERN); // corner sconces
-  lampPost(K, x - 2, z - R - 2, 1, 0, B.MOSSY_COBBLE); lampPost(K, x + 2, z - R - 2, -1, 0, B.MOSSY_COBBLE);
+  const lg = st.ramp ? y : ground(K, x, z - R - 2); lampPost(K, x - 2, z - R - 2, 1, 0, B.MOSSY_COBBLE, lg); lampPost(K, x + 2, z - R - 2, -1, 0, B.MOSSY_COBBLE, lg);
 }
 
 // Golem henge: a weathered circle of sarsen uprights capped by lintels, a horseshoe of tall trilithons
