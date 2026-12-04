@@ -230,13 +230,14 @@ function defs(type, wool, idx = 0) {
     case 'alien': {
       // A classic slender grey: big domed head, huge almond eyes, thin neck, narrow shoulders,
       // long thin arms with three long fingers, a slim waist and thin backward-kneed legs.
-      const [g, g2] = ALIEN_COLORS[(wool && wool.alienCol) || 0], eye = '#07070d', suit = '#2e3050', suit2 = '#44486e', gold = '#e0c040';
+      const [g, g2] = ALIEN_COLORS[(wool && wool.alienCol) || 0], eye = '#3a0610', suit = '#2e3050', suit2 = '#44486e', gold = '#e0c040';
       const leg = s => ({ b: [[-0.9, -4, -0.9, 1.8, 4, 1.8, suit], [-0.75, -7.5, -1.5, 1.5, 4, 1.5, g2], [-0.6, -10, -0.6, 1.2, 3, 1.2, g2], [-0.85, -8, -1.6, 1.7, 1.2, 1.7, g],
         [-1.2, -10, -0.8, 2.4, 0.7, 2, g2], [-1.4 * s - 0.2, -10, 1, 0.6, 0.6, 1.6, g2], [-0.3, -10, 1.1, 0.6, 0.6, 1.8, g2], [1.4 * s - 0.4, -10, 1, 0.6, 0.6, 1.6, g2]] });
       const fingers = [[-0.75, -13.6, -0.35, 0.4, 2.4, 0.4, g], [-0.2, -14.1, -0.1, 0.4, 2.9, 0.4, g], [0.35, -13.6, -0.35, 0.4, 2.4, 0.4, g], [-0.2, -12.6, 0.45, 0.35, 1.4, 0.35, g]];
       const arm = [[-0.75, -4.5, -0.75, 1.5, 5, 1.5, suit2], [-0.5, -8, -0.5, 1, 3.6, 1, g], [-0.55, -11, -0.55, 1.1, 3.2, 1.1, g], [-0.7, -7.5, -0.7, 1.4, 1, 1.4, g2],
         [-0.8, -12.2, -0.6, 1.6, 1.4, 1.3, g], ...fingers];
       return {
+        lids: { p: [0, 25.7, 3.0], parent: 'head', rel: true, b: [[-3.9, -1.2, 0, 2.9, 1.3, 0.45, g2], [1, -1.2, 0, 2.9, 1.3, 0.45, g2], [-3.9, -1.25, 0.4, 2.9, 0.15, 0.1, '#2a2a2a'], [1, -1.25, 0.4, 2.9, 0.15, 0.1, '#2a2a2a']] },
         legL: { p: [1.2, 10, 0], ...leg(1) },
         legR: { p: [-1.2, 10, 0], ...leg(-1) },
         body: { p: [0, 10, 0], b: [[-2.2, 0, -1.4, 4.4, 1.8, 2.8, suit], [-1.4, 1.8, -1.1, 2.8, 2.6, 2.2, suit], [-1.7, 1.2, -1.2, 3.4, 0.8, 2.4, gold],
@@ -254,12 +255,29 @@ function defs(type, wool, idx = 0) {
           // big almond eyes, slanted up toward the temples
           [-3.3, 3.6, 2.95, 2.4, 1.4, 0.35, eye], [-3.6, 4.6, 2.9, 2.2, 1.3, 0.35, eye], [-1.6, 3.3, 2.95, 1, 1, 0.35, eye],
           [0.9, 3.6, 2.95, 2.4, 1.4, 0.35, eye], [1.4, 4.6, 2.9, 2.2, 1.3, 0.35, eye], [0.6, 3.3, 2.95, 1, 1, 0.35, eye],
-          [-3, 4.9, 3.25, 0.7, 0.4, 0.1, '#ffffff', 1], [2.2, 4.9, 3.25, 0.7, 0.4, 0.1, '#ffffff', 1],
+          [-3, 4.9, 3.25, 0.5, 0.3, 0.1, '#ffd0d0', 1], [2.4, 4.9, 3.25, 0.5, 0.3, 0.1, '#ffd0d0', 1],
+          // red, bloodshot rims and veins, with pinprick dark pupils... he is very relaxed
+          [-3.7, 3.45, 2.92, 2.9, 0.3, 0.35, '#c42a36'], [0.8, 3.45, 2.92, 2.9, 0.3, 0.35, '#c42a36'], [-3.75, 3.6, 2.9, 0.3, 1.6, 0.35, '#c42a36'], [3.45, 3.6, 2.9, 0.3, 1.6, 0.35, '#c42a36'],
+          [-2.9, 3.9, 3.27, 1.2, 0.12, 0.05, '#ff4a5a', 1], [-2.2, 4.2, 3.27, 0.12, 0.6, 0.05, '#ff4a5a', 1], [1.6, 3.9, 3.27, 1.2, 0.12, 0.05, '#ff4a5a', 1], [2.2, 4.1, 3.27, 0.12, 0.7, 0.05, '#ff4a5a', 1],
+          [-2.4, 4.0, 3.28, 0.5, 0.5, 0.05, '#000000'], [1.8, 4.0, 3.28, 0.5, 0.5, 0.05, '#000000'],
+          [-1.3, 3.15, 2.96, 0.6, 0.25, 0.1, '#8a3a4a'], [0.7, 3.15, 2.96, 0.6, 0.25, 0.1, '#8a3a4a'], // puffy bags under the eyes
           [-0.35, 2.9, 2.95, 0.25, 0.3, 0.2, g2], [0.1, 2.9, 2.95, 0.25, 0.3, 0.2, g2], // nostrils
           [-0.8, 2.0, 2.75, 1.6, 0.3, 0.2, '#1e3a1e'],      // small mouth
           [-0.3, 10.6, -0.3, 0.6, 2.6, 0.6, g2], [-0.8, 13, -0.8, 1.6, 1.6, 1.6, '#ff6ad8', 1]] }, // antenna
         armL: { p: [3.2, 17.4, 0], b: arm.slice() },
-        armR: { p: [-3.2, 17.4, 0], b: [...arm, [-0.4, -12.6, 0.7, 0.8, 0.8, 4, '#f4f0e8'], [-0.5, -12.7, 4.5, 1, 1, 0.8, '#ff7a2a', 1]] },
+        // Right arm has a real elbow so he can bring the joint to his lips.
+        armR: { p: [-3.2, 17.4, 0], b: [[-0.75, -4.5, -0.75, 1.5, 5, 1.5, suit2], [-0.5, -6.7, -0.5, 1, 2.4, 1, g]] },
+        foreR: { p: [-3.2, 10.8, 0], parent: 'armR', rel: true, b: [[-0.7, -0.9, -0.7, 1.4, 1, 1.4, g2], [-0.55, -4.4, -0.55, 1.1, 4.5, 1.1, g], [-0.8, -5.6, -0.6, 1.6, 1.4, 1.3, g],
+          ...fingers.map(([x, y, z, w, h, d, c]) => [x, y + 6.6, z, w, h, d, c])] },
+        // The joint, pinched between his fingers (pivot at the crutch): cardboard crutch, hand-rolled paper that
+        // widens toward the lit end, a glued seam, herb packed at the tip, then a growing ash cone around a live ember.
+        joint: { p: [-3.2, 5.05, 0.3], parent: 'foreR', rel: true, b: [
+          [-0.33, -0.33, 0, 0.66, 0.66, 1.1, '#d8c090'], [-0.2, -0.05, -0.01, 0.4, 0.1, 0.05, '#a88850'], [-0.36, -0.36, 0.85, 0.72, 0.72, 0.25, '#e8dcc0'],
+          [-0.38, -0.38, 1.1, 0.76, 0.76, 1.3, '#f6f2ea'], [-0.43, -0.43, 2.4, 0.86, 0.86, 1.3, '#f2eee4'], [-0.49, -0.49, 3.7, 0.98, 0.98, 1.0, '#eee8dc'],
+          [-0.08, 0.38, 1.1, 0.16, 0.06, 3.6, '#d8d0c0'], [-0.2, -0.48, 2.7, 0.3, 0.05, 0.3, '#c8b890'], [0.1, -0.51, 3.9, 0.3, 0.05, 0.4, '#b8a880'],
+          [-0.42, -0.42, 4.68, 0.84, 0.84, 0.12, '#5a7a2a'], [-0.3, -0.25, 4.72, 0.25, 0.25, 0.1, '#8aaa3a'], [0.05, -0.05, 4.72, 0.2, 0.2, 0.1, '#7a5a2a'], [-0.1, 0.15, 4.72, 0.22, 0.2, 0.1, '#9aba4a']] },
+        ash: { p: [-3.2, 5.05, 5.05], parent: 'joint', rel: true, b: [[-0.47, -0.47, 0, 0.94, 0.94, 0.6, '#8e8c88'], [-0.4, 0.38, 0.1, 0.5, 0.1, 0.4, '#bcbab4'], [-0.3, -0.48, 0.2, 0.4, 0.1, 0.3, '#6a6864']] },
+        ember: { p: [-3.2, 5.05, 5.05], parent: 'joint', rel: true, b: [[-0.36, -0.36, 0.02, 0.72, 0.72, 0.62, '#ff4a0a', 1], [-0.2, -0.2, 0.6, 0.4, 0.4, 0.06, '#ffc040', 1]] },
       };
     }
     case 'bunny': return {
@@ -570,9 +588,20 @@ export class MobManager {
     const have = new Set(); for (const m of this.mobs.values()) if (m.vid) have.add(m.vid);
     for (const sp of this.ctx.npcSpots(pl)) {
       if (have.has(sp.vid) || !world.isLoaded(sp.x, sp.z)) continue;
-      let y = sp.y ?? 79; if (sp.y === undefined) while (y > 1 && !world.isSolid(Math.floor(sp.x), y, Math.floor(sp.z))) y--;
+      let y = sp.y ?? 79, sx = sp.x, sz = sp.z;
+      if (sp.y === undefined) {
+        // Stand them on the ground, never on a roof, eave or fence: look at their spot and the blocks around it
+        // for a floor near terrain level with two blocks of headroom.
+        y = -1;
+        if (world.heightAt) for (const [ox, oz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1], [2, 0], [-2, 0], [0, 2], [0, -2]]) {
+          const fx = Math.floor(sp.x) + ox, fz = Math.floor(sp.z) + oz, h = world.heightAt(fx, fz);
+          for (let yy = h - 3; yy <= h + 2; yy++) if (world.isSolid(fx, yy, fz) && !world.isSolid(fx, yy + 1, fz) && !world.isSolid(fx, yy + 2, fz)) { y = yy; sx = fx; sz = fz; break; }
+          if (y >= 0) break;
+        }
+        if (y < 0) { y = 79; while (y > 1 && !world.isSolid(Math.floor(sp.x), y, Math.floor(sp.z))) y--; }
+      }
       if (y <= 1) continue;
-      this.spawn(sp.type, sp.x + 0.5, y + 1.05, sp.z + 0.5, sp);
+      this.spawn(sp.type, sx + 0.5, y + 1.05, sz + 0.5, sp);
       have.add(sp.vid);
     }
   }
@@ -777,7 +806,7 @@ export class MobManager {
   thinkHostile(m, dt, world, players) {
     const info = m.info; m.timer -= dt; m.atkCD = Math.max(0, m.atkCD - dt);
     let near = null, nd = 1e9;
-    for (const p of players) { if (p.creative) continue; const d = p.pos.distanceTo(m.pos); if (d < nd) { nd = d; near = p; } }
+    for (const p of players) { const d = p.pos.distanceTo(m.pos); if (d < nd) { nd = d; near = p; } }
     let wantX = 0, wantZ = 0, speed = info.speed;
     const face = (tx, tz, k = 6) => { m.yaw += wrap(Math.atan2(tx - m.pos.x, tz - m.pos.z) - m.yaw) * Math.min(1, dt * k); };
     const fwd = () => { wantX = Math.sin(m.yaw); wantZ = Math.cos(m.yaw); };
@@ -943,15 +972,38 @@ export class MobManager {
 
   // ----- the alien: just chilling. Takes a puff, blows smoke, sways to music only he can hear. -----
   thinkAlien(m, dt, world, players) {
-    m.talkT = Math.max(0, (m.talkT || 0) - dt);
+    m.talkT = Math.max(0, (m.talkT || 0) - dt); m.timer -= dt; m.giggleT = Math.max(0, (m.giggleT || 0) - dt);
+    if (!m.home) m.home = { x: m.pos.x, z: m.pos.z };
     let near = null, nd = 1e9;
     for (const p of players) { const d = p.pos.distanceTo(m.pos); if (d < nd) { nd = d; near = p; } }
     m.lookAt = near && nd < 10 ? near : null;
-    m.puffT = (m.puffT ?? 2) - dt;
-    if (m.puffT <= 0) { m.puffT = 5 + Math.random() * 4; m.smokeT = 1.6; }
-    if (m.smokeT > 0) m.smokeT -= dt;
+    const face = (tx, tz, k = 3) => { m.yaw += wrap(Math.atan2(tx - m.pos.x, tz - m.pos.z) - m.yaw) * Math.min(1, dt * k); };
+    if (m.talkT > 0 || m.state === 'talk') { if (near) face(near.pos.x, near.pos.z, 5); if (m.talkT <= 0) { m.state = 'idle'; m.timer = 2; } return { wantX: 0, wantZ: 0, speed: 0 }; }
+    // Someone walks up: he notices (eventually), stands up and turns to vibe with them.
+    if (near && nd < 4.5 && m.state !== 'idle' && m.state !== 'giggle') { m.state = 'idle'; m.timer = 4 + Math.random() * 3; }
+    if (near && nd < 4.5) face(near.pos.x, near.pos.z, 2);
+    let wantX = 0, wantZ = 0, speed = m.info.speed * 0.7;
+    if (m.timer <= 0) {
+      const r = Math.random(), night = this.ctx.night ? this.ctx.night() : false;
+      if (near && nd < 4.5) { m.state = 'idle'; m.timer = 3; }
+      else if (r < 0.4) { const a = Math.random() * Math.PI * 2, d = 2 + Math.random() * 6; m.goal = [m.home.x + Math.cos(a) * d, m.home.z + Math.sin(a) * d]; m.state = 'wander'; m.timer = 10; }
+      else if (r < 0.62) { m.state = 'sit'; m.timer = 12 + Math.random() * 15; }
+      else if (r < 0.75 + (night ? 0.15 : 0)) { m.state = 'gaze'; m.timer = 8 + Math.random() * 8; }
+      else if (r < 0.85) { m.state = 'giggle'; m.timer = 1.6 + Math.random(); m.giggleT = m.timer; if (this._cam && this._cam.distanceTo(m.pos) < 14) for (let i = 0; i < 5; i++) setTimeout(() => playTone(620 + Math.random() * 200 - i * 40, 0.06, 'sine', 0.03), i * 120); }
+      else { m.state = 'idle'; m.timer = 3 + Math.random() * 5; }
+    }
+    if (m.state === 'wander' && m.goal) {
+      const dx = m.goal[0] - m.pos.x, dz = m.goal[1] - m.pos.z;
+      if (Math.hypot(dx, dz) < 0.7 || (m.stuckT || 0) > 0.8) { m.state = 'idle'; m.timer = 2 + Math.random() * 4; m.stuckT = 0; }
+      else {
+        face(m.goal[0], m.goal[1], 2.5);
+        const fx = Math.sin(m.yaw), fz = Math.cos(m.yaw);
+        if (m.safeAt(world, m.pos.x + fx * 0.8, m.pos.z + fz * 0.8)) { wantX = fx; wantZ = fz; speed *= 0.8 + Math.sin(m.age * 0.9) * 0.2; } // meandering pace
+        else { m.state = 'idle'; m.timer = 2; }
+      }
+    }
     if (near && nd > 12 && nd < 30 && Math.random() < dt * 0.05) this.mobSound(m);
-    return { wantX: 0, wantZ: 0, speed: 0 };
+    return { wantX, wantZ, speed };
   }
 
   mobSound(m) {
@@ -1015,7 +1067,7 @@ export class MobManager {
 
   // ----- animation -----
   animate(m, dt, camPos) {
-    const P = m.parts, info = m.info;
+    const P = m.parts, info = m.info; this._cam = camPos;
     const moved = Math.hypot(m.pos.x - m.prevPos.x, m.pos.z - m.prevPos.z);
     const airborne = Math.abs(m.pos.y - m.prevPos.y) > 0.004;
     m.prevPos.copy(m.pos);
@@ -1204,28 +1256,93 @@ export class MobManager {
       else if (a < 0.1) { P.armL.rotation.x = -0.35; P.armR.rotation.x = -0.35; P.armL.rotation.z = -0.35; P.armR.rotation.z = 0.35; }
       if (m.state === 'flee') { P.armL.rotation.x = -2.8; P.armR.rotation.x = -2.8; }
     } else if (m.type === 'alien') {
-      // Chill sway; every few seconds bring the joint up, puff, then exhale a cloud.
-      const sway = Math.sin(m.age * 1.4);
-      P.body.rotation.z = sway * 0.05; P.head.rotation.z = sway * 0.1; P.armL.rotation.z = 0.2 + sway * 0.05;
-      P.legL.rotation.z = 0.05; P.legR.rotation.z = -0.05;
-      const sm = m.smokeT || 0;
-      if (sm > 0) {
-        const k = sm > 1.1 ? Math.min(1, (1.6 - sm) / 0.3) : sm > 0.7 ? 1 : sm / 0.7;
-        P.armR.rotation.x = -2.1 * k; P.armR.rotation.z = -0.55 * k; P.armR.rotation.y = 0.3 * k;
-        if (sm < 0.75 && sm > 0.1 && Math.random() < dt * 40) {
-          const hx = m.pos.x + Math.sin(m.yaw) * 0.45, hz = m.pos.z + Math.cos(m.yaw) * 0.45;
-          this.ctx.fx().emit({ x: hx, y: m.pos.y + 1.45, z: hz, vx: Math.sin(m.yaw) * 0.6 + (Math.random() - 0.5) * 0.3, vy: 0.5 + Math.random() * 0.3, vz: Math.cos(m.yaw) * 0.6 + (Math.random() - 0.5) * 0.3, life: 1.8, color: [0.78, 0.8, 0.82], grav: -0.25, drag: 0.8, glow: false, size: 0.22 });
-        }
-        if (sm > 1.1 && Math.random() < dt * 10) this.ctx.fx().emit({ x: m.pos.x + Math.sin(m.yaw) * 0.4, y: m.pos.y + 1.4, z: m.pos.z + Math.cos(m.yaw) * 0.4, vx: 0, vy: 0.2, vz: 0, life: 0.4, color: [1, 0.5, 0.15], grav: 0, drag: 1, glow: true, size: 0.06 });
-      } else {
-        P.armR.rotation.x = -0.5; P.armR.rotation.z = -0.15;
-        if (Math.random() < dt * 2.5) { // thin wisp from the joint's tip
-          const hx = m.pos.x + Math.sin(m.yaw) * 0.5 - Math.cos(m.yaw) * 0.25, hz = m.pos.z + Math.cos(m.yaw) * 0.5 + Math.sin(m.yaw) * 0.25;
-          this.ctx.fx().emit({ x: hx, y: m.pos.y + 0.95, z: hz, vx: 0, vy: 0.4, vz: 0, life: 1.2, color: [0.75, 0.76, 0.8], grav: -0.2, drag: 1, glow: false, size: 0.08 });
-        }
-      }
+      this.animSmoker(m, P, dt);
       if (m.talkT > 0) P.head.rotation.x += Math.sin(m.age * 6) * 0.05;
     }
+  }
+
+  // ----- Zorp's smoke routine -----
+  // A full hit, like the real thing: bring it up, a long slow drag (the cherry flares and crackles, the chest
+  // fills), lower it, hold, then let it out in a lazy stream, now and then a smoke ring or a little cough.
+  // Between hits the joint smoulders, a thin wisp curls off the tip, the ash grows and he taps it off.
+  animSmoker(m, P, dt) {
+    const fx = this.ctx.fx(), V = THREE.Vector3;
+    const near = this._cam ? this._cam.distanceTo(m.pos) < 12 : false;
+    const sway = Math.sin(m.age * 1.1), sway2 = Math.sin(m.age * 0.53 + 1);
+    const st = m.state === 'sleep' ? 'sit' : m.state;
+    P.body.rotation.z = sway * 0.04; P.head.rotation.z = sway * 0.09 + sway2 * 0.04; P.head.rotation.x += 0.05 + sway2 * 0.03;
+    if (m.speedVis < 0.3) { P.armL.rotation.z = 0.18 + sway * 0.04; P.armL.rotation.x = -0.1; P.legR.rotation.x = 0.12 * Math.max(0, Math.sin(m.age * 2.2)); } // tapping a foot
+    P.legL.rotation.z = 0.05; P.legR.rotation.z = -0.05;
+    if (m.speedVis > 0.3) { m.inner.position.y = Math.abs(Math.sin(m.phase * 0.9)) * 0.03; P.body.rotation.y = Math.sin(m.phase * 0.9) * 0.12; P.head.rotation.y -= Math.sin(m.phase * 0.9) * 0.1; } // loose, lazy stroll
+    // Eyelids hang low; every few seconds a slow, heavy blink.
+    m.blinkT = (m.blinkT ?? 3) - dt; if (m.blinkT < -0.45) m.blinkT = 2.5 + Math.random() * 4;
+    const blink = m.blinkT < 0 ? Math.sin(-m.blinkT / 0.45 * Math.PI) : 0;
+    P.lids.position.y -= 0.0 + blink * 1.1; P.lids.scale.set(1, 1 + blink * 1.3, 1);
+    // Sitting on the ground, legs out, leaning back on one hand.
+    m.sitAmt = (m.sitAmt || 0) + ((st === 'sit' || st === 'gaze' ? 1 : 0) - (m.sitAmt || 0)) * Math.min(1, dt * 3);
+    if (m.sitAmt > 0.01) {
+      const k = m.sitAmt; m.inner.position.y = -0.56 * k * m.scale;
+      P.legL.rotation.x = P.legR.rotation.x = -1.5 * k; P.legL.rotation.z = 0.15 * k; P.legR.rotation.z = -0.15 * k;
+      P.body.rotation.x = -0.18 * k; P.armL.rotation.x = 0.6 * k; P.armL.rotation.z = 0.5 * k;
+    }
+    if (st === 'gaze') P.head.rotation.x -= 0.6 * m.sitAmt;            // staring up at the stars, mind blown
+    if (st === 'giggle' || m.giggleT > 0) {                                // cracking up at nothing
+      const k = Math.abs(Math.sin(m.age * 18)); P.body.rotation.x += k * 0.08; P.head.rotation.x += k * 0.12 - 0.15; P.armL.rotation.x = -0.9; P.armL.rotation.z = -0.4;
+    }
+    m.ashLen = Math.min(2.4, (m.ashLen ?? 0.6) + dt * 0.035);
+    if (m.hitT === undefined) { m.hitT = -(2 + Math.random() * 3); m.flickT = 0; }
+    m.hitT += dt; P.body.scale.set(1, 1, 1);
+    const T = m.hitT;                                   // < 0: waiting for the next hit
+    const ease = x => x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x);
+    let raise = 0, inhale = 0, exhale = 0, glow = 0.15 + Math.sin(m.age * 3) * 0.05;
+    if (T >= 0) {
+      raise = T < 0.9 ? ease(T / 0.9) : T < 2.6 ? 1 : ease(1 - (T - 2.6) / 0.7);
+      if (T > 0.9 && T < 2.6) { inhale = (T - 0.9) / 1.7; glow = 0.6 + inhale * 0.6 + Math.sin(T * 30) * 0.08; }
+      if (T > 3.8 && T < 6.6) exhale = 1 - (T - 3.8) / 2.8;
+      if (T >= 6.6) { m.hitT = -(4 + Math.random() * 5); m.hits = (m.hits || 0) + 1; }
+      // The drag: crackling cherry, sparks, chest swells, head tips back a touch.
+      if (inhale > 0) {
+        P.body.scale.set(1 + inhale * 0.04, 1 + inhale * 0.03, 1 + inhale * 0.08);
+        if (near && Math.random() < dt * 9) playTone(2400 + Math.random() * 2600, 0.012, 'square', 0.006);
+        if (Math.random() < dt * 8) { const e = P.ember.localToWorld(new V(0, 0, 0.7)); fx.emit({ x: e.x, y: e.y, z: e.z, vx: (Math.random() - 0.5) * 0.4, vy: 0.4 + Math.random() * 0.3, vz: (Math.random() - 0.5) * 0.4, life: 0.3, color: [1, 0.6, 0.15], grav: 1, drag: 1, glow: true, size: 0.035 }); }
+      } else P.body.scale.set(1, 1, 1);
+      if (T > 2.6 && T < 3.8) { P.head.rotation.x -= 0.12; P.body.scale.set(1.04, 1.03, 1.08); } // holding it in
+      if (exhale > 0) {
+        P.head.rotation.x -= 0.18 * exhale; P.body.scale.set(1 + exhale * 0.04, 1 + exhale * 0.03, 1 + exhale * 0.08);
+        const mouth = P.head.localToWorld(new V(0, 2.1, 3.2)), fw = new V(Math.sin(m.yaw), 0, Math.cos(m.yaw));
+        if (Math.random() < dt * 45 * exhale) fx.emit({ x: mouth.x, y: mouth.y, z: mouth.z, vx: fw.x * (0.7 + exhale) + (Math.random() - 0.5) * 0.25, vy: 0.35 + Math.random() * 0.25, vz: fw.z * (0.7 + exhale) + (Math.random() - 0.5) * 0.25, life: 2.4, color: [0.8, 0.82, 0.84], grav: -0.22, drag: 0.9, glow: false, size: 0.16 + exhale * 0.12 });
+        if (exhale > 0.6 && !m.ringDone && m.hits % 3 === 2) { m.ringDone = true; for (let i = 0; i < 18; i++) { const a = i / 18 * Math.PI * 2, r = 0.12; const side = new V(fw.z, 0, -fw.x); fx.emit({ x: mouth.x + side.x * Math.cos(a) * r, y: mouth.y + Math.sin(a) * r, z: mouth.z + side.z * Math.cos(a) * r, vx: fw.x * 0.9 + side.x * Math.cos(a) * 0.25, vy: 0.12 + Math.sin(a) * 0.25, vz: fw.z * 0.9 + side.z * Math.cos(a) * 0.25, life: 2.2, color: [0.86, 0.87, 0.9], grav: -0.1, drag: 0.6, glow: false, size: 0.1 }); } }
+        if (exhale < 0.6 && !m.coughDone && m.hits % 4 === 3) { // the occasional cough
+          m.coughDone = true; m.coughT = 0.9; if (near) for (let i = 0; i < 3; i++) setTimeout(() => playTone(160 + Math.random() * 60, 0.07, 'sawtooth', 0.025), i * 230);
+        }
+      }
+      if (T < 0.1) { m.ringDone = false; m.coughDone = false; }
+    }
+    if (m.coughT > 0) {
+      m.coughT -= dt; const c = Math.max(0, Math.sin(m.coughT * 22));
+      P.body.rotation.x = c * 0.18; P.head.rotation.x += c * 0.3; P.armL.rotation.x = -1.2;
+      if (c > 0.95 && Math.random() < 0.5) { const mouth = P.head.localToWorld(new V(0, 2.1, 3.2)); fx.burst(mouth.x, mouth.y, mouth.z, [0.8, 0.82, 0.84], 4, 0.8, { glow: false, grav: -0.3, life: 1.2 }); }
+    }
+    // Arm: joint to the lips (rotation measured so the crutch meets his mouth), or resting low by his hip.
+    const L = (a, b) => a + (b - a) * raise, walking = m.speedVis > 0.3;
+    P.armR.rotation.set(L(-0.15 + sway2 * 0.05 + (walking ? Math.sin(m.phase * 0.9) * 0.3 : 0), -1.4), 0, L(-0.12, 0.85));
+    P.foreR.rotation.set(L(-0.6, -2.05), 0, 0);
+    P.joint.rotation.set(L(1.1, -2.4), L(0.05, -0.85), 0);
+    // Tap off the ash when it gets long: a quick flick of the wrist, flakes fall.
+    if (T < -1 && m.ashLen > 1.8 && m.flickT <= 0) m.flickT = 0.45;
+    if (m.flickT > 0) {
+      m.flickT -= dt; const f = Math.sin((0.45 - m.flickT) / 0.45 * Math.PI * 3);
+      P.foreR.rotation.z += f * 0.35; P.foreR.rotation.x -= 0.3;
+      if (m.flickT <= 0.2 && m.ashLen > 0.6) { const e = P.ash.localToWorld(new V(0, 0, 0.4)); fx.burst(e.x, e.y, e.z, [[0.6, 0.6, 0.58], [0.4, 0.4, 0.38]], 6, 0.6, { glow: false, grav: 6, life: 0.8 }); m.ashLen = 0.5; }
+    }
+    // Ash cone and cherry ride the burning tip; the cherry swells and brightens on a drag.
+    P.ash.scale.set(1, 1, m.ashLen); P.ember.position.z += 0.6 * m.ashLen - 0.62;
+    const g = 0.85 + glow * 0.9; P.ember.scale.set(g, g, 1);
+    if (Math.random() < dt * (inhale > 0 ? 0 : 3.5)) { // smouldering wisp curling off the tip
+      const e = P.ember.localToWorld(new V(0, 0, 0.7));
+      fx.emit({ x: e.x, y: e.y + 0.02, z: e.z, vx: Math.sin(m.age * 2.3) * 0.12, vy: 0.45, vz: Math.cos(m.age * 1.7) * 0.12, life: 1.6, color: [0.72, 0.74, 0.8], grav: -0.25, drag: 1.2, glow: false, size: 0.06 });
+    }
+    if (m.talkT > 0) P.head.rotation.x += Math.sin(m.age * 6) * 0.05;
   }
 
   // ----- interactions (authority) -----
@@ -1351,7 +1468,7 @@ export class MobManager {
   }
 
   // ----- network snapshot -----
-  stateCode(m) { return m.deadT >= 0 ? 5 : m.state === 'chase' || m.state === 'charge' ? 10 : m.state === 'graze' ? 2 : m.state === 'flee' ? 3 : m.love > 0 ? 4 : m.state === 'sleep' ? 6 : m.state === 'root' || m.state === 'scratch' ? 7 : m.state === 'freeze' || m.state === 'hide' ? 8 : m.state === 'dust' ? 9 : 0; }
+  stateCode(m) { return m.deadT >= 0 ? 5 : m.state === 'chase' || m.state === 'charge' ? 10 : m.state === 'graze' ? 2 : m.state === 'flee' ? 3 : m.love > 0 ? 4 : m.state === 'sleep' || m.state === 'sit' || m.state === 'gaze' ? 6 : m.state === 'root' || m.state === 'scratch' ? 7 : m.state === 'freeze' || m.state === 'hide' ? 8 : m.state === 'dust' ? 9 : 0; }
   snapshot() {
     const out = [];
     for (const m of this.mobs.values()) out.push([m.id, MOB_TYPES.indexOf(m.type), +m.pos.x.toFixed(2), +m.pos.y.toFixed(2), +m.pos.z.toFixed(2), +m.yaw.toFixed(2), this.stateCode(m), (m.baby ? 1 : 0) | (m.sheared ? 2 : 0) | (m.hurtT > 0 ? 4 : 0) | (m.status.freeze ? 8 : 0) | (m.status.web ? 16 : 0) | (m.status.burn ? 32 : 0) | (m.status.stun ? 64 : 0), m.woolIdx, m.rider || 0]);

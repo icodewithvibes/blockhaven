@@ -106,6 +106,12 @@ export class Journey {
       if (cur && dim === 'earth') {
         this.searchT -= 0.5;
         if (!this.found[cur.where] || this.searchT <= 0) { this.found[cur.where] = this.nearest(cur.where, p.x, p.z) || 'none'; this.searchT = 6; }
+        // For the talk step, aim at the nearest actual villager, not the village square.
+        if (cur.id === 'talk' && ctx.villagers) {
+          let best = null, bd = 1e9;
+          for (const v of ctx.villagers()) { const d = Math.hypot(v.pos.x - p.x, v.pos.z - p.z); if (d < bd) { bd = d; best = v; } }
+          if (best) { this.found.village = { x: Math.floor(best.pos.x), z: Math.floor(best.pos.z), npc: best }; this.searchT = 6; }
+        }
         const w = ctx.world(), tg = this.found[cur.where];
         if (cur.id === 'village' && inVillage(w, Math.floor(p.x), Math.floor(p.z))) this.complete('village');
         else if (cur.id === 'crash' && nearCrash(w, p.x, p.z)) this.complete('crash');
@@ -127,13 +133,17 @@ export class Journey {
       rel = Math.atan2(dx, dz) - Math.atan2(look.x, look.z);
       rel = Math.atan2(Math.sin(rel), Math.cos(rel));
       this.beam.position.set(tg.x + 0.5, 120, tg.z + 0.5);
-      this.beam.visible = cur.where !== 'citadel' && dist > 12 && dist < 700; // the citadel has its own green beam
+      if (tg.npc) { tg.x = Math.floor(tg.npc.pos.x); tg.z = Math.floor(tg.npc.pos.z); } // follow them as they walk
+      this.beam.visible = cur.where !== 'citadel' && dist > (tg.npc ? 2.5 : 12) && dist < 700; // the citadel has its own green beam
       this.beam.material.opacity = 0.14 + 0.06 * Math.sin(performance.now() / 500);
     } else this.beam.visible = false;
     const hint = !cur ? 'You did it all. The world is yours: build, explore, and go find more secrets.'
       : dim !== 'earth' && cur.id !== 'moon' ? 'Head back to Earth to continue.'
-      : tg === 'none' ? 'None found nearby yet. Explore further: ' + cur.hint : cur.hint;
+      : tg === 'none' ? 'None found nearby yet. Explore further: ' + cur.hint
+      : tg && tg.npc ? `The gold beam is on ${this.ctx.npcName ? this.ctx.npcName(tg.npc) : 'a villager'}. Walk up and click them to chat!`
+      : cur.id === 'talk' ? 'Villagers live by their front doors around the village. Look between the houses.' : cur.hint;
     const key = [this.hidden, cur && cur.id, n, hint].join('|');
+    if (tg && tg.npc) this.beam.position.y = tg.npc.pos.y + 110; // the beam's foot rests on their head
     if (key !== this.key) {
       this.key = key;
       this.$('.jn').textContent = cur ? `${STEPS.indexOf(cur) + 1}/${STEPS.length}` : `${STEPS.length}/${STEPS.length}`;

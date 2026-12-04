@@ -1801,6 +1801,7 @@ const journey = new Journey({
   playing: () => G.state === 'playing' && !!G.world, toast, sound: big => questSound(big), save: () => saveSoon(),
   alienPos: () => (G.dim === 'earth' ? alienPos(G.seed, G.world) : null),
   talkedToVillager: () => Object.keys(talk.state.met || {}).some(k => k.startsWith('v:') || k.startsWith('k:')),
+  villagers: () => [...mobs.mobs.values()].filter(m => m.type === 'villager' && m.deadT < 0), npcName: m => talk.profile(m).name,
 });
 function talkTo(m) { if (talk.open || G.state !== 'playing') return; G.mouseL = G.mouseR = false; talk.talk(m); }
 function npcHurt(m) {
