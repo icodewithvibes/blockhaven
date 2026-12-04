@@ -309,7 +309,7 @@ const net = new Net({
   getState: () => {
     const p = G.player;
     const s = { p: [+p.pos.x.toFixed(2), +p.pos.y.toFixed(2), +p.pos.z.toFixed(2)], y: +p.yaw.toFixed(3), pi: +p.pitch.toFixed(3), sn: p.sneak ? 1 : 0, sw: G.swingCount,
-      tk: powers.trailKind(p), po: G.riding ? 'sit' : powers.pose(p), c: myColor().map(v => +v.toFixed(2)), h: heldItemId(), sz: +(p.sizeMul || 1).toFixed(2) };
+      tk: powers.trailKind(p), po: G.riding ? 'sit' : powers.pose(p), pr: powers.prop(), c: myColor().map(v => +v.toFixed(2)), h: heldItemId(), sz: +(p.sizeMul || 1).toFixed(2) };
     if (G.riding) { const m = G.riding; s.rd = [m.id, +m.pos.x.toFixed(2), +m.pos.y.toFixed(2), +m.pos.z.toFixed(2), +m.yaw.toFixed(2)]; }
     return s;
   },
@@ -322,7 +322,7 @@ const net = new Net({
     r.t.set(s.p[0], s.p[1], s.p[2]); r.yaw = s.y; r.pitch = s.pi; r.sneak = !!s.sn;
     if (s.sw !== r.sw) { r.sw = s.sw; r.swingNow = true; }
     if (!r.seen) { r.pos.copy(r.t); r.seen = true; }
-    r.tk = s.tk || null; r.pose = s.po || null; r.col = Array.isArray(s.c) ? s.c : [1, 1, 1]; r.holding = s.h || 0;
+    r.tk = s.tk || null; r.pose = s.po || null; r.prop = s.pr || null; r.col = Array.isArray(s.c) ? s.c : [1, 1, 1]; r.holding = s.h || 0;
     const sz = Math.max(0.1, Math.min(4, +s.sz || 1)); if (r.model.root.scale.x !== sz) r.model.root.scale.setScalar(sz);
     // Remote rider drives the animal they're on (host is authoritative for everything else).
     if (s.rd && mobs.authority) { const m = mobs.mobs.get(s.rd[0]); if (m) { m.rider = id; m.pos.set(s.rd[1], s.rd[2], s.rd[3]); m.yaw = s.rd[4]; } }
@@ -1456,7 +1456,7 @@ function updateRemotes(dt) {
     r.speed += (sp - r.speed) * Math.min(1, dt * 10);
     if (sp > 0.3) r.moveYaw = Math.atan2(-dx, -dz);
     r.model.root.position.copy(r.pos);
-    r.model.animate(dt, { yaw: r.yaw, pitch: r.pitch, speed: r.speed, moveYaw: r.moveYaw, sneak: r.sneak, swinging: r.swingNow, pose: r.pose });
+    r.model.animate(dt, { yaw: r.yaw, pitch: r.pitch, speed: r.speed, moveYaw: r.moveYaw, sneak: r.sneak, swinging: r.swingNow, pose: r.pose, prop: r.prop });
     r.swingNow = false;
     if (!r.trail) r.trail = new PowerTrail(scene, fx, afterImages);
     r.trail.update(dt, r.tk, r.pos, r.speed, r.col || [1, 1, 1], r.model);
@@ -1555,7 +1555,7 @@ function frame(now) {
   // Local model (visible in 3rd person, always animated so it's ready).
   localModel.root.visible = G.camMode !== 0;
   localModel.root.position.copy(p.pos);
-  localModel.animate(dt, { yaw: p.yaw, pitch: p.pitch, speed: p.speed, moveYaw: p.moveYaw, sneak: p.sneak, swinging: G.wantSwing, pose: G.riding ? 'sit' : powers.pose(p) });
+  localModel.animate(dt, { yaw: p.yaw, pitch: p.pitch, speed: p.speed, moveYaw: p.moveYaw, sneak: p.sneak, swinging: G.wantSwing, pose: G.riding ? 'sit' : powers.pose(p), prop: powers.prop() });
   if (G.riding) localModel.anim.bodyYaw = G.riding.yaw + Math.PI;
   localTrail.update(dt, G.state === 'playing' ? powers.trailKind(p) : null, p.pos, p.speed, myColor(), localModel);
   afterImages.update(dt, camera);

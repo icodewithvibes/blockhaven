@@ -3,6 +3,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { B, BLOCKS, TYPE, LIQUID, PLANT, IS_LEAVES } from './blocks.js';
 import { playTone, playSound } from './audio.js';
+import { spawnConstruct, CONSTRUCT_TIMES } from './constructs.js';
 
 export const KEYS = ['F', 'G', 'C', 'X'];
 
@@ -94,8 +95,8 @@ const A = {
   clawSpin: { name: 'Claw Spin', type: 'tap', cd: 3, icon: '✷', desc: 'Spin attack hitting everything around you.' },
   // Lantern
   lanternFlight: { name: 'Ring Flight', type: 'toggle', cd: 0.3, icon: '✈', desc: 'Fly in a green aura.' },
-  constructHammer: { name: 'Construct Hammer', type: 'tap', cd: 2, icon: '⚒', desc: 'A giant glowing hammer smashes down where you aim.' },
-  constructWall: { name: 'Construct Wall', type: 'tap', cd: 3, icon: '▥', desc: 'A wall of solid light (vanishes after 12 s).' },
+  constructStrike: { name: 'Construct', type: 'tap', cd: 1.6, icon: '✊', desc: 'Willpower made solid. Each press builds the next construct: a giant fist, a hammer, a buzzsaw, a sword.' },
+  constructGuard: { name: 'Guard Construct', type: 'tap', cd: 3, icon: '◯', desc: 'Aim at a creature to lock it in a cage. Otherwise raise a dome shield. Look straight down to launch off a spring.' },
   lanternBeam: { name: 'Ring Beam', type: 'hold', cd: 0.3, icon: '◍', desc: 'A beam of willpower.' },
   // Size shifter
   shrink: { name: 'Shrink', type: 'toggle', cd: 0.5, icon: '▾', desc: 'Shrink to ant size: fit through 1-block gaps.' },
@@ -130,7 +131,7 @@ export const KITS = {
   cosmic: { name: 'Cosmic Binary', ab: ['binaryFlight', 'photon', 'absorb', 'binaryNova'], passive: 'Glows with cosmic energy.', trail: 'cosmic' },
   mystic: { name: 'Mystic Arts', ab: ['levitate', 'eldritch', 'portal', 'mysticShield'], passive: 'Rune circles at your fingertips.', trail: 'mystic' },
   claws: { name: 'Healing Factor', ab: ['berserker', 'clawSlash', 'pounce', 'clawSpin'], passive: 'Healing factor: you regenerate fast.' },
-  lantern: { name: 'Power Ring', ab: ['lanternFlight', 'constructHammer', 'constructWall', 'lanternBeam'], passive: 'Willpower made solid.', trail: 'lantern' },
+  lantern: { name: 'Power Ring', ab: ['lanternFlight', 'constructStrike', 'constructGuard', 'lanternBeam'], passive: 'Willpower made solid.', trail: 'lantern' },
   sizeshift: { name: 'Size Shifter', ab: ['shrink', 'grow', 'antSwarm', 'pymDisc'], passive: 'Shrunk punches hit full-size.' },
   ocean: { name: 'Ocean King', ab: ['trident', 'tidalWave', 'waterJet', 'seaLeap'], passive: 'Swims like a fish and breathes underwater.' },
 };
@@ -361,12 +362,33 @@ export function playVis(c, list) {
       case 'proj': { const d = V3(a[5], a[6], a[7]); const spd = a[10] || 30; launchProj(c, { shape: a[1], o: V3(a[2], a[3], a[4]), v: d.normalize().multiplyScalar(spd), col: a[8], grav: a[9], owner: false, explode: a[11], life: a[12] || 3 }); break; }
       case 'sound': playTone(a[1], a[2], a[3], a[4]); break;
       case 'web': fx.web(V3(a[1], a[2], a[3]), V3(a[4], a[5], a[6]), { dur: a[7] || 0.3, shoot: a[8] || 0 }); break;
+      case 'construct': spawnConstruct(fx, c.scene, a[1], V3(a[2], a[3], a[4]), V3(a[5], a[6], a[7]), a[8], a[9]); break;
       case 'splat': fx.webSplat(V3(a[1], a[2], a[3]), V3(a[4], a[5], a[6]), a[7] || 6, a[8] || 0.5); break;
     }
   }
 }
 
 // ---------- Local ability controller ----------
+// Action pose for each tap ability: [pose, seconds, alternate hands].
+const ACT_POSE = {
+  hammerThrow: ['throw', 0.4], shieldThrow: ['throw', 0.4], lasso: ['throw', 0.4], batarang: ['throw', 0.35], pymDisc: ['throw', 0.35], trident: ['throw', 0.4], lightningThrow: ['throw', 0.4],
+  clawSlash: ['slash', 0.3, true], clawCombo: ['slash', 0.3, true], blinkStrike: ['slash', 0.3, true],
+  clawSpin: ['spin', 0.45], thunderclap: ['clap', 0.45], boulder: ['lift', 0.6], lightning: ['raise', 0.5], godBlast: ['raise', 0.9],
+  charge: ['charge', 0.45], repulsor: ['palm', 0.3, true], photon: ['palm', 0.3, true], missiles: ['missiles', 0.5],
+  windGust: ['sweep', 0.45], tidalWave: ['sweep', 0.45], chainWhip: ['sweep', 0.4], iceWall: ['sweep', 0.45],
+  eldritch: ['conjure', 0.4], portal: ['conjure', 0.5], flameNova: ['nova', 0.5], supernova: ['nova', 0.7], binaryNova: ['nova', 0.6], frostNova: ['nova', 0.5],
+  fireball: ['cast', 0.3, true], hellfire: ['cast', 0.3, true],
+};
+const HOLD_POSE = { heatVision: 'stare', freezeBreath: 'stare', unibeam: 'unibeam', bracers: 'bracers', shieldBlock: 'block', absorb: 'ward', mysticShield: 'ward' };
+// [moving, hovering] flight poses per hero.
+const FLY_POSE = {
+  kryptonian: ['fly', 'hover_hips'], amazon: ['fly2', 'hover'], armor: ['fly_jet', 'hover_jet'], thunder: ['fly_hammer', 'hover_hammer'], storm: ['fly_wind', 'hover_wind'],
+  pyro: ['fly_flame', 'hover_flame'], cosmic: ['fly_dual', 'hover_glow'], mystic: ['float', 'meditate'], lantern: ['fly_ring', 'hover_ring'],
+};
+const PROP = { claws: 'claws', panther: 'pclaws', lantern: 'ring' };
+const CONSTRUCTS = ['fist', 'hammer', 'saw', 'sword'], CONSTRUCT_NAMES = ['Fist', 'Hammer', 'Buzzsaw', 'Sword'];
+const RING = [0.2, 1, 0.35];
+
 export class Powers {
   constructor(ctx) {
     this.ctx = ctx; this.id = 'none'; this.kit = KITS.none;
@@ -386,7 +408,7 @@ export class Powers {
     const p = this.ctx.player();
     for (let i = 0; i < 4; i++) { if (this.on[i]) this.toggleOff(i); this.on[i] = false; this.held[i] = false; this.cds[i] = 0; this.timedT[i] = 0; }
     if (this.rope && this.rope.web) this.rope.web.end(0.1);
-    this.rope = null; this.flipT = 0; this.leaping = false; this.blocking = false; this.beamHeld = false;
+    this.rope = null; this.dome = null; this.propHideT = 0; this.castPose = null; this.flipT = 0; this.leaping = false; this.blocking = false; this.beamHeld = false;
     p.flying = false; p.phase = false; p.climb = false; p.ballistic = false; p.sizeMul = 1; this.ctx.setModelScale(1);
     this.clearXray();
   }
@@ -423,14 +445,20 @@ export class Powers {
     }
     if (this.cds[slot] > 0) return this.denied();
     if (def.type === 'hold') { this.held[slot] = true; this.holdStart(name); return; }
-    if (this[name]() !== false) this.cds[slot] = def.cd * (this.isOn('timeSlow') ? 0.5 : 1);
+    this.castPose = null;
+    if (this[name]() !== false) {
+      this.cds[slot] = def.cd * (this.isOn('timeSlow') ? 0.5 : 1);
+      const ap = ACT_POSE[name];
+      if (ap) { this.altFlip = !this.altFlip; this.castPose = ap[0] + (ap[2] && this.altFlip ? '2' : ''); this.castT = Math.max(this.castT, ap[1]); }
+      if (name === 'hammerThrow' || name === 'shieldThrow') this.propHideT = 1.15;
+    }
   }
   release(slot = 0) {
     const name = this.kit.ab[slot]; if (!name || !this.held[slot]) return;
     this.held[slot] = false; this.holdEnd(name); this.cds[slot] = A[name].cd;
   }
   denied() { playTone(140, 0.06, 'square', 0.03); }
-  slots() { return this.kit.ab.map((n, i) => ({ key: KEYS[i], name: A[n].name, icon: A[n].icon, desc: A[n].desc, cd: this.cds[i], max: A[n].cd, on: this.on[i] || this.held[i], timed: A[n].type === 'timed' ? this.timedT[i] / A[n].dur : 0 })); }
+  slots() { return this.kit.ab.map((n, i) => ({ key: KEYS[i], name: n === 'constructStrike' ? 'Construct: ' + CONSTRUCT_NAMES[(this.cIdx || 0) % 4] : A[n].name, icon: A[n].icon, desc: A[n].desc, cd: this.cds[i], max: A[n].cd, on: this.on[i] || this.held[i], timed: A[n].type === 'timed' ? this.timedT[i] / A[n].dur : 0 })); }
 
   // Visual (local + queued for the network).
   vis(kind, args) { const e = [kind, ...args]; playVis(this.ctx, [e]); this.visQ.push(e); }
@@ -445,6 +473,8 @@ export class Powers {
       if (this.held[i]) this.holdTick(this.kit.ab[i], dt);
     }
     this.castT = Math.max(0, this.castT - dt);
+    if (this.propHideT > 0) this.propHideT -= dt;
+    if (this.dome) this.domeTick(dt);
     this.blocking = this.held.some((h, i) => h && ['bracers', 'shieldBlock', 'absorb', 'mysticShield'].includes(this.kit.ab[i]));
     this.beamHeld = this.held.some((h, i) => h && ['heatVision', 'freezeBreath', 'unibeam', 'freezeBeam', 'lanternBeam', 'waterJet'].includes(this.kit.ab[i]));
     if (this.beamHeld || this.blocking) this.castT = Math.max(this.castT, 0.15);
@@ -505,6 +535,10 @@ export class Powers {
   // Damage taken: return the amount after defences.
   takeDamage(n, from) {
     const c = this.ctx, p = c.player();
+    if (this.dome && p.pos.distanceTo(this.dome.pos) < 3.2) {
+      const q = p.pos; this.vis('burst', [q.x, q.y + 1.1, q.z, [0.3, 1, 0.45], 14, 4, { grav: 2, life: 0.3 }]); playTone(900, 0.06, 'square', 0.06);
+      return 0;
+    }
     if (this.blocking) {
       const q = p.pos; this.vis('burst', [q.x, q.y + 1.1, q.z, this.color, 14, 4, { grav: 2, life: 0.3 }]); playTone(900, 0.06, 'square', 0.08); playSound('stone', 'hit');
       if (this.has('absorb')) this.absorbed = Math.min(1, this.absorbed + 0.25);
@@ -518,15 +552,19 @@ export class Powers {
   // Pose name for the player model.
   pose(p) {
     if (this.leaping) return 'slam';
-    if (this.blocking) return 'beam';
-    if (this.beamHeld) return 'beam';
-    if (this.castT > 0) return 'cast';
+    if (this.blocking || this.beamHeld) { const h = this.kit.ab.find((n, i) => this.held[i] && HOLD_POSE[n]); return h ? HOLD_POSE[h] : 'beam'; }
+    if (this.castT > 0) return this.castPose || 'cast';
     if (this.rope) return 'swing';
     if (this.flipT > 0) return 'flip';
     if (this.isOn('speedForce') && p.onGround && p.speed > 7) return 'run';
     if (this.isOn('hellRide') && p.onGround && p.speed > 7) return 'run';
-    if (p.flying && p.canFly) return p.speed > 6 ? 'fly' : 'hover';
+    if (p.flying && p.canFly) { const f = FLY_POSE[this.id] || ['fly', 'hover']; return p.speed > 6 ? f[0] : f[1]; }
     return null;
+  }
+  // Prop shown in the hands of the player model.
+  prop() {
+    if (this.id === 'thunder' || this.id === 'captain') return this.propHideT > 0 ? null : this.id === 'thunder' ? 'hammer' : 'shield';
+    return PROP[this.id] || null;
   }
   trailKind(p) {
     if (this.isOn('speedForce')) return 'speed';
@@ -1106,19 +1144,62 @@ export class Powers {
     c.fx.after(0.35, () => { c.ghost(); p.pos.copy(t); p.vel.set(0, 0, 0); p.maxFallY = null; playTone(500, 0.3, 'sine', 0.08); });
     playTone(900, 0.4, 'sawtooth', 0.04); this.castT = 0.5;
   }
-  constructHammer() {
-    const c = this.ctx, a = this.aim(40), t = a.point;
-    const top = V3(t.x, t.y + 8, t.z);
-    this.vis('beam', [top.x, top.y, top.z, t.x, t.y + 0.5, t.z, [0.2, 1, 0.35], 1.2, 0.4]);
-    c.fx.after(0.15, () => { this.vis('slam', [t.x, t.y, t.z, 1]); this.vis('ring', [t.x, t.y + 0.2, t.z, [0.2, 1, 0.35], 6, 0.5]); this.aoe(t.x, t.y, t.z, 4, 10, 12, 'stun', 2); breakSphere(c, t.x, t.y - 0.5, t.z, 1.8); c.shake(0.6); playTone(55, 0.6, 'sawtooth', 0.2); });
-    this.castT = 0.5;
+  // ---- Power Ring constructs: animated hard-light shapes (see constructs.js) ----
+  construct(kind, o, t, yaw) { this.vis('construct', [kind, o.x, o.y, o.z, t.x, t.y, t.z, yaw, RING]); }
+  constructStrike() {
+    const c = this.ctx, p = c.player(), d = c.dir(), i = (this.cIdx || 0) % 4, kind = CONSTRUCTS[i];
+    this.cIdx = i + 1;
+    const yaw = Math.atan2(d.x, d.z), T = CONSTRUCT_TIMES[kind].hit;
+    playTone(520, 0.25, 'sine', 0.06); playTone(260, 0.35, 'triangle', 0.05);
+    if (kind === 'fist') {
+      const h = c.handPos(), a = this.aim(30), t = a.point;
+      this.construct('fist', h, t, yaw);
+      c.fx.after(T, () => { this.aoe(t.x, t.y, t.z, 2.6, 10, 24, 'stun', 1); breakSphere(c, t.x, t.y, t.z, 1.2, id => IS_LEAVES(id) || TYPE[id] === PLANT || id === B.GLASS); c.shake(0.5); playTone(70, 0.4, 'square', 0.15); playSound('stone', 'hit'); });
+    } else if (kind === 'hammer') {
+      const a = this.aim(40); let t;
+      if (a.hit) t = V3(a.hit.x + 0.5, a.hit.y + 1, a.hit.z + 0.5);
+      else { const g = c.world().raycast(a.point, V3(0, -1, 0), 30); t = g ? V3(g.x + 0.5, g.y + 1, g.z + 0.5) : a.point.clone(); }
+      const hy = Math.atan2(t.x - p.pos.x, t.z - p.pos.z);
+      this.construct('hammer', t, t, isFinite(hy) ? hy : yaw);
+      c.fx.after(T, () => { this.vis('slam', [t.x, t.y, t.z, 1.1]); this.aoe(t.x, t.y + 0.5, t.z, 4.5, 12, 14, 'stun', 2.5); breakSphere(c, t.x, t.y - 0.5, t.z, 1.8); c.shake(0.9); c.fovKick(6); playTone(50, 0.7, 'sawtooth', 0.22); playTone(90, 0.3, 'square', 0.1); });
+    } else if (kind === 'saw') {
+      const o = p.pos.clone(), fwd = V3(Math.sin(yaw), 0, Math.cos(yaw)), hit = new Set();
+      this.construct('saw', o, o, yaw);
+      for (let k = 0.2; k <= 1.4; k += 0.08) c.fx.after(k, () => {
+        const run = Math.min(1, (k - 0.2) / 1.2), q = o.clone().addScaledVector(fwd, 1.5 + run * 22);
+        for (const m of c.mobsNear(q.x, q.y + 1.2, q.z, 2.2)) if (!hit.has(m)) { hit.add(m); c.hitMob(m, 7, 10, [q.x, q.y, q.z]); playTone(1400, 0.08, 'sawtooth', 0.05); }
+        breakSphere(c, q.x, q.y + 0.5, q.z, 1.2, id => IS_LEAVES(id) || TYPE[id] === PLANT);
+      });
+      playTone(900, 1.2, 'sawtooth', 0.025);
+    } else {
+      const o = p.pos.clone();
+      this.construct('sword', o, o, yaw);
+      c.fx.after(T * 0.6, () => { this.cone(8, 1.4, m => { const q = c.player().pos; c.hitMob(m, 9, 14, [q.x, q.y, q.z]); }); breakSphere(c, o.x + Math.sin(yaw) * 4, o.y + 1, o.z + Math.cos(yaw) * 4, 2.5, id => IS_LEAVES(id) || TYPE[id] === PLANT); c.shake(0.3); playTone(1200, 0.2, 'triangle', 0.06); });
+    }
+    this.castPose = 'construct'; this.castT = kind === 'hammer' ? 0.75 : 0.5;
   }
-  constructWall() {
-    const c = this.ctx, p = c.player(), w = c.world(), d = c.dir(), hx = d.x, hz = d.z, l = Math.hypot(hx, hz) || 1;
-    const cx = p.pos.x + hx / l * 3, cz = p.pos.z + hz / l * 3, rx = -hz / l, rz = hx / l, placed = [];
-    for (let s = -2; s <= 2; s++) for (let y = 0; y < 3; y++) { const x = Math.floor(cx + rx * s), z = Math.floor(cz + rz * s), by = Math.floor(p.pos.y) + y; if (!w.getBlock(x, by, z) && !boxHitsPlayer(p, x, by, z)) { c.setBlock(x, by, z, B.GLASS); placed.push([x, by, z]); this.vis('burst', [x + 0.5, by + 0.5, z + 0.5, [0.2, 1, 0.35], 3, 1, { grav: 0, life: 0.3 }]); } }
-    c.fx.after(12, () => { for (const [x, y, z] of placed) if (w.getBlock(x, y, z) === B.GLASS) c.setBlock(x, y, z, 0); });
-    playTone(700, 0.3, 'sine', 0.06);
+  constructGuard() {
+    const c = this.ctx, p = c.player(), d = c.dir(), yaw = Math.atan2(d.x, d.z), a = this.aim(30);
+    if (d.y < -0.85 && p.onGround) {
+      const o = p.pos.clone(); this.construct('spring', o, o, yaw);
+      c.fx.after(CONSTRUCT_TIMES.spring.hit, () => { this.leap(6, 26); this.leapKind = 'spring'; c.fovKick(8); playTone(300, 0.3, 'sine', 0.08); playTone(600, 0.2, 'triangle', 0.05); });
+    } else if (a.mob) {
+      const m = a.mob, t = V3(m.pos.x, m.pos.y, m.pos.z);
+      this.construct('cage', t, t, yaw);
+      c.fx.after(CONSTRUCT_TIMES.cage.hit, () => { c.statusMob(m, 'stun', m.isBoss ? 2 : 5); playTone(180, 0.3, 'square', 0.08); });
+      playTone(700, 0.3, 'sine', 0.06);
+    } else {
+      const o = p.pos.clone(); this.construct('dome', o, o, yaw);
+      this.dome = { pos: o.clone().add(V3(0, 0.9, 0)), t: CONSTRUCT_TIMES.dome.end - 0.4, push: 0 };
+      c.toast('Dome construct: safe inside for 6 s'); playTone(440, 0.5, 'sine', 0.07);
+    }
+    this.castPose = 'construct'; this.castT = 0.5;
+  }
+  domeTick(dt) {
+    const c = this.ctx, d = this.dome;
+    d.t -= dt; if (d.t <= 0) { this.dome = null; return; }
+    d.push -= dt; if (d.push > 0) return; d.push = 0.4;
+    for (const m of c.mobsNear(d.pos.x, d.pos.y, d.pos.z, 3.3)) c.hitMob(m, 1, 10, [d.pos.x, d.pos.y - 0.5, d.pos.z]);
   }
   antSwarm() {
     const c = this.ctx, p = c.player(), ms = c.mobsNear(p.pos.x, p.pos.y, p.pos.z, 25);

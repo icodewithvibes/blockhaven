@@ -10,7 +10,7 @@ export class FX {
     // Glow particles (additive) and solid particles (normal blending).
     this.glow = this.makePoints(0.17, THREE.AdditiveBlending);
     this.solid = this.makePoints(0.12, THREE.NormalBlending);
-    this.webs = []; this.shapes = []; this.rings = []; this.bolts = []; this.beams = []; this.projectiles = []; this.timers = [];
+    this.webs = []; this.anims = []; this.shapes = []; this.rings = []; this.bolts = []; this.beams = []; this.projectiles = []; this.timers = [];
     this.flash = 0;
     this.ringGeo = new THREE.RingGeometry(0.85, 1, 28).rotateX(-Math.PI / 2);
     this.beamGeo = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
@@ -133,6 +133,8 @@ export class FX {
   // proj: {pos, vel, grav, mesh, trail(fx,proj), onHit(hit,proj), life, owner}
   projectile(p) { if (p.mesh) { p.mesh.position.copy(p.pos); this.scene.add(p.mesh); } p.life = p.life ?? 4; this.projectiles.push(p); }
 
+  // Per-frame animation callback; return false to stop.
+  anim(fn) { this.anims.push(fn); }
   after(sec, fn) { this.timers.push({ t: sec, fn }); }
 
   // A web strand: three thin twisted threads from a to b, optionally shooting out over `shoot` seconds.
@@ -251,6 +253,7 @@ export class FX {
       if (p.mesh) { p.mesh.position.copy(p.pos); p.mesh.rotation.x += dt * 8; p.mesh.rotation.y += dt * 5; }
       if (p.trail) p.trail(this, p, dt);
     }
+    for (let i = this.anims.length - 1; i >= 0; i--) { let keep = false; try { keep = this.anims[i](dt) !== false; } catch (e) { console.error(e); } if (!keep) this.anims.splice(i, 1); }
     for (let i = this.timers.length - 1; i >= 0; i--) { const t = this.timers[i]; t.t -= dt; if (t.t <= 0) { this.timers.splice(i, 1); t.fn(); } }
     this.flash = Math.max(0, this.flash - dt * 3);
   }
