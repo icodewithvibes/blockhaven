@@ -223,11 +223,48 @@ function onBossDown(type) {
 function hurtLocal(n, from, knock) {
   const p = G.player; if (G.state !== 'playing') return;
   n = powers.takeDamage(n, from);
+  if (G.mask && n > 0) { n *= 0.6; maskZap(from); }
   if (from && knock) { const dx = p.pos.x - from.x, dz = p.pos.z - from.z, l = Math.hypot(dx, dz) || 1; p.vel.x += dx / l * knock * 0.7; p.vel.z += dz / l * knock * 0.7; p.vel.y = Math.max(p.vel.y, knock * 0.4); p.ballistic = true; }
   if (n <= 0) return;
   powerCtx.shake(Math.min(0.6, n * 0.08));
   if (G.mode === 'survival') damage(n);
   else { const h = $('hurt'); h.style.opacity = 1; setTimeout(() => (h.style.opacity = 0), 150); playTone(180, 0.15, 'sawtooth', 0.08); }
+}
+// ---------------- Doom's Mask ----------------
+// Wear it (use it while holding it) for 40% less damage from attacks; whoever hits you gets zapped by green
+// lightning, and B fires a Doom Bolt.
+const MASK_ID = 113, DOOM_GREEN = [0.25, 1, 0.4];
+let maskZapT = 0, maskBoltT = 0;
+function setMask(on, quiet) {
+  G.mask = !!on; setOverlay('doommask', G.mask);
+  if (quiet) return;
+  if (G.mask) { toast("You put on Doom's Mask: 40% less damage, attackers get zapped, B fires a Doom Bolt"); playTone(110, 0.5, 'sawtooth', 0.1); playTone(220, 0.3, 'square', 0.05); const q = G.player.pos; powers.vis('shell', [q.x, q.y + 1.5, q.z, DOOM_GREEN, 3, 0.4, 0.4]); }
+  else { toast("You took off Doom's Mask"); playTone(300, 0.15, 'triangle', 0.05); }
+}
+function maskZap(from) {
+  if (maskZapT > 0 || !from) return;
+  const m = powerCtx.mobsNear(from.x, from.y, from.z, 4)[0]; if (!m) return;
+  maskZapT = 1.2;
+  const q = G.player.pos, t = [m.pos.x, m.pos.y + (m.h || 1) * 0.6, m.pos.z];
+  powers.vis('bolt', [q.x, q.y + 1.6, q.z, ...t, DOOM_GREEN, 0.3, 0.7, 2, 0.08]);
+  powers.vis('burst', [...t, [DOOM_GREEN, [1, 1, 1]], 20, 4, { grav: 2, life: 0.4 }]);
+  powerCtx.hitMob(m, 6, 10, [q.x, q.y, q.z]); powerCtx.statusMob(m, 'stun', 1.2);
+  playTone(900, 0.12, 'sawtooth', 0.06);
+}
+function doomBolt() {
+  if (!G.mask || maskBoltT > 0) return;
+  maskBoltT = 1.2;
+  const h = powerCtx.handPos(), a = powers.aim(60), t = a.point;
+  powers.vis('bolt', [h.x, h.y, h.z, t.x, t.y, t.z, DOOM_GREEN, 0.35, 0.8, 2, 0.12]);
+  powers.vis('bolt', [h.x, h.y, h.z, t.x, t.y, t.z, [1, 1, 1], 0.25, 0.5, 0, 0.05]);
+  powers.vis('burst', [t.x, t.y, t.z, [DOOM_GREEN, [1, 1, 1]], 30, 5, { grav: 2, life: 0.5 }]);
+  powers.vis('ring', [t.x, t.y, t.z, DOOM_GREEN, 3, 0.35]);
+  for (const m of powerCtx.mobsNear(t.x, t.y, t.z, 2.5)) { powerCtx.hitMob(m, 8, 10, [h.x, h.y, h.z]); powerCtx.statusMob(m, 'stun', 1.5); }
+  powerCtx.shake(0.25); playTone(140, 0.3, 'sawtooth', 0.1); playTone(1200, 0.1, 'square', 0.04);
+}
+function maskTick(dt) {
+  maskZapT = Math.max(0, maskZapT - dt); maskBoltT = Math.max(0, maskBoltT - dt);
+  if (G.mask && G.inv.count(MASK_ID) === 0) setMask(false, true); // dropped it or died
 }
 function bossAct(b, act, o = {}) {
   if (!bosses.authority) { net.sendCustom({ t: 'bossact', id: b.id, act, o }); if (act === 'hit') b.hurtT = 0.25; return; }
@@ -309,7 +346,7 @@ const net = new Net({
   getState: () => {
     const p = G.player;
     const s = { p: [+p.pos.x.toFixed(2), +p.pos.y.toFixed(2), +p.pos.z.toFixed(2)], y: +p.yaw.toFixed(3), pi: +p.pitch.toFixed(3), sn: p.sneak ? 1 : 0, sw: G.swingCount,
-      tk: powers.trailKind(p), po: G.riding ? 'sit' : powers.pose(p), pr: powers.prop(), c: myColor().map(v => +v.toFixed(2)), h: heldItemId(), sz: +(p.sizeMul || 1).toFixed(2) };
+      tk: powers.trailKind(p), po: G.riding ? 'sit' : powers.pose(p), pr: powers.prop(), mk: G.mask ? 1 : 0, c: myColor().map(v => +v.toFixed(2)), h: heldItemId(), sz: +(p.sizeMul || 1).toFixed(2) };
     if (G.riding) { const m = G.riding; s.rd = [m.id, +m.pos.x.toFixed(2), +m.pos.y.toFixed(2), +m.pos.z.toFixed(2), +m.yaw.toFixed(2)]; }
     return s;
   },
@@ -322,7 +359,7 @@ const net = new Net({
     r.t.set(s.p[0], s.p[1], s.p[2]); r.yaw = s.y; r.pitch = s.pi; r.sneak = !!s.sn;
     if (s.sw !== r.sw) { r.sw = s.sw; r.swingNow = true; }
     if (!r.seen) { r.pos.copy(r.t); r.seen = true; }
-    r.tk = s.tk || null; r.pose = s.po || null; r.prop = s.pr || null; r.col = Array.isArray(s.c) ? s.c : [1, 1, 1]; r.holding = s.h || 0;
+    r.tk = s.tk || null; r.pose = s.po || null; r.prop = s.pr || null; r.mask = !!s.mk; r.col = Array.isArray(s.c) ? s.c : [1, 1, 1]; r.holding = s.h || 0;
     const sz = Math.max(0.1, Math.min(4, +s.sz || 1)); if (r.model.root.scale.x !== sz) r.model.root.scale.setScalar(sz);
     // Remote rider drives the animal they're on (host is authoritative for everything else).
     if (s.rd && mobs.authority) { const m = mobs.mobs.get(s.rd[0]); if (m) { m.rider = id; m.pos.set(s.rd[1], s.rd[2], s.rd[3]); m.yaw = s.rd[4]; } }
@@ -454,7 +491,7 @@ function saveWorld() {
   const data = {
     v: 1, seed: G.seed, mode: G.mode, time: G.time, edits: [], inv: G.inv.toJSON(), mobs: G.dim === 'earth' ? mobs.serialize() : G.dimMobs.earth || [],
     player: { x: p.pos.x, y: p.pos.y, z: p.pos.z, yaw: p.yaw, pitch: p.pitch, flying: p.flying, health: p.health }, surv: surv.toJSON(), furnaces: [...G.furnaces],
-    talk: talk.toJSON(), dim: G.dim, earthPos: G.earthPos,
+    talk: talk.toJSON(), dim: G.dim, earthPos: G.earthPos, mask: !!G.mask,
   };
   const dims = { ...G.dimEdits, [G.dim]: G.world.serializeEdits() };
   data.edits = dims.earth || []; delete dims.earth; delete dims.space; data.dims = dims;
@@ -467,7 +504,7 @@ function startWorld(o) {
   if (G.world) G.world.dispose();
   G.seed = o.seed >>> 0; G.mode = o.mode || 'creative'; G.time = o.time ?? 0.3;
   G.dim = o.dim && o.dim !== 'space' ? o.dim : 'earth'; G.dimEdits = { ...(o.dims || {}), earth: o.edits || [] }; G.dimMobs = {}; G.earthPos = o.earthPos || null; G.reentry = !!o.reentry; G.reentryT = 0; G.transT = 0;
-  talk.close(); talk.load(o.talk);
+  talk.close(); talk.load(o.talk); setMask(!!o.mask, true);
   G.world = new World(G.seed, scene, mats, G.dim);
   G.world.renderDist = settings.renderDist;
   G.world.loadEdits(G.dimEdits[G.dim]);
@@ -677,6 +714,7 @@ function updateInteraction(dt) {
       if (!id && m.type === 'sheep' && !m.sheared && !m.baby) { mobAct(m, 'shear'); swing(); return; }
       if (!id && m.info.ride && !m.baby && !m.rider) { mount(m); return; }
     }
+    if (id === MASK_ID) { setMask(!G.mask); swing(); G.placeCD = 0.4; return; }
     if (id === EGG) {
       const o = powerCtx.handPos(), d = lookDir(new THREE.Vector3()).clone();
       throwEggFx(o, d, true); net.sendCustom({ t: 'fx', k: 'throw', a: [o.x, o.y, o.z, d.x, d.y, d.z] });
@@ -790,6 +828,7 @@ document.addEventListener('keydown', e => {
     if (k === 'e') { openInventory(); e.preventDefault(); return; }
     if (k === 't' || k === '/') { openChat(k === '/' ? '/' : ''); e.preventDefault(); return; }
     if (k === 'v') cycleCamera();
+    if (k === 'b') doomBolt();
     if (k === 'q') { G.keyPlace = true; G.placeCD = 0; }
     const slot = ABIL_KEYS[k]; if (slot !== undefined) powers.press(slot);
     if (k === 'z') togglePlaceMode();
@@ -1456,7 +1495,7 @@ function updateRemotes(dt) {
     r.speed += (sp - r.speed) * Math.min(1, dt * 10);
     if (sp > 0.3) r.moveYaw = Math.atan2(-dx, -dz);
     r.model.root.position.copy(r.pos);
-    r.model.animate(dt, { yaw: r.yaw, pitch: r.pitch, speed: r.speed, moveYaw: r.moveYaw, sneak: r.sneak, swinging: r.swingNow, pose: r.pose, prop: r.prop });
+    r.model.animate(dt, { yaw: r.yaw, pitch: r.pitch, speed: r.speed, moveYaw: r.moveYaw, sneak: r.sneak, swinging: r.swingNow, pose: r.pose, prop: r.prop, mask: r.mask });
     r.swingNow = false;
     if (!r.trail) r.trail = new PowerTrail(scene, fx, afterImages);
     r.trail.update(dt, r.tk, r.pos, r.speed, r.col || [1, 1, 1], r.model);
@@ -1555,7 +1594,8 @@ function frame(now) {
   // Local model (visible in 3rd person, always animated so it's ready).
   localModel.root.visible = G.camMode !== 0;
   localModel.root.position.copy(p.pos);
-  localModel.animate(dt, { yaw: p.yaw, pitch: p.pitch, speed: p.speed, moveYaw: p.moveYaw, sneak: p.sneak, swinging: G.wantSwing, pose: G.riding ? 'sit' : powers.pose(p), prop: powers.prop() });
+  localModel.animate(dt, { yaw: p.yaw, pitch: p.pitch, speed: p.speed, moveYaw: p.moveYaw, sneak: p.sneak, swinging: G.wantSwing, pose: G.riding ? 'sit' : powers.pose(p), prop: powers.prop(), mask: !!G.mask });
+  maskTick(dt);
   if (G.riding) localModel.anim.bodyYaw = G.riding.yaw + Math.PI;
   localTrail.update(dt, G.state === 'playing' ? powers.trailKind(p) : null, p.pos, p.speed, myColor(), localModel);
   afterImages.update(dt, camera);
@@ -1666,7 +1706,7 @@ const GUIDE = {
   Bosses: () => `
     <h3>The Golem King</h3><p>Sleeps under an altar in the middle of a ring of standing stones. Wake the altar (Place mode / right-click). He slams the ground, throws boulders and charges through walls. Drops the <b>Golem Heart</b>.</p>
     <h3>The Hive Queen</h3><p>Her altar is deep in a web-choked jungle temple. She spits webs, pounces, and calls a brood of spiderlings. Drops the <b>Queen's Fang</b>.</p>
-    <h3>DOOM</h3><p>Rules from a green-lit citadel far from spawn: follow the <b>green beam of light</b> in the sky. His throne only wakes for someone carrying <b>3 Doom Shards</b> (in Survival), found in treasure chests. He fires homing bolts, sweeps a beam, summons Doombots, teleports and calls down green lightning, and gets angrier as he weakens. Drops <b>Doom's Mask</b>.</p>
+    <h3>DOOM</h3><p>Rules from a green-lit citadel far from spawn: follow the <b>green beam of light</b> in the sky. His throne only wakes for someone carrying <b>3 Doom Shards</b> (in Survival), found in treasure chests. He fires homing bolts, sweeps a beam, summons Doombots, teleports and calls down green lightning, and gets angrier as he weakens. Drops <b>Doom's Mask</b>: hold it and use it (right-click) to wear it. While you wear it you take 40% less damage from attacks, anything that hits you gets zapped by green lightning, and <b>B</b> fires a Doom Bolt. Use it again to take it off.</p>
     <p>Boss fights are shared online: everyone in the world can join in.</p>`,
   Secrets: () => `
     <p>Not everything is what it looks like. A few hints:</p>
@@ -1913,5 +1953,5 @@ function updateSpaceHud() {
 
 // ---------------- Boot ----------------
 applySettings();
-window.__bh.setSkin = (c, slim) => setMySkin(c, !!slim, false); window.__bh.powers = powers; window.__bh.bosses = bosses; window.__bh.watchers = watchers; window.__bh.sky = sky; window.__bh.lootChest = lootChest; window.__bh.mobs = mobs; window.__bh.fx = fx; window.__bh.localModel = localModel; window.__bh.openInventory = openInventory; window.__bh.surv = surv; window.__bh.talk = talk; window.__bh.talkTo = m => talkTo(m); window.__bh.switchDim = switchDim; window.__bh.spaceView = spaceView; window.__bh.craftGrid = craftGrid; window.__bh.clickSlot = (k, b, sh) => { clickSlot(k, b, sh); G.inv.touch(); renderInventory(); };
+window.__bh.setSkin = (c, slim) => setMySkin(c, !!slim, false); window.__bh.powers = powers; window.__bh.bosses = bosses; window.__bh.watchers = watchers; window.__bh.sky = sky; window.__bh.lootChest = lootChest; window.__bh.mobs = mobs; window.__bh.fx = fx; window.__bh.localModel = localModel; window.__bh.openInventory = openInventory; window.__bh.surv = surv; window.__bh.talk = talk; window.__bh.talkTo = m => talkTo(m); window.__bh.switchDim = switchDim; window.__bh.spaceView = spaceView; window.__bh.craftGrid = craftGrid; window.__bh.setMask = setMask; window.__bh.doomBolt = doomBolt; window.__bh.clickSlot = (k, b, sh) => { clickSlot(k, b, sh); G.inv.touch(); renderInventory(); };
 initSkin().then(() => { refreshTitle(); refreshPowerUI(); showScreen('scrTitle'); requestAnimationFrame(frame); });

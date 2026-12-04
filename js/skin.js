@@ -244,9 +244,29 @@ export class PlayerModel {
       P.rightArm.position.y = P.leftArm.position.y = P.rightArm.userData.rest.y - 3.2;
     }
     if ((st.prop || null) !== (this.propKind || null)) this.setProp(st.prop);
+    if (!!st.mask !== !!this.maskOn) this.setMask(st.mask);
     this.applyPose(dt, st, s, m);
   }
 
+  // Doom's Mask: steel faceplate with eye slits and a mouth grille, under a green hood. Pixel units on the head.
+  setMask(on) {
+    this.maskOn = !!on;
+    if (this.maskG) { this.parts.head.remove(this.maskG); this.maskG.traverse(x => { if (x.isMesh) { x.geometry.dispose(); x.material.dispose(); } }); this.maskG = null; }
+    if (!on) return;
+    const g = new THREE.Group(), lam = c => new THREE.MeshLambertMaterial({ color: c });
+    const box = (c, x, y, z, w, h, d, m) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m || lam(c)); o.position.set(x, y, z); g.add(o); return o; };
+    const steel = lam('#a9b2b8'), dark = new THREE.MeshBasicMaterial({ color: 0x0a0f0a }), glow = new THREE.MeshBasicMaterial({ color: 0x3dff6a });
+    box(0, 0, 4, 4.55, 8.6, 7.4, 0.5, steel);                 // faceplate
+    box(0, 0, 4.4, 4.75, 8.2, 1.0, 0.3, lam('#8b949a'));       // brow ridge
+    for (const x of [-2, 2]) { box(0, x, 4.1, 4.82, 2.2, 0.7, 0.1, dark); box(0, x, 4.1, 4.86, 1.2, 0.35, 0.06, glow); } // eye slits
+    box(0, 0, 3.0, 4.82, 0.6, 2.2, 0.1, dark);                  // nose line
+    for (const x of [-1.5, -0.5, 0.5, 1.5]) box(0, x, 1.3, 4.82, 0.45, 1.6, 0.1, dark); // grille
+    const hood = lam('#1f6a2a');
+    box(0, 0, 8.5, 0, 9.2, 1.0, 9.2, hood);                    // top
+    box(0, 0, 4, -4.55, 9.2, 9.2, 0.9, hood);                    // back
+    for (const x of [-4.55, 4.55]) box(0, x, 4, -0.3, 0.9, 9.2, 8.6, hood); // sides
+    this.maskG = g; this.parts.head.add(g);
+  }
   // Hero props held in the hands (hammer, shield, claws, ring). Pixel units, attached to the arm pivots.
   setProp(kind) {
     this.propKind = kind || null;
