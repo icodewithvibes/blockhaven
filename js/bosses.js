@@ -6,6 +6,25 @@ import * as THREE from '../vendor/three.module.min.js';
 import { B, SOLID, TYPE, LIQUID, BLOCKS } from './blocks.js';
 import { playTone, playSound } from './audio.js';
 import { MAIN, ARENA, FLOOR } from './domain.js';
+import { PlayerModel, loadImage, processSkin } from './skin.js';
+
+// DOOM wears a real skin (Doctor Doom (2026) from the Skindex, skins/doctor-doom-24239962.png). Until it has
+// loaded (or if it fails) he keeps his box model.
+let doomSkin = null;
+loadImage('skins/doctor-doom-24239962.png').then(im => { doomSkin = processSkin(im); }).catch(() => {});
+function dressDoom(b) {
+  if (b.skinned || !doomSkin) return;
+  b.skinned = true;
+  const pm = new PlayerModel(doomSkin.canvas, doomSkin.slim), S = pm.parts, P = b.P;
+  const swap = (part, skinPart, off) => {
+    for (const c of [...part.children]) if (c.isMesh) part.remove(c); // drop the box meshes (keep child parts like the cape)
+    skinPart.position.set(...off); skinPart.userData.rest = skinPart.position.clone(); part.add(skinPart);
+  };
+  swap(P.head, S.head, [0, 0, 0]); swap(P.body, S.body, [0, 12, 0]);
+  swap(P.armL, S.leftArm, [0, 0, 0]); swap(P.armR, S.rightArm, [0, 0, 0]);
+  swap(P.legL, S.leftLeg, [0, 0, 0]); swap(P.legR, S.rightLeg, [0, 0, 0]);
+  b.skinMats = [pm.mats.base, pm.mats.over];
+}
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const rnd = (a = 1) => (Math.random() - 0.5) * 2 * a;
@@ -130,6 +149,7 @@ class Boss {
     this.status = {}; this.onGround = false; this.phase = 1; this.netAnim = 0; this.airT = 0; this.flags = 0;
     this.w = this.info.w; this.h = this.info.h;
     this.root.position.copy(this.pos);
+    if (type === 'doom') dressDoom(this);
   }
   get windup() { return this.atk && this.atkT > 0 ? this.atk : null; }
   get rage() { return this.boss && this.hp < this.maxHp * 0.5; }
@@ -143,6 +163,7 @@ export class BossManager {
     this.scene.remove(b.root); b.mat.dispose(); b.glow.dispose();
     if (b.beam) { this.scene.remove(b.beam); b.beam.geometry.dispose(); b.beam.material.dispose(); }
     if (b.shield) { b.shield.geometry.dispose(); b.shield.material.dispose(); }
+    if (b.skinMats) { b.root.traverse(o => { if (o.isMesh && b.skinMats.includes(o.material)) o.geometry.dispose(); }); for (const m of b.skinMats) m.dispose(); b.skinMats[0].map.dispose(); }
     this.list.delete(b.id);
   }
   all() { return [...this.list.values()]; }
@@ -633,7 +654,7 @@ export class BossManager {
       b.P.armL.rotation.set(-2.6 + rnd(0.3), 0, 0.4); b.P.armR.rotation.set(-2.6 + rnd(0.3), 0, -0.4); b.P.head.rotation.x = -0.6;
       if (b.shield) b.shield.visible = false;
       if (Math.random() < dt * 30) this.fx.emit({ x: b.pos.x + rnd(0.6), y: b.pos.y + 0.5 + Math.random() * 3, z: b.pos.z + rnd(0.6), vx: rnd(5), vy: rnd(5), vz: rnd(5), life: 0.6, color: Math.random() < 0.5 ? GREEN : [1, 1, 1], grav: 0, drag: 1, glow: true, size: 0.2 });
-      b.mat.emissive.setRGB(0.2 + Math.random() * 0.3, 0.6 + Math.random() * 0.4, 0.3);
+      b.mat.emissive.setRGB(0.2 + Math.random() * 0.3, 0.6 + Math.random() * 0.4, 0.3); if (b.skinMats) for (const m of b.skinMats) m.emissive.copy(b.mat.emissive);
       const end = b.domain ? 3.0 : 2.0;
       if (b.deadT > end && !b.burst) { b.burst = true; this.fx.burst(b.pos.x, b.pos.y + 1.5, b.pos.z, [GREEN, [1, 1, 1]], 80, 12, { grav: 0, life: 1 }); b.root.visible = false; }
       return;
@@ -750,6 +771,8 @@ export class BossManager {
       }
     }
     b.mat.emissive.setRGB(b.hurtT > 0 ? 0.7 : frozen ? frozen[0] : emi[0], b.hurtT > 0 ? 0.1 : frozen ? frozen[1] : emi[1], b.hurtT > 0 ? 0.1 : frozen ? frozen[2] : emi[2]);
+    if (b.type === 'doom' && !b.skinned) dressDoom(b);
+    if (b.skinMats) for (const m of b.skinMats) m.emissive.copy(b.mat.emissive);
   }
 
   // ---------- picking ----------
