@@ -38,6 +38,7 @@ const INFO = {
   limitless: { desc: 'Satoru Gojo, the strongest. Infinity stops what touches you. Blue drags everything in, Red throws it away, Hollow Purple erases it, and Domain Expansion: Infinite Void freezes everyone inside. Take off the blindfold for the Six Eyes.', stats: [5, 4, 4, 5, 5] },
   slayer: { desc: 'Tanjiro Kamado. Water Breathing forms flow from one to the next and a nose for danger warns you first. Awaken the Demon Slayer Mark and your blade turns red: Sun Breathing, the Dance of the Fire God.', stats: [4, 4, 4, 3, 2] },
   ofa: { desc: 'Izuku Midoriya, Deku. Flick out Delaware Smashes, Shoot Style kicks and Blackwhip, warned by Danger Sense. Go Full Cowl 100% and float, then unleash the United States of Smash.', stats: [5, 5, 4, 3, 4] },
+  onepunch: { desc: 'Saitama, One Punch Man. A bored hero who ends every fight with one Normal Punch. Consecutive Normal Punches, a jump that cracks the ground, and the Serious Punch that splits the landscape. Get serious for Serious Mode.', stats: [5, 5, 4, 5, 3] },
   ocean: { desc: 'King of the seas. Throw your trident, ride tidal waves, blast water jets and leap out of the ocean like a dolphin.', stats: [4, 4, 3, 4, 3] },
 };
 const STAT_NAMES = ['Power', 'Speed', 'Mobility', 'Toughness', 'Range'];

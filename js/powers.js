@@ -148,7 +148,7 @@ export const POWERS = Object.fromEntries(Object.entries(KITS).map(([k, v]) => [k
 
 const DEFAULT_COLOR = { speedster: [1, 0.8, 0.15], kryptonian: [0.4, 0.7, 1], hulk: [0.4, 1, 0.3], pyro: [1, 0.45, 0.1], cryo: [0.55, 0.9, 1], teleporter: [0.75, 0.35, 1], storm: [0.6, 0.75, 1], thunder: [0.6, 0.8, 1], spider: [1, 0.2, 0.2], amazon: [1, 0.8, 0.3], armor: [0.6, 0.9, 1], panther: [0.7, 0.4, 1], captain: [0.3, 0.5, 1], hellfire: [1, 0.5, 0.1], gadgets: [0.9, 0.85, 0.3], cosmic: [1, 0.75, 0.3], mystic: [1, 0.55, 0.15], claws: [0.9, 0.9, 0.95], lantern: [0.2, 1, 0.35], sizeshift: [1, 0.25, 0.2], ocean: [0.3, 1, 0.75], none: [1, 1, 1] };
 // Some kits look wrong in the skin's colour (fire is orange, ice is blue, heat vision is red...).
-const ANIME_COL = { rubber: [1, 0.25, 0.2], ninja: [0.45, 0.75, 1], soulreaper: [0.55, 0.8, 1], saiyan: [1, 0.85, 0.3], limitless: [0.45, 0.65, 1], slayer: [0.35, 0.7, 1], ofa: [0.3, 1, 0.45] };
+const ANIME_COL = { rubber: [1, 0.25, 0.2], ninja: [0.45, 0.75, 1], soulreaper: [0.55, 0.8, 1], saiyan: [1, 0.85, 0.3], limitless: [0.45, 0.65, 1], slayer: [0.35, 0.7, 1], ofa: [0.3, 1, 0.45], onepunch: [1, 0.85, 0.2] };
 const FIXED_COLOR = { ...ANIME_COL, pyro: [1, 0.5, 0.12], hellfire: [1, 0.45, 0.08], cryo: [0.6, 0.9, 1], lantern: [0.2, 1, 0.35], mystic: [1, 0.55, 0.15], cosmic: [1, 0.75, 0.3], ocean: [0.3, 0.9, 1] };
 
 export function skinColor(canvas) {

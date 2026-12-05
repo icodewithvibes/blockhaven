@@ -505,6 +505,9 @@ export class Ufos {
     const tip = document.createElement('div');
     Object.assign(tip.style, { position: 'fixed', left: '50%', bottom: '150px', transform: 'translateX(-50%)', padding: '6px 14px', background: 'rgba(8,12,26,0.78)', color: '#c8faff', font: '15px monospace', border: '1px solid rgba(120,240,255,0.45)', borderRadius: '6px', pointerEvents: 'none', zIndex: 30, display: 'none', textShadow: '0 1px 2px #000', whiteSpace: 'pre', textAlign: 'center' });
     document.body.appendChild(tip); this.tipEl = tip; this.tipText = '';
+    // On a phone the prompt itself is the button (there's no H key): tap it to board, sit, get up or leave.
+    tip.id = 'ufoTip';
+    tip.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); this.key(); });
   }
   get aboard() { return !!(this.at || this.beaming); }
   reset() { this.at = null; this.beaming = null; this.beamDown = null; this.endVisit(); this.lastDim = null; }
@@ -658,12 +661,10 @@ export class Ufos {
     const A = this.at;
     if (A) {
       const s = A.ship;
-      if (A.piloting) { A.piloting = false; A.lp.set(s.seat.x, 0, s.seat.z + 0.9); if (this.blocked(s, A.lp.x, A.lp.z)) A.lp.z = s.seat.z; s.ext.g.rotation.set(0, 0, 0); ctx.toast('You leave the pilot seat.'); return; }
+      if (A.piloting) { A.piloting = false; A.lp.set(s.seat.x, 0, s.seat.z + 0.9); if (this.blocked(s, A.lp.x, A.lp.z)) A.lp.z = s.seat.z; s.ext.g.rotation.set(0, 0, 0); A.leftSeatT = performance.now(); ctx.toast(`You get up from the pilot seat. ${ctx.keyLabel ? ctx.keyLabel() : 'H'} again to leave the ship.`); return; }
       const near = this.nearCell(A);
-      if (near === 'P') return this.takeHelm(A, s);
-      if (near === 'H') return this.leave(A, s);
-      ctx.toast('Walk to the pilot seat or the glowing hatch, then press H.');
-      return;
+      if (near === 'P' && !(A.leftSeatT && performance.now() - A.leftSeatT < 4000)) return this.takeHelm(A, s);
+      return this.leave(A, s); // from anywhere on board
     }
     const s = this.boardable(); if (s) this.board(s);
   }
@@ -693,6 +694,8 @@ export class Ufos {
   }
   onBoard(s) {
     const F = this.ctx.flags();
+    // You called them with the emote: they came for you, so they let you drive.
+    if (this.visit && this.visit.summoned && this.visit.ship === s && !s.yielded) setTimeout(() => { if (this.at && this.at.ship === s) this.yieldShip(s, 'talk'); }, 2200);
     if (!F.ufoAboard) { F.ufoAboard = true; setTimeout(() => this.ctx.toast('You\'re aboard! Click a crew member to talk. Pilot seat or hatch: walk up and press H.'), 600); }
     else this.ctx.toast(`Aboard the ${s.d.title} "${s.name}"`);
     const pl = this.at.lp; let near = null, nd = 1e9;
@@ -725,7 +728,7 @@ export class Ufos {
     this.at = null; s.ext.g.rotation.set(0, 0, 0);
     const out = this.toWorld(s, this.tmp.set(s.hatch.x, s.d.bottom - 2.2, s.hatch.z));
     p.pos.copy(out); p.maxFallY = null;
-    if (dim === 'space') { p.vel.copy(s.vel); p.flying = true; this.ctx.toast('You float out of the hatch.'); }
+    if (dim === 'space') { s.vel.set(0, 0, 0); p.vel.set(0, -3, 0); p.flying = true; this.ctx.toast(`You float out of the hatch. The ship waits here: ${this.ctx.keyLabel ? this.ctx.keyLabel() : 'H'} near it to get back in.`); } // the ship parks so you can get back in
     else { p.vel.set(0, -2, 0); p.flying = false; this.beamDown = { ship: s, t: 0 }; this.ctx.toast('*bwoooop* The beam lowers you down.'); }
     this.ctx.tone(880, 0.3, 'sine', 0.05); setTimeout(() => this.ctx.tone(440, 0.4, 'sine', 0.05), 200);
     if (s.alarm && !s.yielded) { s.alarm = false; s.duel = null; for (const c of s.crew) if (c.ai === 'fight' || c.ai === 'panic') { c.ai = 'idle'; c.m.info.npc = true; } }
@@ -983,7 +986,8 @@ export class Ufos {
       if (c.ai === 'seated' && c.seatAt === undefined) { c.ai = 'walk'; c.goal = s.cells.s[0] || pick(s.cells.floor); c.t = 12; }
     }
     ctx.questSound(true);
-    ctx.toast(how === 'talk' ? `The "${s.name}" is yours to fly! Sit in the pilot seat and press H.` : `The crew gives up. The "${s.name}" is yours! Pilot seat: H.`);
+    const K = ctx.keyLabel ? ctx.keyLabel() : 'H';
+    ctx.toast(how === 'talk' ? `The "${s.name}" is yours to fly! Walk to the pilot seat: ${K}. Fly straight up to reach space.` : `The crew gives up. The "${s.name}" is yours! Pilot seat: ${K}.`);
     if (how !== 'talk' && !s.lootGiven) { s.lootGiven = true; ctx.give(IT.ROCKET_FUEL, 4); setTimeout(() => ctx.toast('The crew hands over their spare Rocket Fuel.'), 2600); }
   }
 
@@ -1110,11 +1114,13 @@ export class Ufos {
       const A = this.at;
       if (A) {
         const s = A.ship;
-        if (A.piloting) { const v = s.vel.length(); txt = `🛸 ${s.name}   ${v.toFixed(0)} m/s\nW/S thrust · mouse steer · Space/Shift up/down · R boost · H get up`; }
-        else { const n = this.nearCell(A); if (n === 'P') txt = s.yielded ? 'H — take the helm' : 'H — sit in the pilot seat'; else if (n === 'H') txt = 'H — leave the ship'; }
-      } else { const s = this.boardable(); if (s) txt = this.ctx.dim() === 'space' ? `H — board the ${s.d.name} "${s.name}"` : s.beam.visible ? 'H — get beamed up' : `H — board the ${s.d.name}`; }
+        const K = this.ctx.keyLabel ? this.ctx.keyLabel() : 'H', up = this.ctx.dim() === 'earth' ? '  ·  fly straight up to reach space' : '';
+        if (A.piloting) { const v = s.vel.length(); txt = `🛸 ${s.name}   ${v.toFixed(0)} m/s${up}\n${K === 'H' ? 'W/S thrust · mouse steer · Space/Shift up/down · R boost · ' : ''}${K} — get up`; }
+        else { const n = this.nearCell(A); txt = n === 'P' && !(A.leftSeatT && performance.now() - A.leftSeatT < 4000) ? `${K} — ${s.yielded ? 'take the helm' : 'sit in the pilot seat'}` : `${K} — leave the ship`; }
+      } else { const s = this.boardable(), K = this.ctx.keyLabel ? this.ctx.keyLabel() : 'H'; if (s) txt = this.ctx.dim() === 'space' ? `${K} — board the ${s.d.name} "${s.name}"` : s.beam.visible ? `${K} — get beamed up` : `${K} — board the ${s.d.name}`; }
     }
     if (txt !== this.tipText) { this.tipText = txt; this.tipEl.textContent = txt; this.tipEl.style.display = txt ? '' : 'none'; }
+    this.tipEl.style.pointerEvents = txt && this.ctx.keyLabel && this.ctx.keyLabel() === 'Tap here' ? 'auto' : 'none';
   }
   // Where to put the player if the game is saved while aboard (so you don't load in mid-air).
   safeSpot(world) {

@@ -938,7 +938,7 @@ const pad = new Pad({
   setBreak: v => { G.mouseL = v; if (v) G.breakCD = 0; },
   setPlace: v => { G.mouseR = v; if (v) G.placeCD = 0; },
   slot: d => selectSlot((G.inv.sel + (d > 0 ? 1 : 8)) % 9),
-  inventory: () => openInventory(),
+  inventory: () => { if (ufos.tipText) ufos.key(); else openInventory(); },
   transform: () => powers.transform(),
   camera: () => cycleCamera(),
   map: () => { minimap.big = !minimap.big; minimap.setSize(); minimap.center = null; },
@@ -2211,6 +2211,7 @@ const ufos = new Ufos(scene, {
   player: () => G.player, world: () => G.world, dim: () => G.dim, state: () => G.state, talkOpen: () => talk.open, talkMob: () => (talk.open ? talk.mob : null),
   flags: () => talk.state.flags, toast, say: (m, t) => say(m, t), blip: m => talk.ctx.blip(m), tone: playTone, fx, questSound,
   give: (id, n) => giveOrDrop({ id, count: n }), hurt: (n, from) => hurtLocal(n, from, 3), fovKick: n => { G.fovKick = Math.max(G.fovKick, n); },
+  keyLabel: () => (tc.active ? 'Tap here' : pad.active ? '△' : 'H'),
 });
 const spaceBlack = new THREE.Color(0x020308), rubraSky = new THREE.Color(0x2a0e08), moonFog = new THREE.Color(0x07070a), domainSky = new THREE.Color(0x06100a);
 function fadeFlash() { const f = $('fade'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go'); }

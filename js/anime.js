@@ -1,4 +1,4 @@
-// Anime heroes: Luffy, Naruto, Ichigo, Goku, Gojo, Tanjiro and Deku. Each has four canon techniques on
+// Anime heroes: Luffy, Naruto, Ichigo, Goku, Gojo, Tanjiro, Deku and Saitama (One Punch Man). Each has four canon techniques on
 // F / G / C / X and a ladder of canon transformations on Y. Every form is its own Skindex skin (the whole
 // bundle lives with the hero), changes the technique names the way the series does, and makes them hit harder.
 // Installed into the Powers class by powers.js (installAnime), so the methods below run with `this` = Powers.
@@ -45,6 +45,11 @@ export const ANIME_AB = {
   stLouis: { name: 'St. Louis Smash', type: 'tap', cd: 1.4, icon: '🦵', desc: 'Shoot Style: leap in and kick.' },
   blackwhip: { name: 'Blackwhip', type: 'tap', cd: 1.1, icon: '〽', desc: 'Black tendrils grab a foe and yank it in, or pull you to a wall.' },
   detroit: { name: 'Detroit Smash', type: 'tap', cd: 6, icon: '💥', desc: 'One For All in one punch: a wall of wind.' },
+  // Saitama
+  normalPunch: { name: 'Normal Punch', type: 'tap', cd: 0.5, icon: '👊', desc: 'Just a normal punch. Whatever it hits does not get back up.' },
+  consecutivePunches: { name: 'Consecutive Normal Punches', type: 'tap', cd: 3, icon: '🥊', desc: 'Dozens of normal punches in a second. Leaves afterimages.' },
+  seriousJump: { name: 'Serious Jump', type: 'tap', cd: 1.5, icon: '⤴', desc: 'Jump so hard the ground cracks. Lands like a meteor.' },
+  seriousPunch: { name: 'Serious Punch', type: 'tap', cd: 15, icon: '💢', desc: 'Serious Series: Serious Punch. Splits the landscape and parts the clouds.' },
 };
 
 // ---------- heroes and their forms ----------
@@ -109,6 +114,14 @@ export const ANIME_KITS = {
       { name: 'Demon Slayer Mark', skin: 'tanjiro-mark-20063003.png', col: [1, 0.45, 0.1], mul: 2.1, spd: [8, 14], aura: 'mark', sense: true, prop: 'redblade', names: { 0: 'Clear Blue Sky', 1: 'Fire Wheel', 2: 'Sunflower Thrust', 3: 'Sun Halo Dragon' }, line: 'Sun Breathing... Hinokami Kagura!' },
     ],
   },
+  onepunch: {
+    name: 'One Punch', anime: true, ab: ['normalPunch', 'consecutivePunches', 'seriousJump', 'seriousPunch'],
+    passive: 'Hero for fun: barely feels a hit. No fall damage.',
+    forms: [
+      { name: 'Hero for Fun', col: [1, 0.85, 0.2], mul: 1 },
+      { name: 'Serious Mode', skin: 'saitama-serious-gen.png', col: [1, 0.3, 0.15], mul: 3, spd: [10, 19], aura: 'serious', names: { 0: 'Serious Punch (light)', 1: 'Serious Series: Consecutive Normal Punches', 2: 'Serious Side Hops', 3: 'Serious Series: Serious Punch' }, line: 'Okay. Now I\'m serious.' },
+    ],
+  },
   ofa: {
     name: 'One For All', anime: true, ab: ['delaware', 'stLouis', 'blackwhip', 'detroit'],
     passive: 'Danger Sense warns you of threats. No fall damage.',
@@ -168,6 +181,7 @@ const AURA = {
   sixeyes: { c: [[0.55, 0.85, 1], [1, 1, 1]], up: 0.6, glow: true, n: 1 },
   mark: { c: [[1, 0.45, 0.1], [1, 0.8, 0.3]], up: 1.5, glow: true, n: 2 },
   cowl: { c: [[0.3, 1, 0.45]], up: 0, glow: true, n: 0, spark: [0.4, 1, 0.5], sparkP: 0.25 },
+  serious: { c: [[1, 1, 1], [1, 0.9, 0.55]], up: 0.9, glow: false, n: 1 },
   cowl100: { c: [[0.3, 1, 0.5], [0.7, 1, 0.75]], up: 1.5, glow: true, n: 2, spark: [0.4, 1, 0.55], sparkP: 0.9 },
 };
 export function animeAura(fx, x, y, z, style, k = 1, h = 1.8) {
@@ -263,6 +277,7 @@ export function installAnime(P, H) {
         const q = p.pos; this.vis('burst', [q.x, q.y + 1, q.z, [0.85, 0.9, 1], 10, 2, { grav: 0, life: 0.3 }]); playTone(1400, 0.06, 'sine', 0.05);
         return 0;
       }
+      if (this.id === 'onepunch') { if (n > 0 && Math.random() < 0.3) c.toast(pick(['...huh? Did something touch me?', 'Ok.', '*yawns*'])); return n * (this.form ? 0.04 : 0.12); }
       if (this.id === 'limitless') { const q = p.pos; if (Math.random() < 0.4) this.vis('ring', [q.x, q.y + 1, q.z, [0.6, 0.85, 1], 1.2, 0.25]); return n * (this.isOn('infiniteVoid') ? 0 : 0.25); }
       return n;
     },
@@ -626,6 +641,70 @@ export function installAnime(P, H) {
       getFire(c).igniteArea(q.x, q.y, q.z, R * 0.6, 0.35);
       breakSphere(c, q.x, q.y + 1, q.z, R * 0.45, SOFT);
       c.shake(0.4); playTone(120, 0.7, 'sawtooth', 0.14); playTone(600, 0.3, 'sine', 0.05);
+    },
+
+    // ===== Saitama =====
+    opFist(h, P, col = [1, 0.85, 0.2], w = 0.5) { this.vis('beam', [h.x, h.y, h.z, P.x, P.y, P.z, [1, 0.95, 0.85], w * 0.3, 0.07]); this.vis('burst', [P.x, P.y, P.z, [[1, 1, 1], col], 8, 3, { grav: 0, life: 0.25, glow: false }]); },
+    normalPunch() {
+      const c = this.ctx, f = this.form || 0, a = this.aim(f ? 9 : 5.5), h = c.handPos(), P = a.point;
+      this.castPose = (this.altFlip = !this.altFlip) ? 'smash' : 'smash2'; this.castT = 0.28;
+      this.opFist(h, P);
+      if (a.mob) {
+        const m = a.mob; c.hitMob(m, 999, 46 + f * 20, [h.x, h.y - 0.4, h.z]);
+        this.vis('ring', [P.x, P.y, P.z, [1, 1, 1], 2.5 + f * 2, 0.35]); this.vis('shell', [P.x, P.y, P.z, [1, 0.95, 0.8], 1.6 + f, 0.25, 0.35]);
+        c.shake(0.45 + f * 0.3); c.fovKick && c.fovKick(6); playTone(55, 0.45, 'sawtooth', 0.2); playTone(110, 0.2, 'square', 0.08);
+        if (Math.random() < 0.25) c.toast(pick(['ONE PUNCH.', '...oops. Too hard again.', 'Ok.', 'Huh. One punch again.']));
+      } else {
+        this.vis('ring', [P.x, P.y, P.z, [1, 1, 1], 1.2 + f, 0.25]);
+        if (a.hit) breakSphere(c, P.x, P.y, P.z, 1.1 + f * 1.4, id => !OPQ_SAFE.has(id));
+        playTone(160, 0.1, 'square', 0.08);
+      }
+      this.cone(f ? 9 : 4, 0.35, m => { if (m !== a.mob) c.hitMob(m, 30 * this.mul, 22, [h.x, h.y, h.z]); }); // the wind off the punch
+    },
+    consecutivePunches() {
+      const c = this.ctx, f = this.form || 0, N = f ? 40 : 24, range = f ? 14 : 7;
+      this.castPose = 'smash'; this.castT = N * 0.03 + 0.2;
+      for (let i = 0; i < N; i++) c.fx.after(i * 0.03, () => {
+        const o = c.eye(), d = c.dir().clone().add(V3(rnd(0.25), rnd(0.2), rnd(0.25))).normalize(), side = V3(-d.z, 0, d.x).normalize();
+        const h = c.handPos().addScaledVector(side, rnd(0.5)).add(V3(0, rnd(0.35), 0));
+        const hit = c.world().raycast(o, d, range), t = hit ? hit.t : range, P = o.clone().addScaledVector(d, Math.min(t, range));
+        this.opFist(h, P, [1, 0.9, 0.5], 0.45);
+        this.aoe(P.x, P.y, P.z, 1.6 + f, 14 * this.mul, 6, 'stun', 0.6);
+        if (hit && i % 3 === 0) breakSphere(c, P.x, P.y, P.z, 0.7 + f * 0.6, f ? id => !OPQ_SAFE.has(id) : id => SOFT(id) || CRACK(id));
+        if (i % 2 === 0) playTone(240 + Math.random() * 220, 0.035, 'square', 0.05);
+        if (i % 6 === 0) c.shake(0.12);
+      });
+    },
+    seriousJump() {
+      const c = this.ctx, p = c.player(), q = p.pos, f = this.form || 0;
+      this.vis('ring', [q.x, q.y + 0.1, q.z, [0.85, 0.8, 0.7], 4 + f * 2, 0.5]);
+      this.vis('burst', [q.x, q.y + 0.1, q.z, [[0.6, 0.55, 0.48], [0.78, 0.74, 0.66]], 30, 5, { glow: false, grav: 9, up: 4, life: 0.9 }]);
+      breakSphere(c, q.x, q.y - 1, q.z, 1.4 + f * 0.6, id => SOFT(id) || CRACK(id));
+      this.leap(f ? 16 : 9, f ? 34 : 24); this.leapKind = 'hulk';
+      c.shake(0.4); playTone(70, 0.5, 'sawtooth', 0.14); playSound('stone', 'dig');
+      this.castPose = 'kick'; this.castT = 0.4;
+    },
+    seriousPunch() {
+      const c = this.ctx, f = this.form || 0, q = c.player().pos, d = c.dir();
+      this.castPose = 'smash'; this.castT = 1.1;
+      c.toast(f ? 'Serious Series...  SERIOUS PUNCH.' : 'Serious Punch.');
+      playTone(220, 0.5, 'sine', 0.05);
+      c.fx.after(0.45, () => {
+        const R = f ? 60 : 40, o = c.eye();
+        for (let s = 2; s < R; s += 2.5) {
+          const Q = o.clone().addScaledVector(d, s), r = 1.6 + s * (f ? 0.09 : 0.06);
+          this.vis('ring', [Q.x, Q.y, Q.z, [1, 1, 1], r + 1, 0.6]);
+          breakSphere(c, Q.x, Q.y, Q.z, r, id => !OPQ_SAFE.has(id));
+        }
+        const E = o.clone().addScaledVector(d, R);
+        this.vis('beam', [o.x, o.y, o.z, E.x, E.y, E.z, [1, 1, 1], f ? 3.5 : 2.4, 0.5]);
+        this.vis('shell', [o.x + d.x * 3, o.y + d.y * 3, o.z + d.z * 3, [1, 0.97, 0.9], 6 + f * 3, 0.6, 0.4]);
+        this.vis('burst', [o.x + d.x * 4, o.y + d.y * 4, o.z + d.z * 4, [[1, 1, 1], [0.85, 0.85, 0.85]], 120, 22, { grav: 0, life: 1, glow: false, drag: 1 }]);
+        this.cone(R, 0.5, m => { c.hitMob(m, 9999, 60, [q.x, q.y + 1, q.z]); });
+        c.shake(1.4); c.fovKick && c.fovKick(18); c.fx.flash = Math.max(c.fx.flash, 0.6);
+        playTone(35, 1.6, 'sawtooth', 0.28); playTone(70, 1, 'square', 0.14); playSound('stone', 'dig');
+        c.fx.after(1.2, () => c.toast(pick(['The clouds split in half.', '...I overdid it.', 'Huh. That was a bit much.'])));
+      });
     },
 
     // ===== Deku =====

@@ -738,5 +738,24 @@
     "source": "https://www.minecraftskins.com/skin/13870099/"
    }
   ]
+ },
+ {
+  "hero": "Saitama",
+  "kit": "onepunch",
+  "anime": "One Punch Man",
+  "skins": [
+   {
+    "file": "saitama-gen.png",
+    "name": "Hero Suit",
+    "source": "drawn for Blockhaven"
+   }
+  ],
+  "forms": [
+   {
+    "file": "saitama-serious-gen.png",
+    "name": "Serious Mode",
+    "source": "drawn for Blockhaven"
+   }
+  ]
  }
 ]
