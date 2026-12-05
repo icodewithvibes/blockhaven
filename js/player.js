@@ -69,8 +69,9 @@ export class Player {
     const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
     let wx = fx * input.fwd + rx * input.strafe, wz = fz * input.fwd + rz * input.strafe;
     const wl = Math.hypot(wx, wz);
-    if (wl > 0) { wx /= wl; wz /= wl; }
-    if (input.fwd <= 0 || this.sneak) this.sprint = false; else if (input.sprint) this.sprint = true;
+    // Keys give full speed; a joystick (controller or touch) gives a speed that follows how far it's pushed.
+    if (wl > 1) { wx /= wl; wz /= wl; }
+    if (input.fwd < 0.5 || this.sneak) this.sprint = false; else if (input.sprint) this.sprint = true; // easing off the stick drops back to a walk
 
     let speed;
     if (this.flying) speed = this.flySpeed ? this.flySpeed[this.sprint ? 1 : 0] : this.sprint ? 21 : 10.9;
@@ -95,7 +96,7 @@ export class Player {
       // Swim like a fish: move along the look direction.
       const k = Math.min(1, dt * 4), cp = Math.cos(this.pitch);
       const lx = fx * cp, lz = fz * cp, ly = Math.sin(this.pitch);
-      const f = input.fwd > 0 ? 1 : 0;
+      const f = Math.max(0, Math.min(1, input.fwd));
       v.x += ((lx * f + rx * input.strafe * 0.6) * speed - v.x) * k; v.z += ((lz * f + rz * input.strafe * 0.6) * speed - v.z) * k;
       v.y += ((ly * f * speed) + (input.jump ? 6 : 0) - (input.sneak ? 6 : 0) - v.y) * k;
     } else if (this.ballistic && !this.onGround) {

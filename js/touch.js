@@ -205,7 +205,10 @@ export class Touch {
     if (!show) { this.move = { fwd: 0, strafe: 0, jump: false, sneak: false, sprint: false }; return; }
     a.hideClickToPlay();
     const s = this.stick;
-    this.move.fwd = s ? -s.dy : 0; this.move.strafe = s ? s.dx : 0;
+    // a small dead zone in the middle, then speed grows with how far the thumb pushes
+    let mx = s ? s.dx : 0, my = s ? s.dy : 0; const mm = Math.hypot(mx, my);
+    if (mm < 0.15) { mx = my = 0; } else { const k = (mm - 0.15) / 0.85 / mm; mx *= k; my *= k; }
+    this.move.fwd = -my; this.move.strafe = mx;
     this.move.sprint = !!(s && s.full && -s.dy > 0.7);
     this.move.sneak = this.sneakOn;
     this.ui.querySelector('.tform').classList.toggle('hidden', !a.hasForms());
