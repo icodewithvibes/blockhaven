@@ -75,9 +75,13 @@ for (const m of [sun, moon]) { m.renderOrder = -1; m.material.depthWrite = false
 const sky = new Sky(scene);
 // Graphics quality: 'shaders' = sun shadows + bloom + god rays + filmic tone mapping; 'fancy' = plain.
 let sunShadow = null, post = null, gfxLowT = 0;
+const TOUCH_DEV = matchMedia('(pointer: coarse)').matches && (navigator.maxTouchPoints || 0) > 0;
+// Phones draw at their real pixel density (capped), not the much smaller size the page reports.
+const DEV_PR = TOUCH_DEV ? Math.min(window.devicePixelRatio || 1, 3) : 1;
+const DYN_MIN = TOUCH_DEV ? 0.55 : 0.7;
 function applyGfx() {
   const want = settings.gfx !== 'fancy';
-  if (want && !post) { try { post = new Post(renderer); sunShadow = new SunShadow(renderer, mats); } catch (e) { console.warn(e); post = sunShadow = null; settings.gfx = 'fancy'; } }
+  if (want && !post) { try { post = new Post(renderer, TOUCH_DEV); sunShadow = new SunShadow(renderer, mats); } catch (e) { console.warn(e); post = sunShadow = null; settings.gfx = 'fancy'; } }
   if (!want && post) { post.dispose(); sunShadow.dispose(); post = sunShadow = null; }
   if (post) { const v = renderer.getDrawingBufferSize(new THREE.Vector2()); post.setSize(v.x, v.y); }
 }
@@ -1624,7 +1628,7 @@ function dynResolution(dt) {
   const cap = settings.fpsCap || 60;
   dynT += dt;
   if (dynT < 2) return;
-  if (fpsShown < cap * 0.85 && dynScale > 0.7) { dynScale = Math.max(0.7, dynScale - 0.1); dynT = 0; resize(); }
+  if (fpsShown < cap * 0.85 && dynScale > DYN_MIN) { dynScale = Math.max(DYN_MIN, dynScale - 0.1); dynT = 0; resize(); }
   else if (fpsShown >= cap - 2 && dynScale < 1 && dynT > 8) { dynScale = Math.min(1, dynScale + 0.1); dynT = 0; resize(); }
   else if (dynT > 8) dynT = 2;
 }
@@ -1632,7 +1636,7 @@ let sizedW = 0, sizedH = 0;
 function resize() {
   const ih = window.innerHeight, iw = window.innerWidth;
   sizedW = iw; sizedH = ih;
-  const h = Math.round((settings.res ? Math.min(settings.res, ih) : ih) * dynScale);
+  const full = ih * DEV_PR, h = Math.round((settings.res ? Math.min(settings.res, full) : full) * dynScale);
   const w = Math.round(h * iw / ih);
   renderer.setSize(w, h, false);
   if (post) post.setSize(w, h);
@@ -1959,7 +1963,7 @@ function frame(now) {
     raysTint.copy(mats.shared.uSunCol.value);
     post.render(scene, camera, sunUV, rays, raysTint);
     // Too slow? Drop back to plain graphics automatically.
-    if (fpsShown && fpsShown < 24 && G.state === 'playing') { gfxLowT += dt; if (gfxLowT > 6) { settings.gfx = 'fancy'; saveSettings(); applyGfx(); toast('Shaders turned off to keep the game smooth (Settings → Graphics)'); } } else gfxLowT = Math.max(0, gfxLowT - dt);
+    if (fpsShown && fpsShown < 24 && G.state === 'playing' && dynScale <= DYN_MIN + 0.01) { gfxLowT += dt; /* only once lower resolution alone couldn't keep it smooth */ if (gfxLowT > 6) { settings.gfx = 'fancy'; saveSettings(); applyGfx(); toast('Shaders turned off to keep the game smooth (Settings → Graphics)'); } } else gfxLowT = Math.max(0, gfxLowT - dt);
   } else renderer.render(scene, camera);
   if (G.camMode === 0 && G.state === 'playing') {
     updateHand(dt);

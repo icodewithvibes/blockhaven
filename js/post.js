@@ -49,7 +49,7 @@ export class SunShadow {
 }
 
 export class Post {
-  constructor(renderer) {
+  constructor(renderer, lite = false) {
     this.r = renderer;
     const gl = renderer.getContext();
     const half = renderer.extensions.has('EXT_color_buffer_half_float') || renderer.extensions.has('EXT_color_buffer_float') || !!gl.getExtension('EXT_color_buffer_half_float');
@@ -69,8 +69,8 @@ export class Post {
         gl_FragColor = vec4(s, 1.0); }`, { t: { value: null }, dir: { value: new THREE.Vector2() } });
     this.rays = M(`uniform sampler2D t; uniform vec2 sun; varying vec2 vUv;
       void main(){ vec2 d = (sun - vUv) / 20.0; vec2 p = vUv; vec3 s = vec3(0.0); float w = 1.0;
-        for (int i = 0; i < 20; i++) { s += texture2D(t, p).rgb * w; w *= 0.93; p += d; }
-        gl_FragColor = vec4(s / 9.0, 1.0); }`, { t: { value: null }, sun: { value: new THREE.Vector2(0.5, 0.5) } });
+        for (int i = 0; i < ${lite ? 12 : 20}; i++) { s += texture2D(t, p).rgb * w; w *= ${lite ? '0.89' : '0.93'}; p += d${lite ? ' * 1.66' : ''}; }
+        gl_FragColor = vec4(s / ${lite ? '6.5' : '9.0'}, 1.0); }`, { t: { value: null }, sun: { value: new THREE.Vector2(0.5, 0.5) } });
     this.comp = M(`uniform sampler2D tS, tB, tR; uniform float bloom, rays, exposure, sat, vig, ldr; uniform vec3 tint; varying vec2 vUv;
       vec3 soft(vec3 x){ vec3 k = 0.78 + 0.22 * (1.0 - exp(-(x - 0.78) / 0.22)); return mix(x, k, step(0.78, x)); }
       void main(){
