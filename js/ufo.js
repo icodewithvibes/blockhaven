@@ -494,7 +494,7 @@ export class Ufos {
     this.visitT = 60 + rnd() * 60; this.lastDim = null; this.reanchor = false; this.chatT = 4; this.screenT = 0; this.humT = 0; this.sirenT = 0;
     this.tmp = new THREE.Vector3(); this.tmp2 = new THREE.Vector3(); this.names = shuffle(SHIP_NAMES); this.crewNames = shuffle(NAMES);
     // Cruisers out in space, a few around each planet.
-    for (const [type, home] of [['saucer', 'moon'], ['scout', 'moon'], ['triangle', 'moon'], ['cigar', 'rubra'], ['saucer', 'rubra'], ['scout', 'earth'], ['triangle', 'earth'], ['saucer', 'earth']]) {
+    for (const [type, home] of [['saucer', 'moon'], ['scout', 'moon'], ['triangle', 'moon'], ['cigar', 'rubra'], ['saucer', 'rubra'], ['saucer', 'amora'], ['scout', 'earth'], ['triangle', 'earth'], ['saucer', 'earth']]) {
       const s = this.make(type, 'space'); const H = PLANETS[home];
       Object.assign(s, { kind: 'cruise', home: H, a: rnd() * 6.28, rad: H.r + (type === 'cigar' ? 140 : 70) + rnd() * 130, sp: (0.04 + rnd() * 0.06) * (rnd() < 0.5 ? -1 : 1), tilt: rnd() * 0.8 - 0.4 });
       this.placeOrbit(s, 0);

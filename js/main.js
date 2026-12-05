@@ -216,6 +216,7 @@ const mobs = new MobManager(scene, {
   banter: (a, b) => { if (G.state !== 'playing' || a.pos.distanceTo(G.player.pos) > 16) return; const [x, y] = talk.banter(a, b); say(a, x); setTimeout(() => { if (b.deadT < 0) say(b, y); }, 1800); },
   npcSay: (m, kind) => { if (G.state !== 'playing' || talk.open || m.pos.distanceTo(G.player.pos) > 20) return; const t = talk.line(m, kind); if (t) say(m, t); },
   npcGift: m => talk.gift(m),
+  alienSay: (m, t) => { if (G.state === 'playing' && !talk.open && m.pos.distanceTo(G.player.pos) < 18) say(m, t); },
   itemMesh: id => itemMesh(id),
   hurtPlayer: (p, n, from, knock) => {
     if (p.id === 'me') hurtLocal(n, from, knock);
@@ -2132,6 +2133,7 @@ const baseCtx = {
 };
 const alienCtx = {
   ...baseCtx, creative: () => G.mode !== 'survival', questDone: () => questSound(true),
+  hearts: m => { for (let i = 0; i < 24; i++) fx.emit({ x: m.pos.x + (Math.random() - 0.5) * 1.4, y: m.pos.y + 0.6 + Math.random(), z: m.pos.z + (Math.random() - 0.5) * 1.4, vx: (Math.random() - 0.5) * 0.6, vy: 0.8 + Math.random(), vz: (Math.random() - 0.5) * 0.6, life: 1.6, color: [1, 0.3 + Math.random() * 0.3, 0.6], grav: 0, drag: 0, glow: true }); [523, 659, 784].forEach((f, i) => setTimeout(() => playTone(f, 0.25, 'sine', 0.04), i * 120)); },
   quest: (title, desc) => { const k = 'story:' + title; if (talk.state.quests[k]) return; talk.state.quests[k] = { state: 'active', title, desc, story: true, giver: 'Zorp' }; toast('New quest: ' + title); questSound(); },
   goHome: () => setTimeout(() => returnEarth(), 60),
 };
@@ -2164,7 +2166,8 @@ const minimap = new Minimap({ world: () => G.world, player: () => G.player, remo
 window.__minimap = minimap;
 function talkTo(m) { if (talk.open || G.state !== 'playing') return; G.mouseL = G.mouseR = false; talk.talk(m); }
 function npcHurt(m) {
-  if (m.type === 'alien') say(m, pick(['ow. demon. rude.', 'whoa whoa whoa, chill', '*coughs* not cool, demon', 'violence is so not the word']));
+  if (m.pinky) say(m, pick(['OW! Not the pinky!', 'Violence?! On the island of LOVE?!', '*gasps* I will never link with YOU.', 'Rude! We were having a moment!']));
+  else if (m.type === 'alien') say(m, pick(['ow. demon. rude.', 'whoa whoa whoa, chill', '*coughs* not cool, demon', 'violence is so not the word']));
   else { talk.bump(m, -2); say(m, talk.hurtLine(m)); }
 }
 const bubbles = [], tmpB = new THREE.Vector3();
@@ -2217,7 +2220,7 @@ const ufos = new Ufos(scene, {
   give: (id, n) => giveOrDrop({ id, count: n }), hurt: (n, from) => hurtLocal(n, from, 3), fovKick: n => { G.fovKick = Math.max(G.fovKick, n); },
   keyLabel: () => (tc.active ? 'Tap here' : pad.active ? '△' : 'H'),
 });
-const spaceBlack = new THREE.Color(0x020308), rubraSky = new THREE.Color(0x2a0e08), moonFog = new THREE.Color(0x07070a), domainSky = new THREE.Color(0x06100a);
+const spaceBlack = new THREE.Color(0x020308), rubraSky = new THREE.Color(0x2a0e08), moonFog = new THREE.Color(0x07070a), domainSky = new THREE.Color(0x06100a), amoraSky = new THREE.Color(0xe07ab8);
 function fadeFlash() { const f = $('fade'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go'); }
 function switchDim(dim, pos, o = {}) {
   if (net.online) { if (!G.netSpaceWarn) { G.netSpaceWarn = true; toast('Space travel is single-player only for now.'); } return false; }
@@ -2269,7 +2272,7 @@ function checkSpace(dt) {
         G.player.yaw = 0; G.player.pitch = 0;
         const q = talk.state.quests['story:Reach the Moon'];
         setTimeout(() => {
-          toast(k === 'moon' ? 'You landed on the Moon! Gravity is low here. Go say hi in the dome.' : 'You landed on Rubra, the red planet.');
+          toast(k === 'moon' ? 'You landed on the Moon! Gravity is low here. Go say hi in the dome.' : k === 'amora' ? 'Welcome to Intercourse Island! 💕 Home of the Mwahri. Be respectful, they are linking.' : 'You landed on Rubra, the red planet.');
           if (k === 'moon' && q && q.state === 'active') { q.state = 'done'; setTimeout(() => { toast('Quest complete: Reach the Moon!'); questSound(true); }, 2800); }
         }, 1500);
       }
@@ -2320,11 +2323,11 @@ function reentry(dt) {
 function spaceSky(dt) {
   const p = G.player, sh = mats.shared;
   sh.uCloudOn.value = 0;
-  const col = G.dim === 'rubra' ? rubraSky : G.dim === 'moon' ? moonFog : G.dim === 'domain' ? domainSky : spaceBlack;
+  const col = G.dim === 'amora' ? amoraSky : G.dim === 'rubra' ? rubraSky : G.dim === 'moon' ? moonFog : G.dim === 'domain' ? domainSky : spaceBlack;
   scene.background.copy(col); scene.fog.color.copy(col); sh.uFogColor.value.copy(col);
   sh.uDay.value = G.dim === 'rubra' ? 0.85 : 1; skyT += dt;
   if (G.dim === 'space') sunDirV.copy(spaceView.sunDir); else sunDirV.set(0.55, 0.75, -0.4).normalize();
-  sunCol.setRGB(G.dim === 'rubra' ? 1.0 : G.dim === 'domain' ? 0.75 : 1.05, G.dim === 'rubra' ? 0.8 : 1.0, G.dim === 'rubra' ? 0.65 : G.dim === 'domain' ? 0.8 : 0.96);
+  if (G.dim === 'amora') sunCol.setRGB(1.1, 0.88, 0.95); else sunCol.setRGB(G.dim === 'rubra' ? 1.0 : G.dim === 'domain' ? 0.75 : 1.05, G.dim === 'rubra' ? 0.8 : 1.0, G.dim === 'rubra' ? 0.65 : G.dim === 'domain' ? 0.8 : 0.96);
   sh.uTime.value = skyT; sh.uWind.value = 0.2; sh.uSkyTop.value.copy(col); sh.uSunCol.value.copy(sunCol); sh.uSunDir.value.copy(sunDirV);
   sky.setVisible(false);
   ambient.intensity = 1.6; sunLight.intensity = 1.5;

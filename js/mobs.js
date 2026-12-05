@@ -1,7 +1,7 @@
 // Animals: blocky original designs with procedural animation (walk cycles, grazing,
 // pecking, hopping, ear/tail motion, breathing, hurt, death), AI, breeding, eggs, riding.
 import * as THREE from '../vendor/three.module.min.js';
-import { ALIEN_COLORS } from './space.js';
+import { ALIEN_COLORS, PINKY_COLORS, PINKY_MOANS, PINKY_BREAK, PINKY_POUT } from './space.js';
 import { B, SOLID, BLOCKS, IS_LEAVES, IS_DOOR } from './blocks.js';
 import { ITEMS, EGG, isItem, IT, MEAT_OF } from './items.js';
 import { playTone, playSound } from './audio.js';
@@ -591,9 +591,25 @@ function partGeometry(boxes) {
 
 const geoCache = new Map();
 const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true });
+// The Mwahri: short, round and pink, with heart eyes, heart antennae and one long, proud pinky on each hand.
+function pinkyModel(look) {
+  const [g, g2, c3] = PINKY_COLORS[look.alienCol % PINKY_COLORS.length], E = '#ff2a6a', T = '#ff3a7a', M = '#7a1a3a', CH = '#ff6a9a';
+  const leg = { b: [[-1.1, -5, -1.1, 2.2, 5, 2.2, g2], [-1.3, -5, -1.0, 2.6, 1, 3.2, g2]] };
+  const eye = cx => [[cx - 1, 3.6, 3.15, 0.9, 0.9, 0.25, E, 1], [cx + 0.1, 3.6, 3.15, 0.9, 0.9, 0.25, E, 1], [cx - 1, 2.8, 3.15, 2, 0.8, 0.25, E, 1], [cx - 0.6, 2.1, 3.15, 1.2, 0.7, 0.25, E, 1], [cx - 0.25, 1.6, 3.15, 0.5, 0.5, 0.25, E, 1]];
+  const ant = ax => [[ax - 0.25, 7.2, -0.25, 0.5, 2.6, 0.5, g2], [ax - 0.8, 10.2, -0.35, 0.75, 0.6, 0.7, T, 1], [ax + 0.05, 10.2, -0.35, 0.75, 0.6, 0.7, T, 1], [ax - 0.8, 9.7, -0.35, 1.6, 0.6, 0.7, T, 1], [ax - 0.4, 9.2, -0.35, 0.8, 0.5, 0.7, T, 1]];
+  const arm = s => [[-0.7, -4, -0.7, 1.4, 4.4, 1.4, g], [-0.9, -5.2, -0.9, 1.8, 1.4, 1.8, g], [s > 0 ? 0.3 : -0.8, -8, -0.25, 0.5, 3, 0.5, g2], [s > 0 ? 0.25 : -0.85, -8.4, -0.3, 0.6, 0.5, 0.6, T, 1]];
+  return {
+    legL: { p: [1.5, 5, 0], ...leg }, legR: { p: [-1.5, 5, 0], ...leg },
+    body: { p: [0, 5, 0], b: [[-3.2, 0, -2.6, 6.4, 6.5, 5.2, g], [-2.6, 0.8, 2.55, 5.2, 4.6, 0.4, c3], [-2.8, 6.5, -2.2, 5.6, 1, 4.4, g]] },
+    head: { p: [0, 12.4, 0], b: [[-3.8, 0, -3.2, 7.6, 6, 6.4, g], [-3.2, 6, -2.8, 6.4, 1.2, 5.6, g], [-2.4, 7.2, -2, 4.8, 0.6, 4, g],
+      ...eye(-1.8), ...eye(1.8), [-3.5, 1.5, 3.15, 1.2, 0.6, 0.2, CH], [2.3, 1.5, 3.15, 1.2, 0.6, 0.2, CH],
+      [-0.9, 0.7, 3.15, 1.8, 0.35, 0.2, M], [-1.25, 0.95, 3.15, 0.4, 0.35, 0.2, M], [0.85, 0.95, 3.15, 0.4, 0.35, 0.2, M], ...ant(-1.75), ...ant(1.75)] },
+    armL: { p: [3.6, 10.5, 0], b: arm(1) }, armR: { p: [-3.6, 10.5, 0], b: arm(-1) },
+  };
+}
 function buildModel(type, woolIdx, look) {
   const wool = look || (WOOL_COLORS[woolIdx || 0] || WOOL_COLORS[0])[0];
-  const d = defs(type, wool, woolIdx || 0);
+  const d = look && look.pinky ? pinkyModel(look) : defs(type, wool, woolIdx || 0);
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, map: type === 'alien' ? null : type === 'villager' ? clothTex : furTex }); // people get woven cloth, not fur
   const root = new THREE.Group(), inner = new THREE.Group();
   inner.scale.setScalar(PXM); root.add(inner);
@@ -648,7 +664,7 @@ export class Mob {
       const v = (hashS(this.vid || String(this.id)) >>> 3) % 8;
       look = { look: VILLAGER_LOOKS[this.prof] || VILLAGER_LOOKS.farmer, skin: SKINS[sk % SKINS.length], kid: this.kid, civ: this.civ, prof: this.prof, v };
     }
-    if (type === 'alien') { this.vid = o.vid || 'alien'; look = { alienCol: this.woolIdx % 5 }; }
+    if (type === 'alien') { this.vid = o.vid || 'alien'; this.pinky = /^pk\d/.test(this.vid); look = this.pinky ? { alienCol: this.woolIdx % 3, pinky: true } : { alienCol: this.woolIdx % 5 }; }
     const m = buildModel(type, this.woolIdx, look);
     Object.assign(this, { root: m.root, inner: m.inner, parts: m.parts, mat: m.mat });
     this.pos = new THREE.Vector3(x, y, z); this.vel = new THREE.Vector3(); this.target = this.pos.clone();
@@ -872,7 +888,7 @@ export class MobManager {
     const info = m.info;
     if (info.hostile) return this.thinkHostile(m, dt, world, players);
     if (m.type === 'villager') { const r = this.thinkVillager(m, dt, world, players); this.villagerDoors(m, world, r, players); return r; }
-    if (m.type === 'alien') return this.thinkAlien(m, dt, world, players);
+    if (m.type === 'alien') return m.pinky ? this.thinkPinky(m, dt, world, players) : this.thinkAlien(m, dt, world, players);
     if (info.swim) return this.thinkFish(m, dt, world, players);
     if (m.type === 'parrot') return this.thinkParrot(m, dt, world, players);
     if (info.fly) return this.thinkFlier(m, dt, world, players);
@@ -1845,6 +1861,73 @@ export class MobManager {
     return { wantX, wantZ, speed };
   }
 
+  // ----- the Mwahri: pairs who stand face to face with their pinkies hooked, all day, moaning about it -----
+  pinkyMate(m) {
+    if (m.mateM && m.mateM.deadT < 0 && this.mobs.get(m.mateM.id) === m.mateM) return m.mateM;
+    m.mateT = (m.mateT || 0) - 1; if (m.mateT > 0) return null; m.mateT = 30;
+    const n = +m.vid.slice(2); if (!n) return null;
+    const want = 'pk' + (n % 2 ? n + 1 : n - 1);
+    for (const o of this.mobs.values()) if (o.vid === want && o.deadT < 0) return (m.mateM = o);
+    return null;
+  }
+  thinkPinky(m, dt, world, players) {
+    m.talkT = Math.max(0, (m.talkT || 0) - dt); m.timer -= dt; m.moanCD = (m.moanCD ?? 2 + Math.random() * 6) - dt;
+    if (!m.home) { m.home = { x: m.pos.x, z: m.pos.z }; m.timer = 25 + Math.random() * 30; }
+    let near = null, nd = 1e9;
+    for (const p of players) { const d = p.pos.distanceTo(m.pos); if (d < nd) { nd = d; near = p; } }
+    const face = (tx, tz, k = 3) => { m.yaw += wrap(Math.atan2(tx - m.pos.x, tz - m.pos.z) - m.yaw) * Math.min(1, dt * k); };
+    const mate = this.pinkyMate(m);
+    m.lookAt = !m.linked && near && nd < 8 ? near : null;
+    if (m.talkT > 0 || m.state === 'talk') { m.linked = false; if (near) face(near.pos.x, near.pos.z, 5); if (m.talkT <= 0) { m.state = 'idle'; m.timer = 15; } return { wantX: 0, wantZ: 0, speed: 0 }; }
+    let wantX = 0, wantZ = 0, speed = m.info.speed * 0.6;
+    if (m.state === 'stroll') {
+      m.linked = false;
+      const dx = m.goal[0] - m.pos.x, dz = m.goal[1] - m.pos.z;
+      if (m.timer <= 0) { m.state = 'idle'; m.timer = 25 + Math.random() * 35; }
+      else if (Math.hypot(dx, dz) > 0.6 && (m.stuckT || 0) < 0.8) { face(m.goal[0], m.goal[1], 3); const fx = Math.sin(m.yaw), fz = Math.cos(m.yaw); if (m.safeAt(world, m.pos.x + fx * 0.8, m.pos.z + fz * 0.8)) { wantX = fx; wantZ = fz; } }
+      return { wantX, wantZ, speed };
+    }
+    const dx = m.home.x - m.pos.x, dz = m.home.z - m.pos.z, dh = Math.hypot(dx, dz);
+    if (dh > 0.3) { m.linked = false; face(m.home.x, m.home.z, 4); wantX = dx / dh; wantZ = dz / dh; speed *= Math.min(1, dh + 0.3); return { wantX, wantZ, speed }; }
+    if (!mate) { m.linked = false; m.state = 'idle'; if (near && nd < 8) face(near.pos.x, near.pos.z, 2); return { wantX, wantZ, speed }; }
+    face(mate.pos.x, mate.pos.z, 5);
+    const ready = mate.state !== 'stroll' && !(mate.talkT > 0) && mate.state !== 'talk' && mate.pos.distanceTo(m.pos) < 1.8;
+    m.state = 'link'; m.linked = ready;
+    if (!ready && mate.state === 'stroll' && Math.random() < dt * 0.1) this.pinkySay(m, PINKY_POUT);
+    if (ready) {
+      if (m.moanCD <= 0) { m.moanCD = 5 + Math.random() * 7; mate.moanCD = Math.max(mate.moanCD ?? 0, 2.5); m.squeezeT = mate.squeezeT = 0.7; this.pinkySay(m, PINKY_MOANS, true); }
+      if (m.timer <= 0) {
+        m.timer = 25 + Math.random() * 35;
+        if (Math.random() < 0.3) { const a = Math.random() * Math.PI * 2; m.goal = [m.home.x + Math.cos(a) * 4, m.home.z + Math.sin(a) * 4]; m.state = 'stroll'; m.timer = 6 + Math.random() * 4; m.linked = false; this.pinkySay(m, PINKY_BREAK); }
+      }
+    }
+    return { wantX, wantZ, speed };
+  }
+  pinkySay(m, lines, moan) {
+    if (!this._cam || this._cam.distanceTo(m.pos) > 18) return;
+    if (this.ctx.alienSay) this.ctx.alienSay(m, lines[Math.floor(Math.random() * lines.length)]);
+    if (moan) { const f = 200 + (+m.vid.slice(2) % 5) * 22; playTone(f * 1.25, 0.35, 'sine', 0.03); setTimeout(() => playTone(f * 1.1, 0.3, 'sine', 0.03), 260); setTimeout(() => playTone(f, 0.6, 'sine', 0.03), 520); }
+  }
+  animPinky(m, P, dt) {
+    const t = m.age, n = +m.vid.slice(2) || 0;
+    m.linkAmt = (m.linkAmt || 0) + ((m.linked ? 1 : 0) - (m.linkAmt || 0)) * Math.min(1, dt * 4);
+    m.squeezeT = Math.max(0, (m.squeezeT || 0) - dt);
+    const k = m.linkAmt, sq = m.squeezeT > 0 ? Math.sin(m.squeezeT / 0.7 * Math.PI) : 0;
+    P.body.rotation.z = Math.sin(t * 1.6 + n) * 0.05 * (1 + k);
+    if (k < 0.01) { if (m.speedVis < 0.3) m.inner.position.y = Math.abs(Math.sin(t * 2.4 + n)) * 0.02; return; } // a happy little bounce
+    const arm = n % 2 ? P.armR : P.armL, other = n % 2 ? P.armL : P.armR, side = n % 2 ? 1 : -1;
+    arm.rotation.x = arm.rotation.x * (1 - k) + (-1.45 + Math.sin(t * 3 + n) * 0.05 - sq * 0.15) * k;
+    arm.rotation.z = arm.rotation.z * (1 - k) + side * 0.08 * k;
+    other.rotation.x = other.rotation.x * (1 - k) - 0.2 * k; other.rotation.z = other.rotation.z * (1 - k) - side * 0.45 * k; // free hand on the hip
+    P.head.rotation.x += (-0.22 - sq * 0.3) * k; P.head.rotation.z += Math.sin(t * 1.6 + n + 0.5) * 0.1 * k; // head tipped back, blissed out
+    P.legL.rotation.x = -sq * 0.35; P.legR.rotation.x = sq * 0.2;
+    m.inner.position.y = (Math.abs(Math.sin(t * 2.2 + n)) * 0.02 + sq * 0.05) * k;
+    if (n % 2 && Math.random() < dt * (1.2 + sq * 10)) { // hearts rise from the hooked pinkies
+      const fx = Math.sin(m.yaw), fz = Math.cos(m.yaw), rx = -Math.cos(m.yaw) * 0.22, rz = Math.sin(m.yaw) * 0.22;
+      this.ctx.fx().emit({ x: m.pos.x + fx * 0.5 + rx + (Math.random() - 0.5) * 0.2, y: m.pos.y + 0.75 + Math.random() * 0.2, z: m.pos.z + fz * 0.5 + rz + (Math.random() - 0.5) * 0.2, vx: 0, vy: 0.7 + Math.random() * 0.4, vz: 0, life: 1.4, color: Math.random() < 0.5 ? [1, 0.3, 0.55] : [1, 0.55, 0.8], grav: 0, drag: 0, glow: true });
+    }
+  }
+
   // A high, sharp cry of pain or fright, then the animal's own call.
   yelp(m) {
     if (this._cam && this._cam.distanceTo(m.pos) < 24) {
@@ -2242,7 +2325,7 @@ export class MobManager {
       else if (m.state === 'wave' || m.netState === 20) { P.armR.rotation.x = -2.8; P.armR.rotation.z = -0.35 + Math.sin(m.age * 12) * 0.4; P.head.rotation.z = 0.1; }
       else if (m.glare) { P.armL.rotation.x = P.armR.rotation.x = -1.25; P.armL.rotation.z = -0.75; P.armR.rotation.z = 0.75; P.head.rotation.x -= 0.12; } // arms folded
     } else if (m.type === 'alien') {
-      this.animSmoker(m, P, dt);
+      if (m.pinky) this.animPinky(m, P, dt); else this.animSmoker(m, P, dt);
       if (m.talkT > 0) P.head.rotation.x += Math.sin(m.age * 6) * 0.05;
       if (m.react) this.animReact(m, P, dt);
     }
@@ -2291,6 +2374,7 @@ export class MobManager {
         P.body.rotation.x = 0.25 * e + Math.sin(r.t * 22) * 0.05 * e; P.head.rotation.x += (-0.45 + Math.sin(r.t * 22) * 0.08) * e;
         P.armL.rotation.x = L(P.armL.rotation.x, -0.9); P.armL.rotation.z = L(P.armL.rotation.z, -0.4); m.inner.position.y += Math.abs(Math.sin(r.t * 22)) * 0.02 * e; break;
       case 'offer': // holds the joint out toward you
+        if (!P.foreR) break;
         P.armR.rotation.x = L(P.armR.rotation.x, -1.35); P.armR.rotation.z = L(P.armR.rotation.z, 0.15); P.foreR.rotation.x = L(P.foreR.rotation.x, -0.15); P.joint.rotation.x = L(P.joint.rotation.x, 1.4); P.head.rotation.x += 0.1 * e; break;
       case 'puff': if (m.hitT !== undefined && m.hitT < 0) m.hitT = 0; m.react = null; break; // takes a real hit
       case 'wave': P.armL.rotation.x = L(P.armL.rotation.x, -2.7); P.armL.rotation.z = L(P.armL.rotation.z, -0.3) + Math.sin(r.t * 12) * 0.35 * e; break;
@@ -2299,7 +2383,7 @@ export class MobManager {
       case 'facepalm': P.armL.rotation.x = L(P.armL.rotation.x, -2.3); P.armL.rotation.z = L(P.armL.rotation.z, 0.75); P.head.rotation.x += 0.35 * e; P.head.rotation.y += Math.sin(r.t * 5) * 0.12 * e; break;
       case 'shrug': P.armL.rotation.z = L(P.armL.rotation.z, -0.9); P.armL.rotation.x = L(P.armL.rotation.x, -0.5); P.head.rotation.z += 0.3 * e; P.body.position.y += 0.6 * e; break;
       case 'think': P.armL.rotation.x = L(P.armL.rotation.x, -2.1); P.armL.rotation.z = L(P.armL.rotation.z, 0.55); P.head.rotation.x += 0.15 * e; P.head.rotation.z += 0.2 * e + Math.sin(t * 2) * 0.03; break;
-      case 'show': P.armR.rotation.x = L(P.armR.rotation.x, -1.0); P.foreR.rotation.x = L(P.foreR.rotation.x, -1.2); P.head.rotation.x += 0.3 * e; P.head.rotation.y += -0.3 * e; break;
+      case 'show': if (!P.foreR) break; P.armR.rotation.x = L(P.armR.rotation.x, -1.0); P.foreR.rotation.x = L(P.foreR.rotation.x, -1.2); P.head.rotation.x += 0.3 * e; P.head.rotation.y += -0.3 * e; break;
     }
   }
 

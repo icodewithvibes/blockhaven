@@ -455,7 +455,7 @@ export class Talk {
   }
   // Zorp shares: an extra option on his menu, and you get high for a while.
   withBlunt(node) {
-    if (!node || !this.ctx.getHigh) return node;
+    if (!node || !this.ctx.getHigh || (this.mob && this.mob.pinky)) return node; // the Mwahri don't smoke
     const back = { label: 'Back', go: () => this.withBlunt(this.ctx.alienTree(this.mob, this.pr, this)) };
     node.opts = [{ label: 'Puff puff pass?', go: () => {
       const lvl = this.ctx.highLevel ? this.ctx.highLevel() : 0;

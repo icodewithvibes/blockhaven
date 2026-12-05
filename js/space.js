@@ -15,11 +15,12 @@ export const PLANETS = {
   earth: { name: 'Earth', c: new THREE.Vector3(0, -1500, 0), r: 1400, land: true },
   moon: { name: 'The Moon', c: new THREE.Vector3(2600, 900, -3200), r: 160, land: true },
   rubra: { name: 'Rubra', c: new THREE.Vector3(-5200, 2400, 3800), r: 260, land: true },
+  amora: { name: 'Intercourse Island', c: new THREE.Vector3(-3400, 600, -4200), r: 200, land: true },
   velorum: { name: 'Velorum (gas giant)', c: new THREE.Vector3(9000, 4200, 9500), r: 900, land: false },
 };
 export const SPACE_Y = H + 60; // fly above this on a planet to leave it
-export const GRAVITY = { earth: 1, moon: 0.3, rubra: 0.62, space: 0, domain: 1 };
-export const DIM_NAMES = { earth: 'Earth', space: 'Space', moon: 'The Moon', rubra: 'Rubra', domain: "Doom's Domain" };
+export const GRAVITY = { earth: 1, moon: 0.3, rubra: 0.62, amora: 0.55, space: 0, domain: 1 };
+export const DIM_NAMES = { earth: 'Earth', space: 'Space', moon: 'The Moon', rubra: 'Rubra', amora: 'Intercourse Island', domain: "Doom's Domain" };
 
 // ---------- Zorp's crash site on Earth ----------
 const crashCache = new Map();
@@ -221,7 +222,10 @@ export function planetHeight(world, x, z) {
   const n = world.n1, dim = world.dim;
   let h;
   if (dim === 'moon') h = 34 + n.n2(x / 160, z / 160) * 7 + n.n2(x / 40, z / 40) * 2 + craterAt(world, x, z);
-  else { // rubra: dunes, plus stepped red mesas
+  else if (dim === 'amora') { // one round island in a warm pink sea
+    const k = Math.hypot(x, z) / (62 + n.n2(x / 40, z / 40) * 14 + n.n2(x / 15, z / 15) * 4);
+    h = k < 1 ? 33 + (1 - k * k) * 6 + n.n2(x / 30, z / 30) * 2.5 * (1 - k) : 33 - Math.min(12, (k - 1) * 40);
+  } else { // rubra: dunes, plus stepped red mesas
     h = 33 + n.n2(x / 200, z / 200) * 5 + Math.abs(n.n2(x / 26, z / 26)) * 2;
     const m = world.n2.n2(x / 120, z / 120);
     if (m > 0.25) { const top = 44 + Math.floor(n.n2(x / 60, z / 60) * 3) * 3; h += (top - h) * ss(0.25, 0.4, m); }
@@ -237,6 +241,7 @@ export function generatePlanet(world, cx, cz) {
   const data = new Uint8Array(CS * CS * H);
   if (world.dim === 'space') return data;
   if (world.dim === 'domain') return generateDomain(world, cx, cz);
+  if (world.dim === 'amora') return generateAmora(world, cx, cz, data);
   const ox = cx * CS, oz = cz * CS, s = world.seed, moon = world.dim === 'moon';
   const top = moon ? B.MOON_DUST : B.MARS_SAND, rock = moon ? B.MOON_ROCK : B.MARS_ROCK;
   for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
@@ -285,6 +290,64 @@ function stampBase(world, cx, cz, data) {
   put(5, fy + 2, -4, B.LANTERN); put(-3, fy + 1, -3, B.CRYSTAL); put(3, fy + 1, 3, B.CRYSTAL); put(-4, fy + 1, 4, B.GLOW);
   put(0, fy + 1, 0, B.ALIEN_METAL); put(0, fy + 2, 0, moon ? B.CRYSTAL : B.GLOW);
 }
+// ---------- Intercourse Island ----------
+// A tropical island where the Mwahri live. Beaches, flowers, palms, and a giant heart in the plaza.
+const AMORA_SEA = 32;
+function generateAmora(world, cx, cz, data) {
+  const ox = cx * CS, oz = cz * CS, s = world.seed;
+  for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
+    const wx = ox + x, wz = oz + z, h = planetHeight(world, wx, wz), beach = h <= AMORA_SEA + 1;
+    for (let y = 0; y <= Math.max(h, AMORA_SEA); y++) {
+      const id = y === 0 ? B.BEDROCK : y > h ? B.WATER : y === h ? (beach ? B.SAND : B.LUSH_GRASS) : y > h - 3 ? (beach ? B.SAND : B.DIRT) : B.STONE;
+      data[(y * CS + z) * CS + x] = id;
+    }
+    const r = hash3(wx, 70, wz, s), d = Math.hypot(wx, wz);
+    if (!beach && d > 16 && h + 1 < H) {
+      const id = r < 0.05 ? B.FLOWER_RED : r < 0.075 ? B.FLOWER_WHITE : r < 0.085 ? B.FLOWER_YELLOW : r < 0.16 ? B.TALL_GRASS : 0;
+      if (id) data[((h + 1) * CS + z) * CS + x] = id;
+    }
+  }
+  stampAmora(world, cx, cz, data);
+  return data;
+}
+function amoraPalms(world) {
+  if (world._palms) return world._palms;
+  const out = [];
+  for (let i = 0; i < 16; i++) {
+    const a = i / 16 * Math.PI * 2 + hash3(i, 80, 0, world.seed) * 0.3, r = 24 + hash3(i, 81, 0, world.seed) * 30;
+    const x = Math.round(Math.cos(a) * r), z = Math.round(Math.sin(a) * r);
+    if (planetHeight(world, x, z) > AMORA_SEA + 1) out.push([x, z, 5 + Math.floor(hash3(i, 82, 0, world.seed) * 3), a]);
+  }
+  return (world._palms = out);
+}
+const HEART = ['.XX...XX.', 'XXXX.XXXX', 'XXXXXXXXX', 'XXXXXXXXX', '.XXXXXXX.', '..XXXXX..', '...XXX...', '....X....'];
+function stampAmora(world, cx, cz, data) {
+  const ox = cx * CS, oz = cz * CS, put = chunkPut(cx, cz, data), fy = 34;
+  // Palms lean out toward the sea.
+  for (const [x, z, n, a] of amoraPalms(world)) {
+    if (x < ox - 4 || x > ox + CS + 4 || z < oz - 4 || z > oz + CS + 4) continue;
+    const g = planetHeight(world, x, z), lx = Math.round(Math.cos(a)), lz = Math.round(Math.sin(a));
+    let tx = x, tz = z;
+    for (let i = 1; i <= n; i++) { if (i === n - 1) { tx += lx; tz += lz; } put(tx, g + i, tz, B.JUNGLE_LOG); }
+    const ty = g + n + 1;
+    put(tx, ty, tz, B.JUNGLE_LEAVES);
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (let k = 1; k <= 3; k++) put(tx + dx * k, ty - (k === 3 ? 1 : 0), tz + dz * k, B.JUNGLE_LEAVES);
+    for (const [dx, dz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) put(tx + dx, ty, tz + dz, B.JUNGLE_LEAVES);
+  }
+  const R = 15;
+  if (ox > R + 2 || ox + CS < -R - 2 || oz > R + 2 || oz + CS < -R - 2) return;
+  // The Plaza of Pinkies: a round sandstone floor, a flower ring and lantern posts.
+  for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
+    const r = Math.hypot(dx, dz); if (r > R + 0.5) continue;
+    put(dx, fy, dz, r > R - 1 ? B.LUSH_GRASS : ((dx + dz) & 7) === 0 ? B.WOOL_RED : B.SANDSTONE);
+    for (let y = fy + 1; y < fy + 12; y++) put(dx, y, dz, 0);
+    if (r > R - 1) put(dx, fy + 1, dz, (dx * 5 + dz * 3) & 1 ? B.FLOWER_RED : B.FLOWER_WHITE);
+  }
+  for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2 + 0.2, x = Math.round(Math.cos(a) * (R - 3)), z = Math.round(Math.sin(a) * (R - 3)); put(x, fy + 1, z, B.FENCE); put(x, fy + 2, z, B.FENCE); put(x, fy + 3, z, B.LANTERN); }
+  // The Great Heart, on a little pedestal at the back of the plaza.
+  for (let dx = -2; dx <= 2; dx++) for (let dz = -11; dz <= -9; dz++) put(dx, fy + 1, dz, B.STONE_BRICK);
+  HEART.forEach((row, i) => [...row].forEach((c, j) => { if (c === 'X') { put(j - 4, fy + 9 - i, -10, B.WOOL_RED); put(j - 4, fy + 9 - i, -11, B.GLOW); } }));
+}
 export function planetSpawn() { return { x: 0.5, y: 36, z: 13.5 }; }
 
 // ---------- the aliens ----------
@@ -320,7 +383,49 @@ export const ALIENS = {
     hi: ['blip!', 'blip blip! :)'],
     talk: [['Hello little guy!', 'BLIP! *hands you a pebble* ...blip.'], ['What are you?', 'blip. (Mumu is 400 years old.)']],
     lift: true },
+  // The Mwahri of Intercourse Island. They pair up and link pinkies. All day. Very loudly.
+  pk0: { name: "Auntie Mwah", title: "Island greeter", col: 0, dim: "amora", at: [0, 8], species: "pinky", lift: true,
+    hi: ["Welcome to Intercourse Island, sweetie! Please keep your pinkies to yourself until you've been introduced.", "Oh! A visitor! Don't stare, darling, they're having a moment."],
+    talk: [["What is everyone DOING?", "Pinky linking, darling. Two Mwahri hook their little fingers together and... *fans self* ...well. It's the most intimate thing a Mwahri can do. They do it ALL day."],
+      ["Why is it called Intercourse Island?", "Inter-COURSE! Courses of love, flowing between our pinkies! What did you think it meant? ...Oh. OH. Earthlings, honestly. *clutches pearls*"],
+      ["Why is everyone moaning?", "Have you ever had your pinky PROPERLY held? No? Then you wouldn't understand. Mmmm. Sorry. Just thinking about it."],
+      ["What's the giant heart for?", "That's the Great Heart. Every Mwahri couple links pinkies under it on their first date. Some of them never unlink. Glorp and Blimbo have been going for nine years."]] },
+  pk1: { name: "Smoochie", title: "Hopeless romantic", col: 0, dim: "amora", at: [-8, 2], species: "pinky",
+    hi: ["Ah! Excuse us! We were in the middle of... *unhooks pinky, blushing* ...nothing. What do you want?", "*still breathing heavily* Mmm-hello. Hi. Yes. Hi."],
+    talk: [["Are you two together?", "Wooch and I have been pinky-linked for three whole years. We only stop to eat. And sometimes not even then."]] },
+  pk2: { name: "Wooch", title: "Smoochie's other pinky", col: 1, dim: "amora", at: [-7, 2], species: "pinky",
+    hi: ["Can a guy get some privacy? We're LINKING here.", "*hides pinky behind back* You didn't see anything."],
+    talk: [["What's so great about pinkies?", "It's the smallest finger. The most vulnerable. When you give someone your pinky, you give them EVERYTHING. ...Also it tickles."]] },
+  pk3: { name: "Lulu", title: "Poet", col: 2, dim: "amora", at: [6, 4], species: "pinky",
+    hi: ["Ohhh, a stranger watching us link. How... scandalous. I'm writing a poem about it.", "Mmm~ oh! Hello. Sorry. I get carried away."],
+    talk: [["Can I hear a poem?", "*clears throat* Your pinky, so slender... my pinky, so tender... together, forever, in pinky surrender. *wipes a tear* ...it's a work in progress."]] },
+  pk4: { name: "Mimbo", title: "Lulu's muse", col: 0, dim: "amora", at: [7, 4], species: "pinky",
+    hi: ["Hi! I don't really get Lulu's poems but I LOVE the pinky part.", "*waves with the wrong hand so the pinky stays linked*"],
+    talk: [["Do you ever get tired?", "Tired? Of THIS? *wiggles pinky* Never. My thumb gets jealous sometimes though."]] },
+  pk5: { name: "Kissa", title: "Pinky stretcher", col: 1, dim: "amora", at: [-3, -5], species: "pinky",
+    hi: ["*stretching pinky* You gotta warm up first. Rookies pull a pinky and they're out for a week.", "We were JUST getting to the good part!"],
+    talk: [["Is there technique to it?", "Hook, squeeze, wiggle, hold. Then the double-hook if you're feeling WILD. Never, EVER do the thumb. That's disgusting."]] },
+  pk6: { name: "Bopp", title: "Kissa's partner", col: 2, dim: "amora", at: [-2, -5], species: "pinky",
+    hi: ["Bopp! That's my name AND the noise my heart makes when Kissa grabs my pinky.", "*panting* sorry... we were... linking... very hard."],
+    talk: [["How did you two meet?", "Our pinkies touched by accident reaching for the same snack. We've been linked ever since. The snack is still there."]] },
+  pk7: { name: "Fluffo", title: "Beach romantic", col: 0, dim: "amora", at: [26, 18], species: "pinky",
+    hi: ["Sunset, sea breeze, and a pinky in my pinky. Life is perfect. Now go away, please.", "*sighs dreamily* ...oh, are you still here?"],
+    talk: [["Why the beach?", "The waves go in, the waves go out... just like our pinkies. Mmmm."]] },
+  pk8: { name: "Dumpling", title: "Fluffo's sweetie", col: 1, dim: "amora", at: [27, 18], species: "pinky",
+    hi: ["Hiii! Have you met Fluffo? He has the most incredible pinky on the island. I'm not biased.", "Shh, we're in the zone."],
+    talk: [["Is it really that good?", "*nods so fast her antennae wobble* You have NO idea. Earth people link with their whole HAND?? Barbaric. Too much finger."]] },
+  pk9: { name: "Nuzzle", title: "Island DJ (slow jams only)", col: 2, dim: "amora", at: [-24, -20], species: "pinky",
+    hi: ["*slow jam playing* Welcome to the vibe. Grab a pinky. Any pinky.", "Mmm, this next track is for all the linkers out there."],
+    talk: [["What kind of music is this?", "Pinky-wave. Very slow. Lots of sighing. Snuggs does the sighing."]] },
+  pk10: { name: "Snuggs", title: "Professional sigher", col: 0, dim: "amora", at: [-23, -20], species: "pinky",
+    hi: ["*long dramatic sigh* ...hello.", "Ohhh~ oh. Oh, a visitor. Hi."],
+    talk: [["Why do you sigh so much?", "Because when Nuzzle hooks my pinky, it's either sigh or explode. I choose sigh. Usually."]] },
 };
+export const PINKY_COLORS = [["#ff8ac8", "#e060a8", "#ffd0ea"], ["#c8a0ff", "#9a70d8", "#ecdcff"], ["#ffb09a", "#e07a6a", "#ffe0d6"]];
+// Things the Mwahri say while linked.
+export const PINKY_MOANS = ["mmmmm~", "ooooh~ pinky~", "mmm yes... right on the knuckle~", "*pinky squeeze* ohhh~", "ahh~ ahhh~ 💕", "don't you DARE let go~", "your pinky is so... smooth~", "*intense pinky wiggling*", "oh my stars~", "mmm, the double-hook~", "oooh, do the little wiggle again~", "*sigh* ...yes~"];
+export const PINKY_BREAK = ["*unhooks* ...whew. I need some water.", "okay. okay. five minutes.", "my pinky is TINGLING", "*stretches pinky* be right back, baby"];
+export const PINKY_POUT = ["...pinky? come back~", "*holds pinky out sadly*", "it's so cold without you~"];
 export const ALIEN_COLORS = [['#7ee07a', '#5ab856'], ['#b48cff', '#8a64d8'], ['#6ad0ff', '#45a0d0'], ['#ffb36a', '#d88a40'], ['#ff8ad0', '#d060a8']];
 
 export function alienSpots(dim, world, pl) {
@@ -328,7 +433,7 @@ export function alienSpots(dim, world, pl) {
   if (dim === 'earth') {
     const c = alienPos(world.seed, world);
     for (const p of pl) if (Math.hypot(p.x - c.x, p.z - c.z) < 90) { const lo = zorpSpot(world); out.push({ type: 'alien', vid: 'zorp', woolIdx: 0, x: lo.x, z: lo.z }); break; }
-  } else for (const [vid, a] of Object.entries(ALIENS)) if (a.dim === dim) out.push({ type: 'alien', vid, woolIdx: a.col, x: a.at[0], y: 34, z: a.at[1] });
+  } else for (const [vid, a] of Object.entries(ALIENS)) if (a.dim === dim) out.push({ type: 'alien', vid, woolIdx: a.col, x: a.at[0], y: a.species ? undefined : 34, z: a.at[1] });
   return out;
 }
 export function alienProfile(m) { const a = ALIENS[m.vid] || ALIENS.zorp; return { name: a.name, title: a.title, trait: 'alien', h: 0 }; }
@@ -381,9 +486,20 @@ function chillAlien(m, T, ctx) {
   const hub = text => ({ text, opts: [
     ...a.talk.map(([q, ans]) => ({ label: q, go: () => ({ text: ans, opts: [{ label: 'cool', go: () => hub(pick(['Anything else, demon?', 'Mhm. What else?', '*vibes*'])) }] }) })),
     ...(a.trades ? [{ label: 'Let\'s trade.', go: () => trade() }] : []),
+    ...(a.species === 'pinky' && m.vid !== 'pk0' ? [{ label: 'Can I link pinkies with you?', go: () => pinky() }] : []),
     ...(a.lift ? [{ label: 'Can you give me a lift back to Earth?', go: () => ({ text: 'Sure thing, demon. Hop in the saucer. Hold on to something. Or don\'t, it\'s more fun.', opts: [{ label: 'Take me home', go: () => { ctx.goHome(); return null; } }, { label: 'Actually, I\'ll stay', go: () => hub('Good call. It\'s nice here.') }] }) }] : []),
     { label: 'Later!', go: () => { ctx.say(m, pick(['Stay chill!', 'Later, demon!', '✌'])); return null; } },
   ] });
+  const pinky = () => {
+    const tries = st.pinkyTries = (st.pinkyTries || 0) + 1;
+    if (tries % 3 === 0 || Math.random() < 0.3) {
+      if (ctx.hearts) ctx.hearts(m);
+      st.pinkyLinks = (st.pinkyLinks || 0) + 1;
+      return { text: pick(["*looks around, then slowly hooks your pinky* ...mmmmm~ oh my. OH MY. *hearts everywhere* ...okay that was nice. Do NOT tell my partner.", "*gasp* On the first meeting?! ...fine. Just a little one. *hooks pinky* ...ooooh~ you've done this before, haven't you."]),
+        opts: [{ label: '...was it good for you?', go: () => hub(pick(["*fanning self* I need to sit down.", "Best pinky I've had all hour. Don't let it go to your head."])) }] };
+    }
+    return { text: pick(["*gasps and hides pinky* We JUST met!", "Sorry, this pinky is spoken for. *gestures at partner, who glares*", "Buy me a Space Snack first, at least.", "Your pinky is... square. I'm not ready for that."]), opts: [{ label: 'fair', go: () => hub('Anything else, sweetie?') }] };
+  };
   const trade = () => ({ text: 'Here\'s what I\'ve got:', opts: [
     ...a.trades.map(t => ({ label: `${t.give[1]} ${ctx.nameOf(t.give[0])} for ${t.cost[1]} ${ctx.nameOf(t.cost[0])}${ctx.count(t.cost[0]) >= t.cost[1] ? '' : ' (need more)'}`, go: () => {
       if (ctx.count(t.cost[0]) < t.cost[1]) return { text: pick(['Come back when you\'ve got the goods, demon. No stress.', 'Not enough, friend. But I believe in you.']), opts: [{ label: 'ok', go: () => trade() }] };
@@ -417,6 +533,7 @@ function planetTexture(kind) {
       const cl = noise(x / 5, y / 3, 9); if (cl > 0.62) { const k = Math.min(1, (cl - 0.62) * 4); r += (250 - r) * k; gg += (250 - gg) * k; b += (255 - b) * k; }
     } else if (kind === 'moon') { const v = 120 + n * 80; r = v; gg = v; b = v + 6; if (rnd(x, y, 4) > 0.985) { r = gg = b = 90; } }
     else if (kind === 'rubra') { r = 170 + n * 70; gg = 70 + n * 40; b = 40 + n * 20; }
+    else if (kind === 'amora') { const land = noise(x / 5, y / 5, 11) > 0.62; if (land) { r = 90 + n * 40; gg = 170 + n * 50; b = 90; } else { r = 220 + n * 30; gg = 110 + n * 50; b = 190 + n * 40; } }
     else { const band = Math.sin(y / Hh * 22 + noise(x / 10, y / 3, 5) * 3); r = 150 + band * 40; gg = 110 + band * 30; b = 190 + band * 40; }
     const i = (y * W + x) * 4; d[i] = r; d[i + 1] = gg; d[i + 2] = b; d[i + 3] = 255;
   }
@@ -452,7 +569,7 @@ export class SpaceView {
     // Planets.
     this.sunDir = new THREE.Vector3(-0.5, 0.55, 0.7).normalize();
     this.planets = {};
-    const atmo = { earth: [0.35, 0.6, 1.0], moon: [0.1, 0.1, 0.12], rubra: [0.9, 0.4, 0.2], velorum: [0.6, 0.5, 1.0] };
+    const atmo = { earth: [0.35, 0.6, 1.0], moon: [0.1, 0.1, 0.12], rubra: [0.9, 0.4, 0.2], amora: [1.0, 0.45, 0.8], velorum: [0.6, 0.5, 1.0] };
     for (const [k, P] of Object.entries(PLANETS)) {
       const mat = new THREE.ShaderMaterial({ uniforms: { map: { value: planetTexture(k) }, sunDir: { value: this.sunDir.clone() }, atmo: { value: new THREE.Vector3(...atmo[k]) }, spin: { value: 0 } }, vertexShader: PLANET_VS, fragmentShader: PLANET_FS });
       const m = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), mat); m.scale.setScalar(P.r); m.position.copy(P.c); m.frustumCulled = false;
@@ -465,7 +582,7 @@ export class SpaceView {
   // dim: 'earth' | 'space' | 'moon' | 'rubra'. alt: 0..1 how far up the Earth sky the player is.
   update(dt, camera, dim, o = {}) {
     this.t += dt;
-    const cam = camera.position, inSpace = dim === 'space', onPlanet = dim === 'moon' || dim === 'rubra';
+    const cam = camera.position, inSpace = dim === 'space', onPlanet = dim === 'moon' || dim === 'rubra' || dim === 'amora';
     const starK = inSpace || onPlanet ? 1 : 0; this.stars.scale.setScalar(Math.min(1, camera.far * 0.95 / 9000));
     this.stars.visible = starK > 0.01; this.stars.position.copy(cam); this.starMat.opacity = starK;
     this.dust.visible = inSpace;
