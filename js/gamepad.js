@@ -8,7 +8,7 @@
 //   Cross  ✕    jump (double-tap to fly)     Circle ○  sneak
 //   Square □    transform       Triangle △  inventory
 //   D-pad       hero abilities ↑ F  → G  ↓ C  ← X
-//   Options     pause menu      Create      big map        Touchpad click: pause menu
+//   Options     pause menu      Create      big map (hold: emotes)        Touchpad click: pause menu
 // In menus: D-pad / left stick move the highlight, ✕ select, ○ back, □ split a stack, right stick scrolls,
 // L1 / R1 switch tabs.
 const DEAD = 0.14;
@@ -242,7 +242,9 @@ export class Pad {
     if (down(BTN.TRIANGLE)) a.inventory();
     if (down(BTN.SQUARE)) a.transform();
     if (down(BTN.R3)) a.camera();
-    if (down(BTN.CREATE)) a.map();
+    if (down(BTN.CREATE)) { this.createT = performance.now(); this.createFired = false; }
+    if (b[BTN.CREATE] && !this.createFired && performance.now() - (this.createT || 0) > 450) { this.createFired = true; if (a.emotes) a.emotes(); }
+    if (up(BTN.CREATE) && !this.createFired) a.map();
     for (const [i, s] of DPAD_ABIL) { if (down(i)) a.abilityDown(s); if (up(i)) a.abilityUp(s); }
     this.prev = b;
   }

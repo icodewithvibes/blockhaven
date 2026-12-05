@@ -109,8 +109,12 @@ export class Player {
       const k = Math.min(1, acc * dt);
       v.x += (wx * speed - v.x) * k; v.z += (wz * speed - v.z) * k;
       if (this.inWater) {
-        v.y -= 9 * dt; v.y *= Math.max(0, 1 - dt * 2.5);
+        // Nearly weightless under the surface; swim up/down the way you look (handy on a stick or touch), jump rises, sneak dives.
+        v.y -= (this.headInWater && !input.sneak ? 2.5 : 9) * dt; v.y *= Math.max(0, 1 - dt * 2.5);
+        const look = Math.sin(this.pitch) * Math.max(0, input.fwd);
         if (input.jump) v.y = Math.min(v.y + 26 * dt, 3.6);
+        else if (Math.abs(look) > 0.15 && this.headInWater) v.y += (look * 3.2 - v.y) * Math.min(1, dt * 3);
+        if (input.sneak) v.y = Math.max(v.y - 10 * dt, -3.5);
         if (v.y < -3.5) v.y = -3.5;
       } else {
         v.y -= 28 * (this.gravMul ?? 1) * dt; if (v.y < -55) v.y = -55;
@@ -123,6 +127,10 @@ export class Player {
       }
     }
 
+    // Swimming into a ledge (or a wall underwater) hops you up and out instead of leaving you stuck against it.
+    const wet = this.inWater || world.getBlock(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)) === B.WATER;
+    if (wet && !this.flying && this.wallBump && (input.fwd > 0.3 || input.jump || Math.abs(input.strafe) > 0.3)) v.y = Math.max(v.y, this.inWater ? 5.5 : 7.8);
+    this.wallBump = false;
     const steps = Math.max(1, Math.ceil(Math.max(Math.abs(v.x), Math.abs(v.y), Math.abs(v.z)) * dt / 0.25));
     const sdt = dt / steps;
     const wasGround = this.onGround;
@@ -131,10 +139,10 @@ export class Player {
     for (let i = 0; i < steps; i++) {
       const edge = this.sneak && wasGround;
       const ox = p.x;
-      if (this.moveAxis(world, 'x', v.x * sdt)) v.x = 0;
+      if (this.moveAxis(world, 'x', v.x * sdt)) { if (Math.abs(v.x) > 0.3) this.wallBump = true; v.x = 0; }
       if (edge && !this.supported(world, p.x, p.z)) { p.x = ox; v.x = 0; }
       const oz = p.z;
-      if (this.moveAxis(world, 'z', v.z * sdt)) v.z = 0;
+      if (this.moveAxis(world, 'z', v.z * sdt)) { if (Math.abs(v.z) > 0.3) this.wallBump = true; v.z = 0; }
       if (edge && !this.supported(world, p.x, p.z)) { p.z = oz; v.z = 0; }
       const vy = v.y * sdt;
       if (this.moveAxis(world, 'y', vy)) { if (vy < 0) landed = true; v.y = 0; }

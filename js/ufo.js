@@ -800,7 +800,34 @@ export class Ufos {
   }
 
   // Night visits over Earth: a UFO drifts in, hovers over you with its beam on, then zips off.
+  // The "beam me up" emote: a visitor ship drops out of the sky right over you, day or night, and takes you aboard.
+  summon() {
+    const ctx = this.ctx, p = ctx.player();
+    if (ctx.dim() !== 'earth' || this.at || this.beaming) return false;
+    if (this.visit) { if (this.visit.summoned) return true; this.endVisit(); }
+    const pool = this.visitors.filter(s => !s.mine), s = pool.find(x => x.type === 'saucer') || pool[0]; if (!s) return false;
+    const start = p.pos.clone(); start.y += 90;
+    this.visit = { ship: s, p: start, dir: new THREE.Vector3(1, 0, 0), t: 0, hover: 0, beam: false, told: true, summoned: true };
+    s.heading = s.heading || 0; s.active = true; s.dim = 'earth'; s.group.position.copy(start); this.setTransform(s);
+    ctx.tone(140, 1.2, 'sawtooth', 0.04); setTimeout(() => ctx.tone(90, 1.4, 'sine', 0.06), 400);
+    ctx.toast(`*the clouds part... a ${s.d.name} drops straight down on top of you*`);
+    return true;
+  }
   updateVisit(dt, cam, allowed) {
+    if (this.visit && this.visit.summoned) {
+      const R = this.visit, s = R.ship, p = this.ctx.player(); R.t += dt;
+      const held = (this.at && this.at.ship === s) || (this.beaming && this.beaming.ship === s);
+      if (!held && !R.boarded) {
+        const ty = p.pos.y + 13 + s.d.radius * 0.4, k = Math.min(1, dt * 2.2);
+        R.p.x += (p.pos.x - R.p.x) * k; R.p.z += (p.pos.z - R.p.z) * k; R.p.y += (ty - R.p.y) * Math.min(1, dt * 1.6);
+        if (R.p.y - ty < 2) { R.hover += dt; R.beam = true; }
+        if (R.hover > 1.2 && !this.beaming) { R.boarded = true; this.board(s); }
+      } else if (held) R.beam = !!this.beaming;
+      else { R.beam = false; R.p.y += 40 * dt; if (R.p.y > p.pos.y + 160 || R.t > 600) { this.endVisit(); return; } } // you left: it shoots off into the sky
+      s.beam.visible = R.beam;
+      if (!held) { s.group.position.copy(R.p); s.group.position.y += Math.sin(R.t * 2) * 0.4; s.heading += dt * 0.6; this.setTransform(s); }
+      return;
+    }
     if (!this.visit) {
       if (!allowed) return;
       this.visitT -= dt; if (this.visitT > 0) return;

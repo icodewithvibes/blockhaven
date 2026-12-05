@@ -2,7 +2,7 @@
 // pecking, hopping, ear/tail motion, breathing, hurt, death), AI, breeding, eggs, riding.
 import * as THREE from '../vendor/three.module.min.js';
 import { ALIEN_COLORS } from './space.js';
-import { B, SOLID, BLOCKS, IS_LEAVES } from './blocks.js';
+import { B, SOLID, BLOCKS, IS_LEAVES, IS_DOOR } from './blocks.js';
 import { ITEMS, EGG, isItem, IT, MEAT_OF } from './items.js';
 import { playTone, playSound } from './audio.js';
 
@@ -871,7 +871,7 @@ export class MobManager {
   think(m, dt, world, players) {
     const info = m.info;
     if (info.hostile) return this.thinkHostile(m, dt, world, players);
-    if (m.type === 'villager') return this.thinkVillager(m, dt, world, players);
+    if (m.type === 'villager') { const r = this.thinkVillager(m, dt, world, players); this.villagerDoors(m, world, r, players); return r; }
     if (m.type === 'alien') return this.thinkAlien(m, dt, world, players);
     if (info.swim) return this.thinkFish(m, dt, world, players);
     if (m.type === 'parrot') return this.thinkParrot(m, dt, world, players);
@@ -1628,6 +1628,30 @@ export class MobManager {
   // Villagers keep a routine instead of drifting at random: by day they work their trade by their house,
   // now and then gather in the square to chat with neighbours, and at night they go home and sleep.
   // Kids play tag around the square. Everyone stops to look at you when you come close.
+  // Villagers open a closed door in their way, walk through, and shut it behind them (unless someone's standing in it).
+  villagerDoors(m, world, r, players) {
+    if (!this.ctx.setBlock) return;
+    const D = m.door;
+    if (D) {
+      const away = Math.hypot(m.pos.x - D.x - 0.5, m.pos.z - D.z - 0.5), t = performance.now() - D.t;
+      const blocked = players.some(p => Math.abs(p.pos.x - D.x - 0.5) < 0.9 && Math.abs(p.pos.z - D.z - 0.5) < 0.9 && Math.abs(p.pos.y - D.y) < 2)
+        || [...this.mobs.values()].some(o => o !== m && o.deadT < 0 && Math.abs(o.pos.x - D.x - 0.5) < 0.8 && Math.abs(o.pos.z - D.z - 0.5) < 0.8 && Math.abs(o.pos.y - D.y) < 2);
+      if ((away > 1.7 && t > 900 && !blocked) || t > 15000) {
+        for (const y of [D.y, D.y + 1]) { const id = world.getBlock(D.x, y, D.z); if (IS_DOOR(id) && ((id - B.DOOR) & 2)) this.ctx.setBlock(D.x, y, D.z, id ^ 2); }
+        if (!blocked || t > 15000) m.door = null;
+      }
+    }
+    if (!r || (!r.wantX && !r.wantZ) || m.door) return;
+    const l = Math.hypot(r.wantX, r.wantZ) || 1, fy = Math.floor(m.pos.y + 0.1);
+    for (const k of [0.55, 0.95]) {
+      const x = Math.floor(m.pos.x + r.wantX / l * k), z = Math.floor(m.pos.z + r.wantZ / l * k);
+      if (x === Math.floor(m.pos.x) && z === Math.floor(m.pos.z)) continue;
+      let hit = false;
+      for (const y of [fy, fy + 1]) { const id = world.getBlock(x, y, z); if (IS_DOOR(id) && !((id - B.DOOR) & 2)) { this.ctx.setBlock(x, y, z, id ^ 2); hit = true; } }
+      if (hit) { const lo = IS_DOOR(world.getBlock(x, fy - 1, z)) ? fy - 1 : fy; const id = world.getBlock(x, lo, z); if (IS_DOOR(id) && !((id - B.DOOR) & 2)) this.ctx.setBlock(x, lo, z, id ^ 2);
+        m.door = { x, y: lo, z, t: performance.now() }; playTone(300, 0.05, 'square', 0.02); return; }
+    }
+  }
   thinkVillager(m, dt, world, players) {
     m.timer -= dt; m.talkT = Math.max(0, (m.talkT || 0) - dt);
     let near = null, nd = 1e9;
@@ -1636,6 +1660,24 @@ export class MobManager {
     m.lookAt = near && nd < 6 ? near : null;
     m.scaredT = Math.max(0, (m.scaredT || 0) - dt); m.alarmT = Math.max(0, (m.alarmT || 0) - dt); m.panicT = Math.max(0, (m.panicT || 0) - dt);
     if (m.talkT > 0 || m.state === 'talk') { if (near) m.lookAt = near; if (m.talkT <= 0) m.state = 'idle'; return { wantX, wantZ, speed: 0 }; }
+    // Fighting back: chase whoever hit them and throw punches. They give up after a few landed hits, a while, or if you run off.
+    if (m.fightT > 0) {
+      m.fightT -= dt; m.punchCD = Math.max(0, (m.punchCD || 0) - dt);
+      const foe = players.find(p => p.id === m.foe) || near, fd = foe ? foe.pos.distanceTo(m.pos) : 1e9;
+      if (!foe || fd > 18 || m.fightT <= 0 || (m.fightHits || 0) >= 3) {
+        m.fightT = 0; m.state = 'idle'; m.timer = 1.5; m.plan = null; m.scaredT = Math.max(m.scaredT, 10);
+        if (this.ctx.npcFight) this.ctx.npcFight(m, 'quit'); return { wantX, wantZ, speed: 0 };
+      }
+      m.state = 'fight'; m.lookAt = foe;
+      m.yaw += wrap(Math.atan2(foe.pos.x - m.pos.x, foe.pos.z - m.pos.z) - m.yaw) * Math.min(1, dt * 8);
+      if (fd > 1.7) return { wantX: Math.sin(m.yaw), wantZ: Math.cos(m.yaw), speed: speed * 2.2 };
+      if (m.punchCD <= 0) {
+        m.punchCD = 1.1; m.swingT = 0.35;
+        this.ctx.hurtPlayer(foe, m.civ === 1 ? 3 : 2, m.pos, 5); m.fightHits = (m.fightHits || 0) + 1;
+        if (this.ctx.npcFight && Math.random() < 0.6) this.ctx.npcFight(m, 'hit');
+      }
+      return { wantX, wantZ, speed: 0 };
+    }
     // Scared: they won't let you near. Come within 6 blocks and they run again; within 10 they back away watching you.
     if (m.scaredT > 0 && near && m.state !== 'flee') {
       if (nd < 6) { m.state = 'flee'; m.timer = 2 + Math.random(); m.fleeFrom = near.pos.clone(); }
@@ -1837,7 +1879,7 @@ export class MobManager {
     const players = this.ctx.players();
     if (this.authority) this.naturalSpawn(dt);
     for (const m of [...this.mobs.values()]) {
-      if (m.deadT >= 0) { m.deadT += dt; if (m.deadT > 0.9) { this.ctx.fx().burst(m.pos.x, m.pos.y + m.h / 2, m.pos.z, [0.9, 0.9, 0.9], 14, 2, { glow: false, grav: -1, life: 0.6 }); this.remove(m); continue; } }
+      if (m.deadT >= 0) { m.deadT += dt; if (m.deadT > 0.9) { if (!m.shattered) this.ctx.fx().burst(m.pos.x, m.pos.y + m.h / 2, m.pos.z, [0.9, 0.9, 0.9], 14, 2, { glow: false, grav: -1, life: 0.6 }); this.remove(m); continue; } }
       else if (this.authority) {
         if (m.rider) {/* driven by rider */ }
         else if (world.isLoaded(m.pos.x, m.pos.z)) {
@@ -1848,10 +1890,19 @@ export class MobManager {
           let nd2 = 1e9; for (const p of players) { const dx = p.pos.x - m.pos.x, dz = p.pos.z - m.pos.z, d = dx * dx + dz * dz; if (d < nd2) nd2 = d; }
           m.thinkAcc = (m.thinkAcc || 0) + dt;
           let ai;
-          if (held) ai = { wantX: 0, wantZ: 0, speed: 0, swim: m.info.swim && !m.flopT, fly: m.info.fly };
+          if (m.status.freeze) {
+            // Frozen solid: no thinking, no steering, nothing. A block of ice with a mob in it: heavy, drops out of
+            // the air, slides to a stop, floats in water. Fall far enough and it shatters.
+            const vy0 = m.vel.y;
+            m.physics(dt, world, 0, 0, 0); if (!m.onGround) m.vel.y -= 18 * dt;
+            if (m.iceTop === undefined) m.iceTop = m.pos.y;
+            if (!m.onGround) m.iceTop = Math.max(m.iceTop, m.pos.y);
+            else { if (m.iceTop - m.pos.y > 2.6 || vy0 < -14) { this.shatter(m); continue; } m.iceTop = m.pos.y; }
+          } else if (held) ai = { wantX: 0, wantZ: 0, speed: 0, swim: m.info.swim && !m.flopT, fly: m.info.fly };
           else if (nd2 > 1024 && m.lastAi && m.thinkAcc < 0.16 && !m.lastAi.kine) ai = m.lastAi;
           else { ai = this.think(m, m.thinkAcc, world, players); m.thinkAcc = 0; m.lastAi = ai; }
-          if (ai.kine) { m.vel.set(0, 0, 0); m.onGround = false; }
+          if (!ai) { /* frozen */ }
+          else if (ai.kine) { m.vel.set(0, 0, 0); m.onGround = false; }
           else if (ai.swim || ai.fly) m.move3(dt, world, ai, !!ai.swim);
           else m.physics(dt, world, ai.wantX, ai.wantZ, ai.speed);
         }
@@ -1889,6 +1940,57 @@ export class MobManager {
     if (this.shots && this.shots.length) this.updateShots(dt, world, players);
   }
 
+  // ----- freezing -----
+  // The pose the mob was in when it froze stays put (mid-step, mid-hop, wings out), inside a clear ice shell.
+  // Near the end it shivers and cracks; then the ice pops off.
+  frozenPose(m, dt) {
+    const P = m.parts;
+    if (!m.iceSnap) {
+      m.iceSnap = { parts: Object.entries(P).map(([k, p]) => [k, p.rotation.clone(), p.position.clone()]), inner: m.inner.position.clone(), innerR: m.inner.rotation.clone(), t: 0 };
+      const rr = m.root.rotation.y; m.root.rotation.y = 0; m.root.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(m.inner), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+      m.root.rotation.y = rr;
+      const geo = new THREE.BoxGeometry(Math.max(0.4, size.x) + 0.18, Math.max(0.4, size.y) + 0.14, Math.max(0.4, size.z) + 0.18);
+      const mat = new THREE.MeshLambertMaterial({ color: 0xbfe6ff, transparent: true, opacity: 0.42, emissive: 0x2a5a88, depthWrite: false });
+      const shell = new THREE.Mesh(geo, mat); shell.position.set(c.x - m.pos.x, c.y - m.pos.y, c.z - m.pos.z); shell.renderOrder = 2;
+      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: 0xeaf8ff, transparent: true, opacity: 0.7 }));
+      shell.add(edges); m.root.add(shell); m.iceShell = shell;
+      playTone(1800, 0.06, 'sine', 0.035); setTimeout(() => playTone(1250, 0.1, 'triangle', 0.03), 50);
+      const fx = this.ctx.fx(); fx.burst(c.x, c.y, c.z, [0.8, 0.93, 1], 14, 2.2, { glow: true, grav: 1, life: 0.5 });
+    }
+    const S = m.iceSnap; S.t += dt;
+    for (const [k, r, p] of S.parts) { P[k].rotation.copy(r); P[k].position.copy(p); }
+    m.inner.position.copy(S.inner); m.inner.rotation.copy(S.innerR);
+    m.mat.emissive.setRGB(0.15, 0.4, 0.75);
+    const left = m.status.freeze, grow = Math.min(1, S.t / 0.15);
+    m.iceShell.scale.setScalar(0.7 + 0.3 * (1 - Math.pow(1 - grow, 3)));
+    if (left < 0.8) { const j = (0.8 - left) * 0.06; m.root.position.x += (Math.random() - 0.5) * j; m.root.position.z += (Math.random() - 0.5) * j; m.root.rotation.z = (Math.random() - 0.5) * j; } // shivering, about to crack free
+    if (Math.random() < dt * 1.5) this.ctx.fx().emit({ x: m.pos.x + (Math.random() - 0.5) * 0.8, y: m.pos.y + Math.random() * (m.h || 1), z: m.pos.z + (Math.random() - 0.5) * 0.8, vx: 0, vy: -0.4, vz: 0, life: 0.8, color: [0.85, 0.95, 1], grav: 0.5, drag: 1, glow: true, size: 0.08 });
+  }
+  thaw(m) {
+    if (m.iceShell) {
+      const p = m.iceShell.getWorldPosition(new THREE.Vector3());
+      this.ctx.fx().burst(p.x, p.y, p.z, [[0.78, 0.92, 1], [1, 1, 1]], 22, 3.2, { glow: false, grav: 14, life: 0.7 });
+      playSound('glass', 'dig');
+      m.root.remove(m.iceShell); m.iceShell.geometry.dispose(); m.iceShell.material.dispose();
+      m.iceShell.children.forEach(e => { e.geometry.dispose(); e.material.dispose(); });
+    }
+    m.iceShell = null; m.iceSnap = null; m.iceTop = undefined; m.root.rotation.z = 0; m.squash = 0.8;
+  }
+  // Frozen and dropped from a height: it explodes into ice shards. The mob is gone (its drops scatter).
+  shatter(m) {
+    const fx = this.ctx.fx(), c = m.pos, h = m.h || 1;
+    fx.burst(c.x, c.y + h * 0.5, c.z, [[0.75, 0.9, 1], [0.55, 0.78, 1], [1, 1, 1]], 48, 6.5, { glow: false, grav: 22, life: 1.3 });
+    fx.burst(c.x, c.y + h * 0.4, c.z, [0.85, 0.95, 1], 18, 3, { glow: true, grav: 2, life: 0.6 });
+    fx.ring(c.x, c.y + 0.05, c.z, [0.7, 0.9, 1], 2.2, 0.4);
+    playSound('glass', 'dig'); playTone(1500, 0.08, 'square', 0.05); setTimeout(() => { playTone(900, 0.12, 'triangle', 0.05); playSound('glass', 'dig'); }, 70);
+    if (this.ctx.shake) this.ctx.shake(0.15);
+    if (m.iceShell) { m.root.remove(m.iceShell); m.iceShell.geometry.dispose(); m.iceShell.material.dispose(); m.iceShell = null; }
+    m.status = {}; m.shattered = true; m.hp = 0; m.deadT = 0; m.root.visible = false;
+    this.deathDrops(m);
+    if (this.ctx.onKill) this.ctx.onKill(m);
+  }
+
   // ----- animation -----
   animate(m, dt, camPos) {
     const P = m.parts, info = m.info; this._cam = camPos;
@@ -1903,6 +2005,9 @@ export class MobManager {
     m.root.visible = !camPos || camD < 48;
     if (!m.root.visible) return;
     m.root.rotation.set(0, m.yaw, 0);
+    if (m.shattered) { m.root.visible = false; return; }
+    if (m.status && m.status.freeze && m.deadT < 0) { this.frozenPose(m, dt); return; }
+    if (m.iceSnap) this.thaw(m);
     m.age += dt;
     const target = Math.min(1, m.speedVis / info.speed);
     m.amt += (target - m.amt) * Math.min(1, dt * 6);
@@ -2126,6 +2231,12 @@ export class MobManager {
       if (Math.random() < dt * 6) this.ctx.fx().emit({ x: m.pos.x + (Math.random() - 0.5) * 0.5, y: m.pos.y + Math.random() * 0.6, z: m.pos.z + (Math.random() - 0.5) * 0.5, vx: 0, vy: 0.3, vz: 0, life: 0.9, color: [0.1, 0.08, 0.14], grav: -0.3, drag: 1, glow: false, size: 0.16 });
     } else if (m.type === 'villager') {
       this.animVillager(m, P, s, a, dt);
+      m.swingT = Math.max(0, (m.swingT || 0) - dt);
+      if (m.state === 'fight' || m.netState === 10) { // fists up, bobbing like a boxer; the right arm jabs
+        const bob = Math.sin(m.age * 9) * 0.08, jab = m.swingT > 0 ? Math.sin((1 - m.swingT / 0.35) * Math.PI) : 0;
+        P.armL.rotation.x = -1.45 + bob; P.armL.rotation.z = -0.45; P.armR.rotation.x = -1.35 - bob - jab * 0.5; P.armR.rotation.z = 0.45 - jab * 0.4;
+        P.body.rotation.x = 0.12 + jab * 0.12; P.head.rotation.x -= 0.08; m.inner.position.y = Math.abs(bob) * 0.4;
+      } else
       if (m.state === 'cower' || m.state === 'alarm' || m.netState === 24) { const k = m.state === 'alarm' ? 0.7 : 1; P.armL.rotation.x = P.armR.rotation.x = -2.1 * k + Math.sin(m.age * 18) * 0.06; P.armL.rotation.z = 0.35; P.armR.rotation.z = -0.35; P.body.rotation.x = -0.12 * k; P.head.rotation.x -= 0.1; }
       else if (m.state === 'flee' && (m.panicT > 0 || m.netState === 3)) { P.armL.rotation.x = -2.6 + Math.sin(m.age * 20) * 0.4; P.armR.rotation.x = -2.6 - Math.sin(m.age * 20) * 0.4; } // arms flailing
       else if (m.state === 'wave' || m.netState === 20) { P.armR.rotation.x = -2.8; P.armR.rotation.z = -0.35 + Math.sin(m.age * 12) * 0.4; P.head.rotation.z = 0.1; }
@@ -2285,8 +2396,16 @@ export class MobManager {
     if (m.info.hostile || m.type === 'villager') {
       if (m.info.hostile && m.state !== 'charge') m.state = m.type === 'shade' ? 'chase' : 'stalk';
       if (m.type === 'villager') {
-        m.hits = (m.hits || 0) + 1; m.hitAt = performance.now(); m.plan = null; m.state = 'flee'; m.timer = 4; m.fleeFrom = from ? from.clone() : null;
-        m.scaredT = 45; m.panicT = 4; m.talkT = 0; this.ctx.npcHurt && this.ctx.npcHurt(m);
+        const foe = from ? this.playerNear(from, 6) : null;
+        const fights = foe && m.hp > 6 && !m.kid && m.prof !== 'kid' && (m.fightT > 0 || (this.ctx.npcFights && this.ctx.npcFights(m)));
+        m.hits = (m.hits || 0) + 1; m.hitAt = performance.now(); m.plan = null; m.talkT = 0;
+        if (fights) { // square up instead of running
+          const was = m.fightT > 0; m.fightT = 12; m.foe = foe.id; m.state = 'fight'; m.scaredT = 0;
+          if (!was) { m.fightHits = 0; m.punchCD = 0.6; if (this.ctx.npcFight) this.ctx.npcFight(m, 'start'); else if (this.ctx.npcHurt) this.ctx.npcHurt(m); }
+        } else {
+          m.fightT = 0; m.state = 'flee'; m.timer = 4; m.fleeFrom = from ? from.clone() : null;
+          m.scaredT = 45; m.panicT = 4; this.ctx.npcHurt && this.ctx.npcHurt(m);
+        }
         // Neighbours who saw it look round, back off and keep an eye on you; the closest one shouts a warning.
         let warner = null, wd = 1e9;
         for (const o of this.mobs.values()) if (o !== m && o.type === 'villager' && o.deadT < 0) {
@@ -2423,7 +2542,7 @@ export class MobManager {
   }
 
   // ----- network snapshot -----
-  stateCode(m) { return m.deadT >= 0 ? 5 : m.state === 'chase' || m.state === 'charge' || m.state === 'attack' || m.state === 'butt' ? 10 : m.state === 'graze' ? 2 : m.state === 'flee' ? 3 : m.love > 0 ? 4 : m.state === 'sleep' || m.state === 'sit' || m.state === 'gaze' ? 6 : m.state === 'root' || m.state === 'scratch' ? 7 : m.state === 'freeze' || m.state === 'hide' || m.state === 'still' ? 8 : m.state === 'dust' ? 9 : m.state === 'work' ? 11 : m.state === 'chat' ? 12 : m.state === 'hang' ? 13 : m.state === 'swing' ? 14 : m.state === 'climb' ? 15 : m.state === 'peek' ? 16 : m.state === 'roar' ? 17 : m.state === 'howl' ? 18 : m.state === 'ram' ? 19 : m.state === 'wave' ? 20 : m.state === 'perch' ? 21 : m.state === 'snap' ? 22 : m.state === 'dig' ? 23 : m.state === 'cower' || m.state === 'alarm' ? 24 : 0; }
+  stateCode(m) { return m.deadT >= 0 ? 5 : m.state === 'chase' || m.state === 'charge' || m.state === 'attack' || m.state === 'butt' || m.state === 'fight' ? 10 : m.state === 'graze' ? 2 : m.state === 'flee' ? 3 : m.love > 0 ? 4 : m.state === 'sleep' || m.state === 'sit' || m.state === 'gaze' ? 6 : m.state === 'root' || m.state === 'scratch' ? 7 : m.state === 'freeze' || m.state === 'hide' || m.state === 'still' ? 8 : m.state === 'dust' ? 9 : m.state === 'work' ? 11 : m.state === 'chat' ? 12 : m.state === 'hang' ? 13 : m.state === 'swing' ? 14 : m.state === 'climb' ? 15 : m.state === 'peek' ? 16 : m.state === 'roar' ? 17 : m.state === 'howl' ? 18 : m.state === 'ram' ? 19 : m.state === 'wave' ? 20 : m.state === 'perch' ? 21 : m.state === 'snap' ? 22 : m.state === 'dig' ? 23 : m.state === 'cower' || m.state === 'alarm' ? 24 : 0; }
   snapshot() {
     const out = [];
     for (const m of this.mobs.values()) out.push([m.id, MOB_TYPES.indexOf(m.type), +m.pos.x.toFixed(2), +m.pos.y.toFixed(2), +m.pos.z.toFixed(2), +m.yaw.toFixed(2), this.stateCode(m), (m.baby ? 1 : 0) | (m.sheared ? 2 : 0) | (m.hurtT > 0 ? 4 : 0) | (m.status.freeze ? 8 : 0) | (m.status.web ? 16 : 0) | (m.status.burn ? 32 : 0) | (m.status.stun ? 64 : 0), m.woolIdx, m.rider || 0]);

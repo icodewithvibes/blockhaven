@@ -246,6 +246,27 @@ export class PlayerModel {
     if ((st.prop || null) !== (this.propKind || null)) this.setProp(st.prop);
     if (!!st.mask !== !!this.maskOn) this.setMask(st.mask);
     this.applyPose(dt, st, s, m);
+    if (st.pose && st.pose.startsWith('emote_')) this.emotePose(st.pose.slice(6), this.anim.pt || 0, st.pitch || 0);
+  }
+  // Emotes (J): wave, dance, bow, point, cheer, facepalm, and arms-to-the-sky to call a UFO.
+  emotePose(kind, k, pitch) {
+    const P = this.parts, R = P.rightArm, L = P.leftArm, ease = Math.min(1, k * 5), sin = Math.sin;
+    if (kind === 'wave') { R.rotation.x = -2.9 * ease; R.rotation.z = -0.2 + sin(k * 11) * 0.35; P.head.rotation.z = 0.12; }
+    else if (kind === 'beam') {
+      R.rotation.x = L.rotation.x = -3.0 * ease; R.rotation.z = -0.28 + sin(k * 15) * 0.07; L.rotation.z = 0.28 - sin(k * 15 + 1) * 0.07;
+      P.head.rotation.x = -0.75 * ease; P.body.rotation.x = -0.08 * ease; this.tilt.position.y += Math.max(0, sin(k * 3)) * 0.04;
+    } else if (kind === 'dance') {
+      const t = k * 8;
+      R.rotation.x = -2.5 + sin(t) * 0.7; L.rotation.x = -2.5 - sin(t) * 0.7; R.rotation.z = -0.4; L.rotation.z = 0.4;
+      P.rightLeg.rotation.x = Math.min(0, sin(t)) * 0.7; P.leftLeg.rotation.x = Math.min(0, -sin(t)) * 0.7;
+      P.head.rotation.z = sin(t) * 0.25; P.body.rotation.y = sin(t * 0.5) * 0.35; this.tilt.rotation.z = sin(t) * 0.1; this.tilt.position.y += Math.abs(sin(t)) * 0.08;
+    } else if (kind === 'bow') {
+      const b = Math.min(1, k * 2.5) * (k > 1.6 ? Math.max(0, 1 - (k - 1.6) * 2.5) : 1);
+      this.tilt.rotation.x = 0.8 * b; R.rotation.x = -1.0 * b; R.rotation.z = 0.7 * b; L.rotation.x = 0.6 * b; L.rotation.z = 0.2 * b;
+    } else if (kind === 'point') { R.rotation.x = (-1.57 - pitch) * ease; R.rotation.z = 0; P.head.rotation.x = -pitch; }
+    else if (kind === 'cheer') {
+      R.rotation.x = L.rotation.x = (-2.8 + sin(k * 12) * 0.25) * ease; R.rotation.z = -0.45; L.rotation.z = 0.45; this.tilt.position.y += Math.abs(sin(k * 6)) * 0.14;
+    } else if (kind === 'facepalm') { R.rotation.x = -2.3 * ease; R.rotation.z = 0.6 * ease; P.head.rotation.x = 0.4 * ease; P.head.rotation.y = 0; P.body.rotation.x = 0.1 * ease; }
   }
 
   // Doom's Mask: steel faceplate with eye slits and a mouth grille, under a green hood. Pixel units on the head.

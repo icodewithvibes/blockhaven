@@ -25,6 +25,7 @@ import { Watchers } from './watchers.js';
 import { Ambient } from './ambient.js';
 import { Pad, glyph } from './gamepad.js';
 import { Touch } from './touch.js';
+import { Emotes } from './emotes.js';
 import { chestLoot, doomPos, ITEM_DOOM_SHARD, structuresIn, villagePlan, inVillage } from './structures.js';
 import { hash3 } from './noise.js';
 import { Talk } from './talk.js';
@@ -206,6 +207,8 @@ const mobs = new MobManager(scene, {
   safeZone: (x, z) => inVillage(G.world, x, z),
   npcSpots: pl => npcSpots(pl),
   npcHurt: m => npcHurt(m),
+  npcFights: m => talk.fightsBack(m),
+  npcFight: (m, kind) => { if (kind === 'start') { talk.bump(m, -2); talk.crowd(m, 'fight'); } if (G.state === 'playing' && m.pos.distanceTo(G.player.pos) < 24) say(m, talk.fightLine(m, kind)); },
   banter: (a, b) => { if (G.state !== 'playing' || a.pos.distanceTo(G.player.pos) > 16) return; const [x, y] = talk.banter(a, b); say(a, x); setTimeout(() => { if (b.deadT < 0) say(b, y); }, 1800); },
   npcSay: (m, kind) => { if (G.state !== 'playing' || talk.open || m.pos.distanceTo(G.player.pos) > 20) return; const t = talk.line(m, kind); if (t) say(m, t); },
   npcGift: m => talk.gift(m),
@@ -403,7 +406,7 @@ const net = new Net({
   getState: () => {
     const p = G.player;
     const s = { p: [+p.pos.x.toFixed(2), +p.pos.y.toFixed(2), +p.pos.z.toFixed(2)], y: +p.yaw.toFixed(3), pi: +p.pitch.toFixed(3), sn: p.sneak ? 1 : 0, sw: G.swingCount,
-      tk: powers.trailKind(p), po: G.riding ? 'sit' : powers.pose(p), pr: powers.prop(), ar: arena.netState(), mk: G.mask ? 1 : 0, c: myColor().map(v => +v.toFixed(2)), h: heldItemId(), sz: +((p.sizeMul || 1) * (powers.formScale || 1)).toFixed(2) };
+      tk: powers.trailKind(p), po: G.riding ? 'sit' : emotes.pose() || powers.pose(p), pr: powers.prop(), ar: arena.netState(), mk: G.mask ? 1 : 0, c: myColor().map(v => +v.toFixed(2)), h: heldItemId(), sz: +((p.sizeMul || 1) * (powers.formScale || 1)).toFixed(2) };
     if (G.riding) { const m = G.riding; s.rd = [m.id, +m.pos.x.toFixed(2), +m.pos.y.toFixed(2), +m.pos.z.toFixed(2), +m.yaw.toFixed(2)]; }
     return s;
   },
@@ -924,9 +927,9 @@ const pad = new Pad({
   toast: m => toast(m),
   hasMouseLock: () => document.pointerLockElement === canvas,
   activated: () => { if (G.state === 'playing' && isNoScreen()) $('clickToPlay').classList.add('hidden'); },
-  playing: () => G.state === 'playing' && isNoScreen() && !talk.open,
+  playing: () => G.state === 'playing' && isNoScreen() && !talk.open && !emotes.open,
   // the menu the pad drives: a villager conversation, else whichever screen is open (not the loading screen)
-  menuRoot: () => talk.open ? $('talk') : document.querySelector('.screen:not(.hidden):not(#scrLoading)'),
+  menuRoot: () => talk.open ? $('talk') : emotes.open ? $('emoteWheel') : document.querySelector('.screen:not(.hidden):not(#scrLoading)'),
   closeInv: () => { closeInventory(false); $('clickToPlay').classList.add('hidden'); },
   paused: () => !$('scrPause').classList.contains('hidden'),
   pause: () => { if (document.pointerLockElement) { G.expectUnlock = true; document.exitPointerLock(); } openPause(); },
@@ -939,6 +942,7 @@ const pad = new Pad({
   transform: () => powers.transform(),
   camera: () => cycleCamera(),
   map: () => { minimap.big = !minimap.big; minimap.setSize(); minimap.center = null; },
+  emotes: () => emotes.toggle(),
   abilityDown: s => powers.press(s), abilityUp: s => powers.release(s),
   toggleFly: () => { if (G.mode === 'creative' || G.player.canFly) { G.player.flying = !G.player.flying; G.player.vel.y = 0; } },
 });
@@ -952,9 +956,21 @@ function withPad(inp) {
   return inp;
 }
 // Touch screens (js/touch.js): joystick, drag-to-look and thumb buttons; hidden while a controller is in use.
+// Emotes (J). Arms to the sky outdoors calls a UFO down to beam you up.
+const skyClear = () => { const p = G.player.pos, x = Math.floor(p.x), z = Math.floor(p.z); for (let y = Math.floor(p.y) + 2; y < Math.floor(p.y) + 40; y++) if (SOLID[G.world.getBlock(x, y, z)]) return false; return true; };
+const emotes = new Emotes({
+  playing: () => G.state === 'playing' && isNoScreen() && !talk.open,
+  releasePointer: () => { if (document.pointerLockElement) { G.expectUnlock = true; document.exitPointerLock(); } },
+  relock: () => { if (G.state === 'playing') lockPointer(); },
+  toast, tone: (f, d, t, v) => playTone(f, d, t, v),
+  canSummon: () => G.dim === 'earth' && !ufos.at && !ufos.beaming && skyClear(),
+  summonWhyNot: () => G.dim !== 'earth' ? 'No UFOs answer out here... try it on Earth.' : ufos.at ? "You're already aboard!" : "They can't see you under a roof. Go outside!",
+  summon: () => { if (!ufos.summon()) toast('...nothing answers. Try again in a moment.'); },
+});
+
 const tc = new Touch({
   padActive: () => pad.active,
-  playing: () => G.state === 'playing' && isNoScreen() && !talk.open,
+  playing: () => G.state === 'playing' && isNoScreen() && !talk.open && !emotes.open,
   player: () => G.player, sens: () => settings.sens, invertY: () => settings.invertY,
   setBreak: v => { G.mouseL = v; if (v) G.breakCD = 0; },
   setPlace: v => { G.mouseR = v; if (v) G.placeCD = 0; },
@@ -969,6 +985,7 @@ const tc = new Touch({
   chat: () => openChat(''),
   camera: () => cycleCamera(),
   map: () => { minimap.big = !minimap.big; minimap.setSize(); minimap.center = null; },
+  emotes: () => emotes.toggle(),
   transform: () => powers.transform(),
   closeInv: () => { closeInventory(false); $('clickToPlay').classList.add('hidden'); },
   toast: m => toast(m),
@@ -1071,6 +1088,7 @@ document.addEventListener('keydown', e => {
     if (k === 't' || k === '/') { openChat(k === '/' ? '/' : ''); e.preventDefault(); return; }
     if (k === 'v') cycleCamera();
     if (k === 'h') ufos.key();
+    if (k === 'j') { emotes.toggle(); e.preventDefault(); return; }
     if (k === 'b') doomBolt();
     if (k === 'q') { G.keyPlace = true; G.placeCD = 0; }
     const slot = ABIL_KEYS[k]; if (slot !== undefined) powers.press(slot);
@@ -1873,7 +1891,7 @@ function frame(now) {
     if (G.dim !== 'space') w.update(p.pos.x, p.pos.z, 5);
   }
 
-  checkSize(); pad.update(dt); tc.update(dt);
+  checkSize(); pad.update(dt); tc.update(dt); emotes.update(dt, G.player && (G.player.speed > 0.6 || !!G.player.flying && G.player.vel.lengthSq() > 1));
   if (G.state === 'playing' || G.state === 'dead') {
     G.time = (G.time + dt / 900) % 1;
     const active = G.state === 'playing' && (document.pointerLockElement === canvas || G.testInput || pad.active || tc.active);
@@ -1916,7 +1934,7 @@ function frame(now) {
   // Local model (visible in 3rd person, always animated so it's ready).
   localModel.root.visible = G.camMode !== 0;
   localModel.root.position.copy(p.pos);
-  localModel.animate(dt, { yaw: p.yaw, pitch: p.pitch, speed: p.speed, moveYaw: p.moveYaw, sneak: p.sneak, swinging: G.wantSwing, pose: G.riding ? 'sit' : powers.pose(p), prop: powers.prop(), mask: !!G.mask });
+  localModel.animate(dt, { yaw: p.yaw, pitch: p.pitch, speed: p.speed, moveYaw: p.moveYaw, sneak: p.sneak, swinging: G.wantSwing, pose: G.riding ? 'sit' : emotes.pose() || powers.pose(p), prop: powers.prop(), mask: !!G.mask });
   maskTick(dt);
   if (G.riding) localModel.anim.bodyYaw = G.riding.yaw + Math.PI;
   localTrail.update(dt, G.state === 'playing' ? powers.trailKind(p) : null, p.pos, p.speed, myColor(), localModel);
@@ -2001,7 +2019,7 @@ const GUIDE = {
       <tr><td>⛏ Break · ✋ Use</td><td>Hold these too if you prefer buttons to taps.</td></tr>
       <tr><td>⇩ Sneak</td><td>Tap to sneak, tap again to stand. Flying: sneak goes down.</td></tr>
       <tr><td>Hotbar</td><td>Tap a slot to hold it. Hero ability tiles above it: tap (or hold) to use.</td></tr>
-      <tr><td>Top row</td><td>⏸ Pause · 🎒 Inventory · 💬 Chat · 🎥 Camera · 🗺 Big map · ⇪ Transform · 🕊 Fly</td></tr>
+      <tr><td>Top row</td><td>⏸ Pause · 🎒 Inventory · 💬 Chat · 🎥 Camera · 🗺 Big map · 😀 Emotes · ⇪ Transform · 🕊 Fly</td></tr>
       <tr><td>Inventory</td><td>Tap to pick up and put down. Touch and hold a slot to split a stack. ✕ in the corner closes it.</td></tr>
     </table><p>Connect a PS5 controller any time and the touch buttons step aside.</p>`,
   '🎮 Controller': () => {
@@ -2011,7 +2029,7 @@ const GUIDE = {
       [glyph('ls'), 'Move'], [glyph('rs'), 'Look around'], [glyph('L3'), 'Sprint (click the left stick)'], [glyph('R3'), 'Switch camera'],
       [glyph('x'), 'Jump · double-tap to fly'], [glyph('o'), 'Sneak / fly down'], [glyph('R2'), 'Break blocks, attack'], [glyph('L2'), 'Place blocks, use doors, beds, chests, talk'],
       [glyph('L1') + ' ' + glyph('R1'), 'Hotbar slot'], [glyph('tri'), 'Inventory & crafting'], [glyph('sq'), 'Transform (heroes with forms)'],
-      [glyph('up') + glyph('right') + glyph('down') + glyph('left'), 'Hero abilities 1–4'], [glyph('opt'), 'Pause menu (touchpad click too)'], [glyph('create'), 'Big map'],
+      [glyph('up') + glyph('right') + glyph('down') + glyph('left'), 'Hero abilities 1–4'], [glyph('opt'), 'Pause menu (touchpad click too)'], [glyph('create'), 'Big map (hold: emotes)'],
     ].map(([b, t]) => row(b, t)).join('')}</table>
     <h3>In menus</h3><table class="padtable">${[
       [glyph('up') + glyph('down') + ' / ' + glyph('ls'), 'Move the highlight'], [glyph('x'), 'Select · pick up / put down'], [glyph('sq'), 'Split a stack'],
@@ -2027,7 +2045,7 @@ const GUIDE = {
     <p>• press or hold <b>Q</b> while aiming, or</p>
     <p>• two-finger click (right click), as before.</p>
     <h3>Hero powers</h3><p><b>F</b>, <b>G</b>, <b>C</b>, <b>X</b> use your hero's four abilities (shown above the hotbar). Some you tap, some you hold, some switch on and off. Anime heroes transform with <b>Y</b> (press again at the top form to power down).</p>
-    <h3>Other</h3><p><b>Click</b> a villager to talk · <b>1–9</b> / scroll pick a slot · <b>E</b> inventory &amp; crafting (Survival) or block index (Creative) · <b>T</b> chat · <b>V</b> camera view · <b>Esc</b> menu</p>
+    <h3>Other</h3><p><b>Click</b> a villager to talk · <b>1–9</b> / scroll pick a slot · <b>E</b> inventory &amp; crafting (Survival) or block index (Creative) · <b>T</b> chat · <b>V</b> camera view · <b>J</b> emotes (🛸 <i>Beam me up</i> outdoors calls a UFO to take you aboard) · <b>Esc</b> menu</p>
     <p>Chat commands: <code>/time day</code> <code>/time night</code> <code>/gamemode creative|survival</code> <code>/tp x y z</code> <code>/seed</code></p>`,
   Heroes: () => {
     const byKit = {};
@@ -2121,6 +2139,7 @@ const talk = new Talk({
   click: () => playTone(880, 0.03, 'square', 0.03), playerPos: () => G.player.pos,
   playerInfo: () => { const id = heldItemId(), it = ITEMS[id]; return { held: id, heldName: id ? nameOf(id) : '', isFood: !!(it && it.kind === 'food'), hp: G.mode === 'survival' ? G.player.health : null, food: G.mode === 'survival' ? surv.food : null, night: dayAmount() < 0.3, high: high.level(), speed: G.player.speed || 0, flying: !!G.player.flying, wet: !!G.player.headInWater }; },
   getHigh: () => high.start(), highLevel: () => high.level(),
+  nearby: (m, r) => [...mobs.mobs.values()].filter(n => n !== m && n.type === 'villager' && n.deadT < 0 && n.state !== 'sleep' && n.pos.distanceTo(m.pos) < r),
 });
 const high = new High({ canvas: () => renderer.domElement, fx: () => fx, look: () => lookDir(new THREE.Vector3()), toast, tone: (f, d, t, v) => playTone(f, d, t, v) });
 const journey = new Journey({
@@ -2142,7 +2161,7 @@ window.__minimap = minimap;
 function talkTo(m) { if (talk.open || G.state !== 'playing') return; G.mouseL = G.mouseR = false; talk.talk(m); }
 function npcHurt(m) {
   if (m.type === 'alien') say(m, pick(['ow. demon. rude.', 'whoa whoa whoa, chill', '*coughs* not cool, demon', 'violence is so not the word']));
-  else say(m, talk.hurtLine(m));
+  else { talk.bump(m, -2); say(m, talk.hurtLine(m)); }
 }
 const bubbles = [], tmpB = new THREE.Vector3();
 function say(m, text) {
@@ -2331,5 +2350,5 @@ function updateSpaceHud() {
 
 // ---------------- Boot ----------------
 applySettings();
-window.__bh.pad = pad; window.__bh.tc = tc; window.__bh.setSkin = (c, slim) => setMySkin(c, !!slim, false); window.__bh.powers = powers; window.__bh.bosses = bosses; window.__bh.watchers = watchers; window.__bh.sky = sky; window.__bh.lootChest = lootChest; window.__bh.mobs = mobs; window.__bh.fx = fx; window.__bh.localModel = localModel; window.__bh.openInventory = openInventory; window.__bh.surv = surv; window.__bh.talk = talk; window.__bh.talkTo = m => talkTo(m); window.__bh.switchDim = switchDim; window.__bh.spaceView = spaceView; window.__bh.ufos = ufos; window.__bh.craftGrid = craftGrid; window.__bh.setMask = setMask; window.__bh.doomBolt = doomBolt; window.__bh.rift = rift; window.__bh.useAltar = useAltar; window.__bh.clickSlot = (k, b, sh) => { clickSlot(k, b, sh); G.inv.touch(); renderInventory(); };
+window.__bh.pad = pad; window.__bh.emotes = emotes; window.__bh.tc = tc; window.__bh.setSkin = (c, slim) => setMySkin(c, !!slim, false); window.__bh.powers = powers; window.__bh.bosses = bosses; window.__bh.watchers = watchers; window.__bh.sky = sky; window.__bh.lootChest = lootChest; window.__bh.mobs = mobs; window.__bh.fx = fx; window.__bh.localModel = localModel; window.__bh.openInventory = openInventory; window.__bh.surv = surv; window.__bh.talk = talk; window.__bh.talkTo = m => talkTo(m); window.__bh.switchDim = switchDim; window.__bh.spaceView = spaceView; window.__bh.ufos = ufos; window.__bh.craftGrid = craftGrid; window.__bh.setMask = setMask; window.__bh.doomBolt = doomBolt; window.__bh.rift = rift; window.__bh.useAltar = useAltar; window.__bh.clickSlot = (k, b, sh) => { clickSlot(k, b, sh); G.inv.touch(); renderInventory(); };
 initSkin().then(() => { refreshTitle(); refreshPowerUI(); showScreen('scrTitle'); requestAnimationFrame(frame); });

@@ -1,7 +1,7 @@
 /* Classic blocky look: pixel font, grey bevelled buttons, dirt backgrounds, hard shadows. */
 @font-face { font-family: 'Pixel'; src: url('../fonts/pixelify.woff2') format('woff2'); font-weight: 400 700; font-display: swap; }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: #1c140e; font-family: 'Pixel', 'Courier New', monospace; color: #fff; user-select: none; font-size: 16px; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #1c140e; font-family: 'Pixel', 'Courier New', monospace; color: #fff; user-select: none; font-size: 16px; touch-action: manipulation; -webkit-text-size-adjust: 100%; }
 #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 #game.pixelated { image-rendering: pixelated; }
 .hidden { display: none !important; }
@@ -419,3 +419,15 @@ body.touch .screen button { min-height: 0; }
 #fsTip .shareic { display: inline-block; border: 1.5px solid #8ab4ff; color: #8ab4ff; padding: 0 4px; border-radius: 3px; }
 #fsTip button { width: 100%; }
 .ttop { transform: translateX(-50%) scale(max(var(--ts) * 1.2, .7)); }
+
+/* ---------- Emote wheel ---------- */
+#emoteWheel{position:fixed;inset:0;z-index:60;background:radial-gradient(circle at 50% 50%,rgba(0,0,0,.55),rgba(0,0,0,.15) 60%);touch-action:none}
+#emoteWheel.hidden{display:none}
+#emoteWheel .ewTitle{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:#fff;font-weight:700;font-size:15px;opacity:.8;pointer-events:none}
+#emoteWheel .ewBtn{position:absolute;transform:translate(-50%,-50%);width:78px;height:70px;border-radius:16px;border:2px solid rgba(255,255,255,.25);background:rgba(20,24,34,.88);color:#fff;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font:inherit}
+#emoteWheel .ewBtn span{font-size:26px;line-height:1}
+#emoteWheel .ewBtn small{font-size:10.5px;opacity:.9;white-space:nowrap}
+#emoteWheel .ewBtn small b{opacity:.55;margin-right:2px}
+#emoteWheel .ewBtn:hover,#emoteWheel .ewBtn.padfocus{border-color:#ffd54a;background:rgba(48,44,20,.92);transform:translate(-50%,-50%) scale(1.08)}
+#emoteWheel .ewBtn.ufo{border-color:#5dffa0;box-shadow:0 0 14px rgba(93,255,160,.45)}
+#emoteWheel .ewClose{position:absolute;left:50%;bottom:14%;transform:translateX(-50%);padding:6px 18px;border-radius:10px;border:1px solid rgba(255,255,255,.3);background:rgba(20,24,34,.85);color:#fff;font:inherit;cursor:pointer}

@@ -165,6 +165,75 @@ const QUESTS = {
   kid: [{ title: 'Flower for Mom', ask: 'It\'s my mom\'s birthday! Can you find me a Red Flower? Pleeease?', need: { item: B.FLOWER_RED, n: 1 }, reward: [[IT.BERRIES, 5], [IT.GLOOM_DUST, 2]], thanks: 'YAY! Here, my secret stash. Also... the green guy past the hills gave me this sparkly dust. Shh.' }],
 };
 
+// ----- Roast battles: three rounds, they roast you, you pick a comeback. Some land, some flop. -----
+const COMEBACK = {
+  fire: {
+    farmer: ['You grow wheat all day and still can\'t raise your standards.', 'Your crops got more personality than you, {name}.', 'Even your scarecrow quit. Said the vibes were off.'],
+    smith: ['You hammer iron all day and still came at me with a soft-ahh roast.', 'Only thing you ever forged was a personality. And it cracked.', 'Your anvil got more emotional range than you.'],
+    librarian: ['You read every book in here and still ain\'t got one good line.', 'Your whole life is a footnote, {name}.', 'Even the books close when they see you comin.'],
+    cleric: ['You pray every night and the sky still leaves you on read.', 'Bro blesses the whole village and it STILL didn\'t help your face.', 'Even the Shades skip your house. Not scary enough.'],
+    shepherd: ['Your sheep got better hair AND better jokes.', 'Bro\'s only friends say "baa".', 'You count sheep for work AND to sleep. Get a hobby.'],
+    baker: ['You bake all day and still can\'t get a rise outta me.', 'Your bread got more shape than your argument.', 'Bro is the only thing in that bakery that never got roasted right. Till now.'],
+    fisher: ['Only thing you ever caught is feelings. Nobody returned em.', 'Fish see you and jump ON the hook to get away.', 'You smell like low tide and bad decisions.'],
+    kid: ['Go to bed, it\'s past your bedtime.', 'Your mom still cuts the crust off your bread.', 'You lost a race to a chicken. I watched.'],
+    any: ['{name}? Even your name sounds like a sneeze.', 'You talk big for someone who\'s lived in the same tiny house since birth.', 'You got a whole village and nobody laughs at your jokes. Including you.',
+      'Your house got one window and it\'s STILL too much view of you.', 'Bro peaked at "villager". There\'s no level two for you.', 'I\'ve seen better comebacks from a respawn screen.'],
+    cave: ['You think fire is magic, {name}.', 'You count to two and need a nap.', 'Your cave painting look like a sneeze.', 'Mammoth laugh at YOU. I hear it.'],
+    adv: ['Your firmware\'s older than the moon, {name}.', 'You need an update just to blink.', 'Bold talk from someone running on a potato battery.', 'Even your AI assistant muted you.'],
+  },
+  mid: ['Nah, YOU ugly.', 'Okay and? Your mom.', 'Says the one with a unibrow.', 'At least I can leave this village.', 'You smell like a barn. Not even a nice barn.', 'Who asked though?', 'That\'s cap and you know it.'],
+  weak: ['Um... no u.', 'That\'s... rude?', 'I\'m telling.', '...', 'Wow. Okay.', 'Your shoes are untied. Wait, you don\'t have shoes.', 'I know you are but what am I?', 'Uhh... cool shirt. Wait no.'],
+};
+const ROAST_REACT = {
+  fire: ['OHHHHH-', '...nah that was personal.', '*stares at the ground for a sec*', 'Okay who TOLD you that?!', 'Bro... I gotta sit down.', 'You did NOT just say that. You did. Wow.'],
+  mid: ['Mid. Next.', 'Eh. Seen better.', 'That\'s it? Okay.', 'Mmm. Lukewarm. Like your bath water.'],
+  weak: ['HAHAHA. That\'s your comeback?', 'Lil bro said "no u".', 'Weak ahh comeback.', 'I\'m cryin. Not hurt. LAUGHIN.', 'Somebody write that down. Worst comeback ever.'],
+};
+const CROWD = {
+  fire: ['OOOOOOH!', 'He got COOKED!', 'Somebody call a cleric!', 'NAH NAH NAH!', 'Ice cold!', 'That\'s gonna leave a mark!'],
+  weak: ['Booo!', 'Ha! Weak!', 'Get off the stage!', 'Lil bro tried it.', 'Yikes.'],
+  win: ['The NEW roast champ!', 'They ate. They left no crumbs.', 'Respect. Massive respect.'],
+  lose: ['GET OUT!', 'Back to the tutorial!', 'They got washed!'],
+  fight: ['FIGHT! FIGHT! FIGHT!', 'Get em!', 'Ooh it\'s goin DOWN!', 'My money\'s on the villager!'],
+};
+const CROWD_CAVE = { fire: ['OOOOG!', 'BURN! Like fire!', 'HA HA HA!'], weak: ['Boo. Boo boo.', 'Weak words.'], win: ['New big talker!'], lose: ['Ha! Lose!'] };
+const CROWD_ADV = { fire: ['Critical hit!', 'Emotional damage registered.', 'That\'s a ratio.'], weak: ['Error: comeback not found.', 'Lag detected.'], win: ['New high score!'], lose: ['Game over, primitive.'] };
+// ----- Jokes, by civilisation -----
+const JOKES = [
+  ['Why did the creeper cross the road?', 'To get to the other... SSSSSSIDE. *BOOM*'], ['What do you call a sheep with no legs?', 'A cloud. Fluffy and useless, like my cousin.'],
+  ['Why don\'t Shades go to parties?', 'They always end up ghosting.'], ['What\'s a villager\'s favourite exercise?', 'Running away from you. Ha! ...okay that one\'s real.'],
+  ['How do you make a tissue dance?', 'Put a little boogie in it. My kid told me that one. I hate it.'], ['Why did the pickaxe break up with the shovel?', 'It needed space. And diamonds.'],
+  ['What do you call a cow at the edge of the world?', 'Udderly lost.'], ['Why was the chicken kicked out of the village?', 'Too many bad yolks.'],
+];
+const JOKES_CAVE = [['Why mammoth not hide in tree?', 'Because he VERY GOOD at it. HA. HA HA.'], ['What rock say to other rock?', 'Nothing. Rock no talk. HAAAA.'], ['Knock knock.', 'Who there? ...What is door? HAHA!']];
+const JOKES_ADV = [['How many engineers does it take to change a lightbulb?', 'None. That\'s a hardware problem.'], ['Why did the robot go on holiday?', 'To recharge. *beep* That is my laugh.'], ['What do you call a primitive with a pickaxe?', 'A pioneer. Of disappointment. Hah.']];
+// ----- What they think of a neighbour, by the neighbour's personality and their own -----
+const GOSSIP = {
+  grumpy: ['{who}? Grumpiest {title} alive. Yelled at a cloud yesterday. The cloud left.', '{who} hasn\'t smiled since the Great Thunderstorm.'],
+  cheerful: ['{who}? Sweetest soul. TOO sweet. Nobody\'s that happy. What are they hiding?', '{who} said good morning to a rock. Twice.'],
+  nervous: ['{who} sleeps with eleven lanterns. ELEVEN.', '{who} screamed at their own shadow last week. Lost, too.'],
+  dramatic: ['{who} fainted at a sunset. On purpose.', '{who} calls every Tuesday "a day of destiny".'],
+  philosopher: ['{who} stared at a block for three hours. Said it "stared back".', 'Ask {who} the time and you get a lecture about what time IS.'],
+  gossip: ['{who}? Biggest mouth in town. Don\'t tell them anything. ...Unlike me.', '{who} knows everybody\'s business except their own.'],
+  sleepy: ['{who} fell asleep mid-sentence. In MY house. Still there, I think.', '{who} once napped through a Shade attack. Woke up and asked for breakfast.'],
+  braggart: ['{who} says they out-ran a Thornback. Backwards. I saw them trip over a carrot.', '{who} signs autographs nobody asked for.'],
+};
+const REL_HI = {
+  love: ['There they are! My favourite person in the whole biome!', 'Ayyy, it\'s you! Come here, come here!', 'My day just got better.'],
+  like: ['Oh hey, it\'s you. Good to see ya.', 'Back again? Can\'t stay away, huh?'],
+  dislike: ['Oh. You.', 'Mm. What now.', 'Keep it short.'],
+  hate: ['Don\'t even look at me.', 'I remember everything you did.'],
+};
+// ----- Fighting back: some folk throw hands when you hit them -----
+const FIGHT = {
+  0: { start: ['Oh you wanna FIGHT? Let\'s GO!', 'Bet. Square up!', 'That\'s it. Hands up, buddy!', 'You picked the WRONG {title}!'],
+    hit: ['How\'d THAT feel?', 'POW! Weak ahh defence!', 'Sit DOWN!', 'Again? AGAIN?!', 'That\'s for the punch!'],
+    quit: ['...Okay. Okay we even now.', 'Alright, I\'m tired. Don\'t try me again.', 'And STAY humble.'], sorry: ['...Fine. Truce. But I won.', 'Apology accepted. Barely.'] },
+  1: { start: ['YOU HIT GROK? GROK HIT BACK!', 'FIGHT! FIGHT!', 'UGH! Me bonk you!'], hit: ['BONK!', 'HA! Me strong!', 'UGH UGH!'], quit: ['Me tired. Fight done.', 'Hmph. Me win.'], sorry: ['Ok. No more bonk.'] },
+  2: { start: ['Self-defence protocol: ENGAGED.', 'Combat mode online. You asked for this.', 'Countermeasures deployed!'], hit: ['Direct hit!', 'Calculated.', 'Damage dealt: deserved.'], quit: ['Threat neutralised. Standing down.', 'Combat mode offline.'], sorry: ['Apology logged. Hostilities ceased.'] },
+};
+const FIGHTY = { braggart: 0.9, grumpy: 0.8, dramatic: 0.6, gossip: 0.3, cheerful: 0.2, philosopher: 0.2, sleepy: 0.15, nervous: 0 };
+const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 export class Talk {
   constructor(ctx) {
     this.ctx = ctx; this.state = { quests: {}, met: {}, flags: {} };
@@ -209,11 +278,13 @@ export class Talk {
     this.mob = m; this.pr = pr; m.talkT = 1e9; m.state = 'talk';
     this.ctx.releasePointer(); this.open = true; this.el.classList.remove('hidden');
     if (m.type === 'alien') { const n = this.withBlunt(this.ctx.alienTree(m, pr, this)); m.react = { kind: 'wave', t: 0, dur: 2 }; this.go(n); return; } // he waves you over
+    if (m.fightT > 0) { this.go(this.fightTalk(m, pr)); return; }
     if (m.scaredT > 0) { this.go(this.refuse(m, pr)); return; }
     const T = this.voice(pr), met = this.state.met[m.vid];
     this.state.met[m.vid] = (met || 0) + 1;
     let hi = met ? T.hi[(met + pr.h) % T.hi.length] : `${T.hi[pr.h % T.hi.length]} ${pr.civ === 1 ? `Me ${pr.name}. Me ${pr.title.toLowerCase()}.` : `I'm ${pr.name}, the ${pr.title.toLowerCase()} here.`}`;
     if (m.hits && performance.now() - (m.hitAt || 0) < 300000) hi = this.pick(ROAST.grudge) + ' ' + hi;
+    else if (met && pr.civ === 0) { const r = this.rel(m); if (r >= 5) hi = this.pick(REL_HI.love); else if (r >= 2) hi = this.pick(REL_HI.like) + ' ' + hi; else if (r <= -5) hi = this.pick(REL_HI.hate); else if (r <= -2) hi = this.pick(REL_HI.dislike); }
     this.go(this.villagerHub(hi.replace('{prof}', pr.title.toLowerCase())));
   }
   // Too scared (or too angry) to talk or trade. Saying sorry calms them down a little faster.
@@ -223,6 +294,14 @@ export class Talk {
     return { text: this.pick(frightened ? L.scared : L.angry), opts: [
       { label: 'I\'m sorry.', go: () => { m.scaredT = Math.max(0, m.scaredT - 15); return { text: this.pick(L.sorry), opts: [{ label: 'Okay.', go: () => null }] }; } },
       { label: '(Leave them alone)', go: () => null },
+    ] };
+  }
+  // Mid-fight: you can say sorry and they lower their fists.
+  fightTalk(m, pr) {
+    const L = FIGHT[pr.civ] || FIGHT[0];
+    return { text: this.pick(['You wanna talk NOW? Hands up!', 'Oh, NOW you wanna chat?', pr.civ === 2 ? 'Negotiation mid-combat? Unusual.' : 'Talk with your fists!']), opts: [
+      { label: 'Okay okay, I\'m sorry!', go: () => { m.fightT = 0; m.scaredT = 0; m.state = 'idle'; this.bump(m, 1); this.crowd(m, 'weak'); return { text: this.pick(L.sorry), opts: [{ label: 'Truce.', go: () => null }] }; } },
+      { label: '(Keep fighting)', go: () => null },
     ] };
   }
   // Cave folk and advanced folk have their own voices; village folk talk by personality.
@@ -238,6 +317,9 @@ export class Talk {
       { label: 'What\'s your story?', go: () => ({ text: T.story + ' ' + T.prof, opts: [{ label: 'Back', go: () => this.villagerHub(this.pick(['Anything else?', 'What else?', 'Hm?'])) }] }) },
       { label: q && q.state === 'active' ? `About "${q.title}"…` : q && q.state === 'done' ? 'Need anything else?' : 'Need any help?', go: () => this.questNode() },
       { label: 'Heard any rumors?', go: () => ({ text: this.rumor(), opts: [{ label: 'Interesting…', go: () => this.villagerHub(this.pick(['Anything else?', 'So, yeah.', 'Mhm.'])) }] }) },
+      { label: 'Roast battle!', go: () => this.roastBattle() },
+      { label: 'Tell me a joke.', go: () => this.joke() },
+      { label: 'What do you think of the neighbours?', go: () => this.neighbour() },
       { label: 'Roast me.', go: () => ({ text: this.roast(this.mob, true), opts: [{ label: 'Damn. Okay.', go: () => this.villagerHub(this.pick(['Hey, you asked.', 'Love you though.', 'Don\'t cry, it\'s a joke. Mostly.'])) }, { label: 'Your face though.', go: () => this.villagerHub(this.pick(['...okay that one hurt.', 'Oh you got jokes now?', 'Wow. In front of my whole village?'])) }] }) },
       { label: 'Bye.', go: () => { this.ctx.say(this.mob, T.bye); return null; } },
     ];
@@ -263,7 +345,7 @@ export class Talk {
       return { text: `${what}? You did it!`, opts: [{ label: q.item ? 'Here you go.' : 'Done and done.', go: () => {
         if (q.item) this.ctx.take(q.item, q.n);
         for (const [id, n] of Q.reward) this.ctx.give(id, n);
-        q.state = 'done'; this.ctx.questSound(true); this.ctx.toast(`Quest complete: ${q.title}!`);
+        q.state = 'done'; this.bump(m, 4); this.ctx.questSound(true); this.ctx.toast(`Quest complete: ${q.title}!`);
         return { text: Q.thanks, opts: [back] };
       } }] };
     }
@@ -386,6 +468,63 @@ export class Talk {
     return node;
   }
 
+  // ----- how much they like you: quests, roast battles and kindness up, punches down -----
+  rel(m) { return ((this.state.rel || {})[m.vid]) || 0; }
+  bump(m, d) { if (!m || !m.vid) return; const R = this.state.rel = this.state.rel || {}; R[m.vid] = Math.max(-10, Math.min(10, (R[m.vid] || 0) + d)); }
+  // Does this person throw hands when you hit them? Fixed per person, from who they are.
+  fightsBack(m) {
+    if (m.type !== 'villager' || m.prof === 'kid' || m.kid) return false;
+    const pr = this.profile(m), p = pr.civ === 1 ? 0.8 : pr.civ === 2 ? 0.5 : FIGHTY[pr.trait] ?? 0.3;
+    return ((pr.h >>> 13) % 100) / 100 < p;
+  }
+  fightLine(m, kind) { const pr = this.profile(m), L = FIGHT[pr.civ] || FIGHT[0]; return this.pick(L[kind] || L.hit).replace('{title}', pr.title.toLowerCase()); }
+  // Nearby folk react out loud to what just happened (roast battle, a fight).
+  crowd(m, kind) {
+    if (!this.ctx.nearby) return;
+    const civ = this.profile(m).civ, L = (civ === 1 ? CROWD_CAVE : civ === 2 ? CROWD_ADV : CROWD)[kind] || CROWD[kind];
+    this.ctx.nearby(m, 14).slice(0, 3).forEach((n, i) => setTimeout(() => this.ctx.say(n, this.pick(L)), 250 + i * 350 + Math.random() * 200));
+  }
+  joke() {
+    const pr = this.pr, L = pr.civ === 1 ? JOKES_CAVE : pr.civ === 2 ? JOKES_ADV : JOKES;
+    this.jokeI = ((this.jokeI ?? pr.h) + 1) % L.length; const [a, b] = L[this.jokeI];
+    return { text: a, opts: [{ label: pr.civ === 1 ? 'What?' : 'I dunno, what?', go: () => { setTimeout(() => this.ctx.blip(this.mob, true), 300); return { text: b, opts: [
+      { label: 'HAHA!', go: () => { this.bump(this.mob, 1); return this.villagerHub(this.pick(['See? I\'m hilarious.', 'I got a million of em.', pr.civ === 1 ? 'HA! Grok funny!' : 'Finally, an audience.'])); } },
+      { label: '*groan*', go: () => this.villagerHub(this.pick(['Tough crowd.', 'Your loss.', 'You\'ll laugh later. In bed. Alone.'])) },
+    ] }; } }] };
+  }
+  // What they think of someone else in town.
+  neighbour() {
+    const m = this.mob, others = this.ctx.nearby ? this.ctx.nearby(m, 40).filter(n => n.type === 'villager') : [];
+    if (!others.length) return { text: this.pick(['Who? Nobody lives near me. That\'s how I like it.', 'Everyone\'s out. Peace and quiet!']), opts: [{ label: 'Back', go: () => this.villagerHub('Anything else?') }] };
+    const n = others[Math.floor(Math.random() * others.length)], o = this.profile(n), pr = this.pr;
+    const t = this.pick(GOSSIP[o.trait] || GOSSIP.gossip).replace(/\{who\}/g, o.name).replace('{title}', o.title.toLowerCase());
+    const pre = pr.civ === 1 ? 'Hrm. ' : pr.civ === 2 ? 'Accessing file... ' : pr.trait === 'gossip' ? 'Ooh, sit DOWN. ' : pr.trait === 'grumpy' ? 'Ugh. ' : '';
+    return { text: pre + t, opts: [{ label: 'Ask about someone else', go: () => this.neighbour() }, { label: 'Back', go: () => this.villagerHub(this.pick(['You didn\'t hear it from me.', 'Anyway!', 'Don\'t repeat that.'])) }] };
+  }
+  // Roast battle: three rounds. Fire comebacks score 2, mid 1, weak 0. Four or more and you win.
+  roastBattle(round = 1, score = 0, react = '') {
+    const m = this.mob, pr = this.pr;
+    if (round > 3) {
+      const win = score >= 4, close = score === 3;
+      this.bump(m, win ? 2 : close ? 1 : 0); this.crowd(m, win ? 'win' : 'lose');
+      if (win) { const k = 'roastwin:' + m.vid; this.state.flags.roastWins = (this.state.flags.roastWins || 0) + 1;
+        if (!this.state.flags[k]) { this.state.flags[k] = 1; const g = GIFTS[m.prof] || IT.APPLE; this.ctx.give(g, 1); this.ctx.toast(`${pr.name} gave you ${this.ctx.nameOf(g)} for winning the roast battle!`); }
+        this.ctx.questSound(true); }
+      const verdict = win ? this.pick(['...Okay. You won. I\'m goin home to rethink my whole life.', 'Respect. You cooked me. I\'m well done.', 'Alright alright! You win! Take this and leave my dignity alone.'])
+        : close ? this.pick(['Draw. Barely. Don\'t get cocky.', 'Not bad. Not good. But not bad.']) : this.pick(['HA! Get outta here, lil bro. Practice on a chicken first.', 'Undefeated! Somebody bring me a crown!', 'That was too easy. Next!']);
+      return { text: (react ? react + ' ' : '') + verdict + ` (Score: ${score}/6)`, opts: [{ label: 'Rematch!', go: () => this.roastBattle() }, { label: 'Back', go: () => this.villagerHub(win ? 'You still ugly though.' : 'Anything else, champ? Not you. Me. I\'m champ.') }] };
+    }
+    const intro = round === 1 ? (pr.civ === 1 ? 'ROAST BATTLE! Me go first! ' : pr.civ === 2 ? 'Initiating roast battle. Round one. ' : 'Oh you wanna battle? Bet. Round one. ') : `${react} Round ${round}. `;
+    const C = COMEBACK, civ = pr.civ;
+    const fire = this.pick(civ === 1 ? C.fire.cave : civ === 2 ? C.fire.adv : [...(C.fire[pr.prof] || []), ...C.fire.any]).replace(/\{name\}/g, pr.name);
+    const opts = shuffle([[fire, 2], [this.pick(C.mid), 1], [this.pick(C.weak), 0]]).map(([label, pts]) => ({ label, go: () => {
+      const kind = pts === 2 ? 'fire' : pts === 1 ? 'mid' : 'weak';
+      if (kind !== 'mid') this.crowd(m, kind);
+      if (kind === 'fire') m.react = { kind: 'facepalm', t: 0, dur: 1.6 };
+      return this.roastBattle(round + 1, score + pts, this.pick(ROAST_REACT[kind]));
+    } }));
+    return { text: intro + this.roast(m, true), opts };
+  }
   // ----- engine -----
   go(node) {
     if (!node) { this.close(); return; }

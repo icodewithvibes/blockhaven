@@ -36,13 +36,29 @@ function showHomeScreenTip() {
   }
 }
 
+// iPhone Safari ignores user-scalable=no: a quick double tap (double-tap jump to fly!) or a pinch zooms the page in,
+// and the game ends up cropped to a corner of the screen. Swallow those gestures over the game, and if Safari zoomed
+// anyway, the next frames keep re-checking the size.
+const GAME_AREA = '#touchUI, canvas, #hud, #emoteWheel, #crosshair, #bubbles';
 export class Touch {
+  noZoom() {
+    let last = 0;
+    document.addEventListener('touchend', e => {
+      const now = performance.now();
+      if (now - last < 400 && e.target.closest && e.target.closest(GAME_AREA)) e.preventDefault();
+      last = now;
+    }, { passive: false });
+    document.addEventListener('dblclick', e => e.preventDefault(), { passive: false });
+    for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, e => e.preventDefault(), { passive: false });
+    document.addEventListener('touchmove', e => { if (e.touches.length > 1 || (e.scale !== undefined && e.scale !== 1)) e.preventDefault(); }, { passive: false });
+  }
   constructor(act) {
     this.act = act;
     this.enabled = isTouchDevice();
     this.move = { fwd: 0, strafe: 0, jump: false, sneak: false, sprint: false };
     this.stick = null; this.looks = new Map(); this.held = new Map();
     this.sneakOn = false; this.lastJump = 0; this.shown = false;
+    this.noZoom();
     this.build();
     this.setSize(Math.max(0, SIZES.indexOf(localStorage.getItem('bh_touchSize') || 'S')));
     const fsChange = () => { const b = this.ui.querySelector('.tfull'); b.textContent = isFullscreen() ? '🗗' : '⛶'; };
@@ -68,7 +84,7 @@ export class Touch {
     ui.innerHTML = `
       <div class="tstick hidden"><div class="tknob"></div></div>
       <div class="tstick-ghost">MOVE</div>
-      <div class="ttop">${btn('pause', '⏸')}${btn('inv', '🎒')}${btn('chat', '💬')}${btn('cam', '🎥')}${btn('map', '🗺')}${btn('transform', '⇪', 'tform hidden')}${btn('fly', '🕊', 'tfly hidden')}${btn('full', '⛶', 'tfull')}${btn('size', 'S', 'tsize')}</div>
+      <div class="ttop">${btn('pause', '⏸')}${btn('inv', '🎒')}${btn('chat', '💬')}${btn('cam', '🎥')}${btn('map', '🗺')}${btn('emote', '😀')}${btn('transform', '⇪', 'tform hidden')}${btn('fly', '🕊', 'tfly hidden')}${btn('full', '⛶', 'tfull')}${btn('size', 'S', 'tsize')}</div>
       <div class="tpad">
         ${btn('use', '✋<small>USE</small>', 'tuse')}
         ${btn('break', '⛏<small>BREAK</small>', 'tbreak')}
@@ -160,6 +176,7 @@ export class Touch {
       case 'chat': a.chat(); break;
       case 'cam': a.camera(); break;
       case 'map': a.map(); break;
+      case 'emote': if (a.emotes) a.emotes(); break;
       case 'full': toggleFullscreen(); break;
       case 'size': this.setSize((this.size + 1) % SIZES.length, true); break;
       case 'transform': a.transform(); break;
