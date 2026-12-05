@@ -24,6 +24,7 @@ import { DomainRift } from './domain.js';
 import { Watchers } from './watchers.js';
 import { Ambient } from './ambient.js';
 import { Pad, glyph } from './gamepad.js';
+import { Touch } from './touch.js';
 import { chestLoot, doomPos, ITEM_DOOM_SHARD, structuresIn, villagePlan, inVillage } from './structures.js';
 import { hash3 } from './noise.js';
 import { Talk } from './talk.js';
@@ -791,7 +792,7 @@ function updateInteraction(dt) {
   selBox.visible = !!hit && G.state === 'playing';
   if (hit) selBox.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
   G.breakCD -= dt; G.placeCD -= dt;
-  const locked = !!document.pointerLockElement || G.testInput || pad.active;
+  const locked = !!document.pointerLockElement || G.testInput || pad.active || tc.active;
   const mh = powerCtx.mobRay(eyePos(tmpV), lookDir(dirV), 4.5);
   const mobFirst = mh && (!hit || mh.dist < eyePos(new THREE.Vector3()).distanceTo(new THREE.Vector3(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5)) - 0.4);
   if (mobFirst) selBox.visible = false;
@@ -943,15 +944,40 @@ const pad = new Pad({
 });
 const clampAxis = v => Math.max(-1, Math.min(1, v));
 function withPad(inp) {
-  if (!pad.active) return inp;
-  const m = pad.move;
-  return { fwd: clampAxis(inp.fwd + m.fwd), strafe: clampAxis(inp.strafe + m.strafe), jump: inp.jump || m.jump, sneak: inp.sneak || m.sneak, sprint: inp.sprint || m.sprint };
+  for (const src of [pad, tc]) {
+    if (!src.active) continue;
+    const m = src.move;
+    inp = { fwd: clampAxis(inp.fwd + m.fwd), strafe: clampAxis(inp.strafe + m.strafe), jump: inp.jump || m.jump, sneak: inp.sneak || m.sneak, sprint: inp.sprint || m.sprint };
+  }
+  return inp;
 }
+// Touch screens (js/touch.js): joystick, drag-to-look and thumb buttons; hidden while a controller is in use.
+const tc = new Touch({
+  padActive: () => pad.active,
+  playing: () => G.state === 'playing' && isNoScreen() && !talk.open,
+  player: () => G.player, sens: () => settings.sens, invertY: () => settings.invertY,
+  setBreak: v => { G.mouseL = v; if (v) G.breakCD = 0; },
+  setPlace: v => { G.mouseR = v; if (v) G.placeCD = 0; },
+  tapUse: () => { G.mouseR = true; G.placeCD = 0; setTimeout(() => { G.mouseR = false; }, 140); },
+  slot: i => { if (i >= 0 && i < 9) selectSlot(i); },
+  abilityDown: s => (s === 4 && powers.kit.forms ? powers.transform() : powers.press(s)), abilityUp: s => powers.release(s),
+  toggleFly: () => { if (G.mode === 'creative' || G.player.canFly) { G.player.flying = !G.player.flying; G.player.vel.y = 0; } },
+  canFly: () => G.mode === 'creative' || !!G.player.canFly,
+  hasForms: () => !!(powers.kit && powers.kit.forms),
+  pause: () => { if (document.pointerLockElement) { G.expectUnlock = true; document.exitPointerLock(); } openPause(); },
+  inventory: () => openInventory(),
+  chat: () => openChat(''),
+  camera: () => cycleCamera(),
+  map: () => { minimap.big = !minimap.big; minimap.setSize(); minimap.center = null; },
+  transform: () => powers.transform(),
+  closeInv: () => { closeInventory(false); $('clickToPlay').classList.add('hidden'); },
+  hideClickToPlay: () => { const c = $('clickToPlay'); if (!c.classList.contains('hidden')) c.classList.add('hidden'); },
+});
 if (!HTMLCanvasElement.prototype.requestPointerLock) { const t = document.querySelector('#clickToPlay b'), s = document.querySelector('#clickToPlay p'); if (t) t.textContent = '🎮 Press any button on your controller'; if (s) s.textContent = 'Options opens the menu'; }
 let lastW = 0, lastSpace = 0, wheelAcc = 0;
 function lockPointer() {
   if (G.state !== 'playing') return;
-  if (pad.active) { $('clickToPlay').classList.add('hidden'); if (!canvas.requestPointerLock) return; }
+  if (pad.active || tc.active) { $('clickToPlay').classList.add('hidden'); if (!canvas.requestPointerLock || tc.active && !matchMedia('(pointer: fine)').matches) return; }
   resumeAudio();
   // Ask for raw mouse input (no Windows pointer acceleration, and none of the sudden jumps accelerated
   // input gets in Chrome). Browsers that can't do raw input fall back to a normal lock.
@@ -1837,10 +1863,10 @@ function frame(now) {
     if (G.dim !== 'space') w.update(p.pos.x, p.pos.z, 5);
   }
 
-  pad.update(dt);
+  pad.update(dt); tc.update(dt);
   if (G.state === 'playing' || G.state === 'dead') {
     G.time = (G.time + dt / 900) % 1;
-    const active = G.state === 'playing' && (document.pointerLockElement === canvas || G.testInput || pad.active);
+    const active = G.state === 'playing' && (document.pointerLockElement === canvas || G.testInput || pad.active || tc.active);
     const input = arena.filterInput(active ? (G.testKeys || withPad(readInput())) : { fwd: 0, strafe: 0, jump: false, sneak: false, sprint: false });
     arena.update(dt);
     if (G.state === 'playing') ufos.drive(dt, input); // walking around inside a UFO, or flying one
@@ -1957,6 +1983,17 @@ const HEART = (() => {
 // ---------------- Guide ----------------
 const GUIDE = {
   Journey: () => journey.guideHTML(),
+  '📱 Touch': () => `<h3>Playing on a phone or tablet</h3><p>Turn your phone sideways. For full screen on iPhone, tap Share → Add to Home Screen and open the game from that icon.</p>
+    <table class="padtable">
+      <tr><td>Left thumb</td><td>A joystick appears wherever you touch the left side. Push it all the way forward to sprint.</td></tr>
+      <tr><td>Right thumb</td><td>Drag to look around. <b>Tap</b> to place blocks and use doors, beds, chests or talk to villagers. <b>Touch and hold</b> to break blocks and attack.</td></tr>
+      <tr><td>⤒ Jump</td><td>Jump and swim up. Double-tap to fly (Creative, or heroes who fly).</td></tr>
+      <tr><td>⛏ Break · ✋ Use</td><td>Hold these too if you prefer buttons to taps.</td></tr>
+      <tr><td>⇩ Sneak</td><td>Tap to sneak, tap again to stand. Flying: sneak goes down.</td></tr>
+      <tr><td>Hotbar</td><td>Tap a slot to hold it. Hero ability tiles above it: tap (or hold) to use.</td></tr>
+      <tr><td>Top row</td><td>⏸ Pause · 🎒 Inventory · 💬 Chat · 🎥 Camera · 🗺 Big map · ⇪ Transform · 🕊 Fly</td></tr>
+      <tr><td>Inventory</td><td>Tap to pick up and put down. Touch and hold a slot to split a stack. ✕ in the corner closes it.</td></tr>
+    </table><p>Connect a PS5 controller any time and the touch buttons step aside.</p>`,
   '🎮 Controller': () => {
     const row = (b, t) => `<tr><td>${b}</td><td>${t}</td></tr>`;
     return `<h3>PS5 DualSense (and other controllers)</h3><p>Pair it in your phone's or computer's Bluetooth settings (hold PS + Create until the light flashes), then press any button. The key hints change to PlayStation buttons while you play with it.</p>
@@ -2284,5 +2321,5 @@ function updateSpaceHud() {
 
 // ---------------- Boot ----------------
 applySettings();
-window.__bh.pad = pad; window.__bh.setSkin = (c, slim) => setMySkin(c, !!slim, false); window.__bh.powers = powers; window.__bh.bosses = bosses; window.__bh.watchers = watchers; window.__bh.sky = sky; window.__bh.lootChest = lootChest; window.__bh.mobs = mobs; window.__bh.fx = fx; window.__bh.localModel = localModel; window.__bh.openInventory = openInventory; window.__bh.surv = surv; window.__bh.talk = talk; window.__bh.talkTo = m => talkTo(m); window.__bh.switchDim = switchDim; window.__bh.spaceView = spaceView; window.__bh.ufos = ufos; window.__bh.craftGrid = craftGrid; window.__bh.setMask = setMask; window.__bh.doomBolt = doomBolt; window.__bh.rift = rift; window.__bh.useAltar = useAltar; window.__bh.clickSlot = (k, b, sh) => { clickSlot(k, b, sh); G.inv.touch(); renderInventory(); };
+window.__bh.pad = pad; window.__bh.tc = tc; window.__bh.setSkin = (c, slim) => setMySkin(c, !!slim, false); window.__bh.powers = powers; window.__bh.bosses = bosses; window.__bh.watchers = watchers; window.__bh.sky = sky; window.__bh.lootChest = lootChest; window.__bh.mobs = mobs; window.__bh.fx = fx; window.__bh.localModel = localModel; window.__bh.openInventory = openInventory; window.__bh.surv = surv; window.__bh.talk = talk; window.__bh.talkTo = m => talkTo(m); window.__bh.switchDim = switchDim; window.__bh.spaceView = spaceView; window.__bh.ufos = ufos; window.__bh.craftGrid = craftGrid; window.__bh.setMask = setMask; window.__bh.doomBolt = doomBolt; window.__bh.rift = rift; window.__bh.useAltar = useAltar; window.__bh.clickSlot = (k, b, sh) => { clickSlot(k, b, sh); G.inv.touch(); renderInventory(); };
 initSkin().then(() => { refreshTitle(); refreshPowerUI(); showScreen('scrTitle'); requestAnimationFrame(frame); });

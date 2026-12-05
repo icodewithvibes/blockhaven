@@ -323,3 +323,65 @@ body.pad kbd:has(.pg) { background: none !important; border: 0 !important; box-s
   background: rgba(10, 10, 16, .82); border: 2px solid #000; padding: 6px 14px; font-size: 15px; white-space: pre; display: flex; gap: 6px; align-items: center; }
 #padHints.hidden { display: none; }
 .padtable { border-collapse: collapse; margin: 4px 0 10px; } .padtable td { padding: 4px 10px 4px 0; vertical-align: middle; } .padtable td:first-child { white-space: nowrap; font-size: 20px; }
+
+/* ---- touch controls (phones / tablets) ---- */
+#touchUI { position: fixed; inset: 0; z-index: 11; display: none; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+#touchUI.on { display: block; }
+body.touch #hud { z-index: 12; }
+body.touch #hotbar .slot, body.touch #abilityBar .ab { pointer-events: auto; touch-action: none; }
+body.touch #abilityBar .ab.tdown { transform: scale(.92); filter: brightness(1.4); }
+body.touch, body.touch * { -webkit-tap-highlight-color: transparent; }
+body.touch canvas, body.touch #hud { touch-action: none; }
+.tstick { position: fixed; width: 124px; height: 124px; margin: -62px 0 0 -62px; border-radius: 50%; background: rgba(255,255,255,.08); border: 3px solid rgba(255,255,255,.35); pointer-events: none; }
+.tstick.hidden { display: none; }
+.tknob { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; background: rgba(255,255,255,.55); border: 2px solid rgba(0,0,0,.5); box-shadow: 0 2px 8px rgba(0,0,0,.4); }
+.tstick-ghost { position: fixed; left: max(28px, env(safe-area-inset-left)); bottom: 34px; width: 110px; height: 110px; border-radius: 50%; border: 3px dashed rgba(255,255,255,.22);
+  display: grid; place-items: center; color: rgba(255,255,255,.35); font-size: 12px; pointer-events: none; }
+#touchUI.sticking .tstick-ghost { display: none; }
+.tbtn { position: relative; border: 2px solid rgba(0,0,0,.7); background: rgba(20,20,28,.5); color: #fff; font-size: 22px; line-height: 1; border-radius: 50%;
+  box-shadow: inset 0 0 0 2px rgba(255,255,255,.22); display: grid; place-items: center; padding: 0; touch-action: none; text-shadow: 1px 1px 0 #000; }
+.tbtn small { display: block; font-size: 9px; letter-spacing: .5px; margin-top: 2px; opacity: .85; }
+.tbtn.tdown { background: rgba(255,255,255,.35); transform: scale(.94); }
+.tbtn.on { background: rgba(80,160,255,.55); }
+.tbtn.hidden { display: none; }
+.ttop { position: fixed; top: max(8px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: flex; gap: 8px; }
+.ttop .tbtn { width: 44px; height: 44px; font-size: 20px; border-radius: 10px; }
+.tpad { position: fixed; right: max(18px, env(safe-area-inset-right)); bottom: 22px; width: 190px; height: 190px; }
+.tpad .tbtn { position: absolute; }
+.tjump { right: 0; bottom: 0; width: 84px; height: 84px; font-size: 30px; }
+.tbreak { right: 92px; bottom: 6px; width: 70px; height: 70px; background: rgba(150,40,40,.5); }
+.tuse { right: 14px; bottom: 96px; width: 70px; height: 70px; background: rgba(40,120,60,.5); }
+.tsneak { right: 104px; bottom: 96px; width: 56px; height: 56px; font-size: 18px; }
+/* keep the HUD clear of the thumbs on small screens */
+body.touch #modeTag, body.touch #invHint, body.touch #minimapKey { display: none; }
+body.touch #minimap { right: auto !important; left: 10px; top: 10px; bottom: auto !important; transform: scale(.72); transform-origin: top left; }
+body.touch #questLog { top: 125px; }
+@media (max-height: 520px), (max-width: 700px) {
+  body.touch #bottom { transform: translateX(-50%) scale(.72); transform-origin: bottom center; bottom: 0; }
+  body.touch #journey { transform: scale(.75); transform-origin: top right; }
+  body.touch #questLog { transform: scale(.8); transform-origin: top left; top: 118px; }
+  body.touch #stats { display: none; }
+  .tpad { transform: scale(.88); transform-origin: bottom right; }
+  .ttop .tbtn { width: 40px; height: 40px; font-size: 18px; }
+}
+/* phone held upright: nudge them to turn it */
+#rotateHint { display: none; }
+@media (orientation: portrait) and (max-width: 600px) {
+  body.touch #touchUI.on ~ #rotateHint { display: block; position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 13; pointer-events: none;
+    background: rgba(0,0,0,.6); padding: 6px 12px; font-size: 13px; border: 2px solid #000; }
+}
+/* bigger tap targets in menus on touch screens */
+body.touch .screen button { min-height: 40px; }
+body.touch #scrInv .slot { touch-action: none; }
+/* menus on a phone held sideways: shrink to fit and scroll if still too tall */
+@media (max-height: 520px) {
+  body.touch .screen { justify-content: safe center; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 8px 0; box-sizing: border-box; }
+  body.touch .screen > * { flex: none; }
+  body.touch #scrInv .panel.inv { zoom: .6; max-height: none; }
+  body.touch #scrPause .panel, body.touch #scrSettings .panel, body.touch #scrHelp .panel, body.touch #scrSkin > *, body.touch #scrNew .panel, body.touch #scrJoin .panel { zoom: .8; }
+  body.touch #scrTitle > * { zoom: .82; }
+}
+#tClose { display: none; }
+body.touch #scrInv:not(.hidden) ~ #tClose { display: grid; position: fixed; top: max(8px, env(safe-area-inset-top)); right: max(10px, env(safe-area-inset-right)); z-index: 25;
+  width: 46px; height: 46px; border-radius: 50%; font-size: 22px; }
+body.touch:not(.pad) #scrInv .panel.inv > p.muted.small:last-child { display: none; }
