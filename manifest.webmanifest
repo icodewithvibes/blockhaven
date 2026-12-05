@@ -1,0 +1,10 @@
+{
+  "name": "Blockhaven",
+  "short_name": "Blockhaven",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#1c140e",
+  "theme_color": "#1c140e"
+}

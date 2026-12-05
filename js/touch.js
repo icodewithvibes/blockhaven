@@ -9,7 +9,32 @@
 //   Inventory      tap to pick up / put down · touch and hold a slot to split a stack
 // Phones and tablets (main pointer is a finger). Laptops with touch screens switch over on their first real touch.
 const isTouchDevice = () => matchMedia('(pointer: coarse)').matches && (navigator.maxTouchPoints || 0) > 0;
-const STICK_R = 56;
+const STICK_R = 46;
+const SIZES = ['S', 'M', 'L'];
+const isFullscreen = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+const standalone = () => matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone === true;
+// Full screen: real fullscreen where the browser allows it (Android, iPad, desktop). iPhone Safari doesn't let
+// web pages go full screen, so there it explains the Home Screen trick, which opens the game with no browser bars.
+export function toggleFullscreen() {
+  const d = document, el = d.documentElement;
+  if (isFullscreen()) { (d.exitFullscreen || d.webkitExitFullscreen).call(d); return; }
+  const req = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (req) {
+    Promise.resolve(req.call(el, { navigationUI: 'hide' })).then(() => { try { screen.orientation.lock('landscape').catch(() => {}); } catch {} }).catch(showHomeScreenTip);
+    return;
+  }
+  showHomeScreenTip();
+}
+function showHomeScreenTip() {
+  if (standalone()) return;
+  let t = document.getElementById('fsTip');
+  if (!t) {
+    t = document.createElement('div'); t.id = 'fsTip';
+    t.innerHTML = `<b>Full screen on iPhone</b><ol><li>Tap the <b>Share</b> button <span class="shareic">⬆︎</span> in Safari</li><li>Choose <b>Add to Home Screen</b></li><li>Open Blockhaven from the new icon — it fills the whole screen</li></ol><button>Got it</button>`;
+    t.querySelector('button').onclick = () => t.remove();
+    document.body.appendChild(t);
+  }
+}
 
 export class Touch {
   constructor(act) {
@@ -19,10 +44,21 @@ export class Touch {
     this.stick = null; this.looks = new Map(); this.held = new Map();
     this.sneakOn = false; this.lastJump = 0; this.shown = false;
     this.build();
+    this.setSize(Math.max(0, SIZES.indexOf(localStorage.getItem('bh_touchSize') || 'S')));
+    const fsChange = () => { const b = this.ui.querySelector('.tfull'); b.textContent = isFullscreen() ? '🗗' : '⛶'; };
+    document.addEventListener('fullscreenchange', fsChange); document.addEventListener('webkitfullscreenchange', fsChange);
     if (this.enabled) document.body.classList.add('touch');
     // The first real touch anywhere switches touch controls on (covers laptops with touch screens too).
     addEventListener('touchstart', () => { if (!this.enabled) { this.enabled = true; document.body.classList.add('touch'); } }, { passive: true, capture: true });
     this.menuTaps();
+  }
+  // Size of the buttons, HUD and menus on a touch screen: S (default) / M / L.
+  setSize(i, say) {
+    this.size = i; const s = SIZES[i];
+    for (const x of SIZES) document.body.classList.toggle('tsize-' + x, x === s);
+    localStorage.setItem('bh_touchSize', s);
+    const b = this.ui.querySelector('.tsize'); if (b) b.textContent = s;
+    if (say) this.act.toast('Screen controls size: ' + ['Small', 'Medium', 'Large'][i]);
   }
   get active() { return this.enabled && !this.act.padActive(); }
 
@@ -32,7 +68,7 @@ export class Touch {
     ui.innerHTML = `
       <div class="tstick hidden"><div class="tknob"></div></div>
       <div class="tstick-ghost">MOVE</div>
-      <div class="ttop">${btn('pause', '⏸')}${btn('inv', '🎒')}${btn('chat', '💬')}${btn('cam', '🎥')}${btn('map', '🗺')}${btn('transform', '⇪', 'tform hidden')}${btn('fly', '🕊', 'tfly hidden')}</div>
+      <div class="ttop">${btn('pause', '⏸')}${btn('inv', '🎒')}${btn('chat', '💬')}${btn('cam', '🎥')}${btn('map', '🗺')}${btn('transform', '⇪', 'tform hidden')}${btn('fly', '🕊', 'tfly hidden')}${btn('full', '⛶', 'tfull')}${btn('size', 'S', 'tsize')}</div>
       <div class="tpad">
         ${btn('use', '✋<small>USE</small>', 'tuse')}
         ${btn('break', '⛏<small>BREAK</small>', 'tbreak')}
@@ -124,6 +160,8 @@ export class Touch {
       case 'chat': a.chat(); break;
       case 'cam': a.camera(); break;
       case 'map': a.map(); break;
+      case 'full': toggleFullscreen(); break;
+      case 'size': this.setSize((this.size + 1) % SIZES.length, true); break;
       case 'transform': a.transform(); break;
       case 'fly': a.toggleFly(); break;
     }
@@ -172,5 +210,6 @@ export class Touch {
     this.move.sneak = this.sneakOn;
     this.ui.querySelector('.tform').classList.toggle('hidden', !a.hasForms());
     this.ui.querySelector('.tfly').classList.toggle('hidden', !a.canFly());
+    this.ui.querySelector('.tfull').classList.toggle('hidden', standalone());
   }
 }

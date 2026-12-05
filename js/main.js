@@ -971,6 +971,7 @@ const tc = new Touch({
   map: () => { minimap.big = !minimap.big; minimap.setSize(); minimap.center = null; },
   transform: () => powers.transform(),
   closeInv: () => { closeInventory(false); $('clickToPlay').classList.add('hidden'); },
+  toast: m => toast(m),
   hideClickToPlay: () => { const c = $('clickToPlay'); if (!c.classList.contains('hidden')) c.classList.add('hidden'); },
 });
 if (!HTMLCanvasElement.prototype.requestPointerLock) { const t = document.querySelector('#clickToPlay b'), s = document.querySelector('#clickToPlay p'); if (t) t.textContent = '🎮 Press any button on your controller'; if (s) s.textContent = 'Options opens the menu'; }
@@ -1609,8 +1610,10 @@ function dynResolution(dt) {
   else if (fpsShown >= cap - 2 && dynScale < 1 && dynT > 8) { dynScale = Math.min(1, dynScale + 0.1); dynT = 0; resize(); }
   else if (dynT > 8) dynT = 2;
 }
+let sizedW = 0, sizedH = 0;
 function resize() {
   const ih = window.innerHeight, iw = window.innerWidth;
+  sizedW = iw; sizedH = ih;
   const h = Math.round((settings.res ? Math.min(settings.res, ih) : ih) * dynScale);
   const w = Math.round(h * iw / ih);
   renderer.setSize(w, h, false);
@@ -1619,6 +1622,13 @@ function resize() {
   camera.updateProjectionMatrix(); handCam.updateProjectionMatrix();
 }
 window.addEventListener('resize', resize);
+// Phones report the new size a moment after rotating (and when the browser bars slide away), so check again
+// shortly after, and every frame catch any size change that slipped through. Otherwise part of the screen stays grey.
+const resizeSoon = () => { resize(); setTimeout(resize, 120); setTimeout(resize, 500); };
+window.addEventListener('orientationchange', resizeSoon);
+if (window.visualViewport) visualViewport.addEventListener('resize', resizeSoon);
+document.addEventListener('fullscreenchange', resizeSoon); document.addEventListener('webkitfullscreenchange', resizeSoon);
+function checkSize() { if (innerWidth !== sizedW || innerHeight !== sizedH) resize(); }
 
 const waterFog = new THREE.Color(), waterNight = new THREE.Color(0.01, 0.04, 0.08);
 const skyDay = new THREE.Color(0.55, 0.76, 1.0), skyNight = new THREE.Color(0.05, 0.08, 0.17), skyWater = new THREE.Color(0.02, 0.36, 0.56);
@@ -1863,7 +1873,7 @@ function frame(now) {
     if (G.dim !== 'space') w.update(p.pos.x, p.pos.z, 5);
   }
 
-  pad.update(dt); tc.update(dt);
+  checkSize(); pad.update(dt); tc.update(dt);
   if (G.state === 'playing' || G.state === 'dead') {
     G.time = (G.time + dt / 900) % 1;
     const active = G.state === 'playing' && (document.pointerLockElement === canvas || G.testInput || pad.active || tc.active);
