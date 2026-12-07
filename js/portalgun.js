@@ -1,38 +1,57 @@
 // Rick's portal gun: shoot a swirling green portal onto any wall or floor and step through it.
-// Two modes: "linked" (two portals in this world joined to each other) or a world (one portal that takes you there).
-// Sneak + use cycles the destination. Rick and Morty's own portals use the same look (blink).
+// Pick where it goes with R (a menu of every world), or sneak + use to flick to the next one. The little screen
+// on the back of the gun shows the destination, and a ring shows where the portal will open before you shoot.
+// The gun itself is a Blender model (models/portalgun.blend, exported to models/portalgun.json).
 import * as THREE from '../vendor/three.module.min.js';
 import { DIM_NAMES } from './space.js';
 
 const DESTS = ['pair', 'earth', 'c137', 'cronen', 'rick', 'moon', 'rubra', 'amora', 'glacia', 'verdant', 'ember', 'velorum', 'kessa', 'tumble', 'halo'];
-const W = 1.7, H = 2.7;           // portal size (blocks)
+// What the gun's little screen reads for each place.
+const CODE = { pair: 'LINK', earth: 'EARTH', c137: 'C-137', cronen: 'CRNBG', rick: 'J-HALO', moon: 'LUMEN', rubra: 'CNDRL', amora: 'AMORE', glacia: 'FROST', verdant: 'MOSS', ember: 'EMBER', velorum: 'NMBRA', kessa: 'KESSA', tumble: 'TMBLE', halo: 'RING' };
+const ABOUT = { pair: 'Two portals right here, linked to each other', earth: 'Back home, where you left', c137: 'Rick and Morty\'s real home street', cronen: 'The same street... gone very wrong', rick: 'Rick\'s garage', moon: 'Earth\'s moon', rubra: 'The red planet', amora: 'Pink island planet', glacia: 'Ice planet', verdant: 'Giant mushroom planet', ember: 'Volcano planet', velorum: 'Floating sky islands', kessa: 'Amber moon', tumble: 'Tiny lumpy moon', halo: 'Nimbara\'s ring' };
+const W = 2.2, H = 2.5;           // portal size (blocks): nearly round, like the show's
 const LIFE = { pair: 150, world: 60, blink: 2.4 };
 
 const VERT = `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
-// A wobbly-edged oval of swirling greens with a bright rim and a pale glowing core.
+// The show's portal: a round, wobbling disc of liquid green. A thick bright lime rim, spiral arms of deep green
+// winding into the middle, lighter swirls between them, a pale glowing heart, and the whole thing turning.
 const FRAG = `
 uniform float uT, uOpen, uSeed; varying vec2 vUv;
 float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+float fbm(vec2 p) { return n2(p) * 0.55 + n2(p * 2.1 + 3.1) * 0.3 + n2(p * 4.3 + 7.7) * 0.15; }
 void main() {
   vec2 p = vUv * 2.0 - 1.0; float a = atan(p.y, p.x), r = length(p);
-  float edge = (0.9 + 0.05 * sin(a * 9.0 + uT * 3.7 + uSeed) + 0.035 * sin(a * 15.0 - uT * 5.3) + 0.03 * n2(vec2(a * 3.0, uT * 2.0))) * uOpen;
-  if (r > edge + 0.11) discard;
+  float edge = (0.9 + 0.028 * sin(a * 7.0 + uT * 3.1 + uSeed) + 0.02 * sin(a * 13.0 - uT * 4.7) + 0.035 * (fbm(vec2(a * 2.0, uT * 1.3)) - 0.5)) * uOpen;
+  if (r > edge + 0.1) discard;
   float q = r / max(edge, 0.001);
-  float tw = a + q * 5.5 - uT * 2.6;                       // the spiral
-  float sw = 0.5 + 0.5 * sin(tw * 3.0 + n2(vec2(q * 6.0, a * 2.0 + uT)) * 2.5);
-  float sw2 = 0.5 + 0.5 * sin(tw * 5.0 - q * 9.0 + uT * 1.5);
-  vec3 deep = vec3(0.07, 0.42, 0.05), mid = vec3(0.36, 0.86, 0.12), hi = vec3(0.80, 1.0, 0.40), core = vec3(0.93, 1.0, 0.72);
-  vec3 col = mix(deep, mid, sw);
-  col = mix(col, hi, pow(sw2, 5.0) * 0.7);
-  col = mix(col, core, smoothstep(0.5, 0.0, q) * 0.75);
-  float rim = smoothstep(0.78, 0.97, q) * (1.0 - smoothstep(1.0, 1.12, q));
-  col = mix(col, vec3(0.55, 1.0, 0.22), rim * 0.8);
-  col += vec3(0.25, 0.5, 0.1) * rim;
-  float alpha = q < 1.0 ? 0.98 : (1.0 - smoothstep(1.0, 1.12, q)) * 0.75;
-  gl_FragColor = vec4(col * 1.15, alpha);
+  float tw = a * 2.0 + log(q + 0.08) * 4.5 + uT * 2.2;          // log spiral, two arms, turning
+  float warp = fbm(vec2(q * 5.0 - uT * 0.7, a * 1.5 + uT * 0.4));
+  float arm = 0.5 + 0.5 * sin(tw + warp * 3.0);
+  float fine = 0.5 + 0.5 * sin(tw * 3.0 - q * 8.0 + warp * 4.0 - uT * 1.3);
+  vec3 deep = vec3(0.04, 0.32, 0.04), mid = vec3(0.25, 0.75, 0.08), lime = vec3(0.62, 1.0, 0.18), core = vec3(0.92, 1.0, 0.62);
+  vec3 col = mix(deep, mid, smoothstep(0.25, 0.85, arm));
+  col = mix(col, lime, pow(fine, 4.0) * 0.55 * smoothstep(0.1, 0.7, q));
+  col = mix(col, core, smoothstep(0.42, 0.0, q) * 0.85);       // glowing heart
+  float rimIn = smoothstep(0.72, 0.9, q), rimOut = 1.0 - smoothstep(1.0, 1.1, q);
+  col = mix(col, lime * 1.25, rimIn * 0.9);                    // thick bright rim
+  col += vec3(0.3, 0.55, 0.08) * rimIn * rimOut * (0.7 + 0.3 * sin(a * 20.0 + uT * 6.0));
+  float alpha = q < 1.0 ? 0.98 : rimOut * 0.8;
+  gl_FragColor = vec4(col * 1.12, alpha);
 }`;
+
+// The Blender model, loaded once and shared by every gun in hand.
+let MODEL = null; const waiting = [];
+fetch(new URL('../models/portalgun.json', import.meta.url)).then(r => r.json()).then(j => {
+  MODEL = j.parts.map(p => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(p.pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(p.nor, 3));
+    if (p.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(p.uv, 2));
+    g.setIndex(p.idx); return { name: p.name, kind: p.kind, color: new THREE.Color(...p.color), geo: g };
+  });
+  for (const f of waiting.splice(0)) f();
+}).catch(() => { });
 
 export class PortalGun {
   constructor(scene, ctx) {
@@ -41,33 +60,117 @@ export class PortalGun {
     this.geo = new THREE.PlaneGeometry(1, 1);
     this.shotGeo = new THREE.SphereGeometry(0.16, 10, 8);
     this.shotMat = new THREE.MeshBasicMaterial({ color: 0x9dff3c, toneMapped: false });
+    // the screen on the gun
+    this.scr = document.createElement('canvas'); this.scr.width = 256; this.scr.height = 160;
+    this.scrTex = new THREE.CanvasTexture(this.scr); this.scrTex.colorSpace = THREE.SRGBColorSpace; this.drawScreen();
+    // where the portal will land
+    this.ring = new THREE.Mesh(new THREE.RingGeometry(0.43, 0.5, 48), new THREE.MeshBasicMaterial({ color: 0x9dff3c, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
+    this.ring.renderOrder = 6; this.ring.visible = false; scene.add(this.ring);
+    this.buildUI();
   }
   get dest() { return DESTS[this.mode]; }
   destName(d = this.dest) { return d === 'pair' ? 'Linked portals (here)' : d === 'rick' ? 'Junkhalo (Rick\'s garage)' : DIM_NAMES[d] || d; }
+  setDest(d) {
+    const i = DESTS.indexOf(d); if (i < 0) return; this.mode = i; localStorage.setItem('blockhaven_pgun_mode', d);
+    this.drawScreen(); this.hudText(); this.ctx.tone(300 + i * 40, 0.08, 'square', 0.04);
+  }
+  drawScreen() {
+    const g = this.scr.getContext('2d'), w = this.scr.width, h = this.scr.height;
+    g.fillStyle = '#061a06'; g.fillRect(0, 0, w, h);
+    g.strokeStyle = 'rgba(120,255,80,0.08)'; for (let y = 0; y < h; y += 6) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); } // scanlines
+    g.shadowColor = '#7dff3a'; g.shadowBlur = 14; g.fillStyle = '#9dff5a'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = 'bold 74px monospace'; g.fillText(CODE[this.dest] || '???', w / 2, h * 0.47);
+    g.shadowBlur = 0; g.font = 'bold 20px monospace'; g.fillStyle = '#5fcf3a'; g.fillText(this.dest === 'pair' ? 'LINKED' : 'DIMENSION', w / 2, h * 0.84);
+    this.scrTex.needsUpdate = true;
+  }
 
-  // ---- the gun in your hand: grey-white body, handle, glowing green fluid tube on top ----
+  // ---- the gun in your hand ----
   handMesh() {
-    const g = new THREE.Group(), M = (c, e) => new THREE.MeshLambertMaterial({ color: c, emissive: e || 0x000000 });
-    const box = (w, h, d, m, x, y, z) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); g.add(b); return b; };
-    const body = M(0xdfe4e6), dark = M(0x6d7478), glow = new THREE.MeshBasicMaterial({ color: 0x8dff3a, toneMapped: false });
-    box(0.13, 0.12, 0.34, body, 0, 0.05, -0.06);            // body
-    box(0.15, 0.14, 0.07, dark, 0, 0.05, -0.25);            // front cap
-    box(0.07, 0.07, 0.03, glow, 0, 0.05, -0.29);            // emitter
-    box(0.08, 0.17, 0.08, dark, 0, -0.07, 0.05);            // handle
-    box(0.05, 0.03, 0.05, M(0xc23a2a), 0.06, 0.12, 0.02);   // dial
-    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.24, 10), glow); tube.rotation.x = Math.PI / 2; tube.position.set(0, 0.15, -0.04); g.add(tube);
-    const cap1 = box(0.09, 0.09, 0.03, dark, 0, 0.15, 0.09), cap2 = box(0.09, 0.09, 0.03, dark, 0, 0.15, -0.17); void cap1; void cap2;
-    g.scale.setScalar(0.95); g.rotation.y = 0.05; g.userData.portalGun = true; this.glowMat = glow;
+    const g = new THREE.Group(); g.userData.portalGun = true;
+    const build = () => {
+      for (const c of [...g.children]) g.remove(c);
+      if (!MODEL) return this.fallback(g);
+      for (const p of MODEL) {
+        let m;
+        if (p.kind === 'glow') m = this.glowMat || (this.glowMat = new THREE.MeshBasicMaterial({ color: 0x8dff3a, toneMapped: false }));
+        else if (p.kind === 'glass') m = new THREE.MeshLambertMaterial({ color: p.color, transparent: true, opacity: 0.35, depthWrite: false });
+        else if (p.kind === 'screen') m = new THREE.MeshBasicMaterial({ map: this.scrTex, toneMapped: false });
+        else m = new THREE.MeshLambertMaterial({ color: p.color });
+        const mesh = new THREE.Mesh(p.geo, m); if (p.kind === 'glass') mesh.renderOrder = 2; g.add(mesh);
+      }
+    };
+    build(); if (!MODEL) waiting.push(build);
+    g.scale.setScalar(0.8); g.position.z = 0.02; g.rotation.y = 0.05;
     return g;
+  }
+  fallback(g) { // simple boxes until the model has loaded
+    const M = c => new THREE.MeshLambertMaterial({ color: c }), glow = this.glowMat || (this.glowMat = new THREE.MeshBasicMaterial({ color: 0x8dff3a, toneMapped: false }));
+    const box = (w, h, d, m, x, y, z) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); g.add(b); };
+    box(0.1, 0.095, 0.27, M(0xdfe4e6), 0, 0, 0); box(0.07, 0.16, 0.085, M(0xdfe4e6), 0, -0.11, 0.075); box(0.06, 0.06, 0.2, glow, 0, 0.083, 0.01); box(0.06, 0.06, 0.04, glow, 0, 0, -0.21);
+  }
+
+  // ---- choosing where it goes: R opens the menu ----
+  buildUI() {
+    const st = document.createElement('style');
+    st.textContent = `
+#pgunHud { position: fixed; left: 50%; top: calc(50% + 34px); transform: translateX(-50%); font: 700 13px system-ui, sans-serif; color: #b8ff7a; text-shadow: 0 1px 2px #000, 0 0 8px #3a8f10; pointer-events: none; display: none; z-index: 15; white-space: nowrap; }
+#pgunHud b { color: #e8ffcf; }
+#pgunMenu { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(0,12,0,0.55); z-index: 60; font-family: system-ui, sans-serif; }
+#pgunMenu.on { display: flex; }
+#pgunMenu .box { background: linear-gradient(#0d2a0b, #061505); border: 2px solid #6fff3a; border-radius: 14px; padding: 16px 18px 12px; box-shadow: 0 0 40px rgba(110,255,58,0.35); max-width: min(760px, 94vw); }
+#pgunMenu h3 { margin: 0 0 4px; color: #b8ff7a; font-size: 20px; letter-spacing: 0.06em; }
+#pgunMenu .hint { color: #7fbf5a; font-size: 12px; margin-bottom: 12px; }
+#pgunMenu .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 8px; max-height: 62vh; overflow-y: auto; }
+#pgunMenu button { text-align: left; background: #0a1f08; color: #dfffc8; border: 1px solid #2f6a1f; border-radius: 9px; padding: 8px 10px; cursor: pointer; font: inherit; }
+#pgunMenu button:hover, #pgunMenu button.sel { border-color: #9dff5a; background: #15400f; box-shadow: 0 0 12px rgba(157,255,90,0.35); }
+#pgunMenu button .c { display: block; font: 800 17px monospace; color: #9dff5a; }
+#pgunMenu button .n { display: block; font-size: 13px; font-weight: 700; }
+#pgunMenu button .a { display: block; font-size: 11px; color: #8fbf75; margin-top: 2px; }`;
+    document.head.appendChild(st);
+    this.hud = document.createElement('div'); this.hud.id = 'pgunHud'; document.body.appendChild(this.hud);
+    const m = this.menu = document.createElement('div'); m.id = 'pgunMenu';
+    m.innerHTML = `<div class="box"><h3>PORTAL GUN · WHERE TO?</h3><div class="hint">Click a place (or use the arrow keys and Enter). R or Esc closes.</div><div class="grid">${DESTS.map((d, i) => `<button data-d="${d}"><span class="c">${CODE[d]}</span><span class="n">${this.destName(d)}</span><span class="a">${ABOUT[d] || ''}</span></button>`).join('')}</div></div>`;
+    document.body.appendChild(m);
+    m.addEventListener('click', e => { const b = e.target.closest('button'); if (b) { this.setDest(b.dataset.d); this.closeMenu(); } else if (e.target === m) this.closeMenu(); });
+    addEventListener('keydown', e => {
+      if (this.menuOn) {
+        e.stopPropagation(); e.preventDefault();
+        const cols = Math.max(1, Math.round(this.menu.querySelector('.grid').clientWidth / 173));
+        const mv = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols, KeyD: 1, KeyA: -1, KeyS: cols, KeyW: -cols }[e.code];
+        if (mv) { this.pick = Math.max(0, Math.min(DESTS.length - 1, this.pick + mv)); this.markPick(); }
+        else if (e.code === 'Enter' || e.code === 'Space') { this.setDest(DESTS[this.pick]); this.closeMenu(); }
+        else if (e.code === 'Escape' || e.code === 'KeyR') this.closeMenu();
+        return;
+      }
+      if (e.code === 'KeyR' && !e.repeat && this.ctx.holding() && !/^(INPUT|TEXTAREA)$/.test((e.target && e.target.tagName) || '')) { e.preventDefault(); this.openMenu(); }
+    }, true);
+  }
+  openMenu() {
+    this.menuOn = true; this.pick = this.mode; this.markPick(); this.menu.classList.add('on');
+    if (document.pointerLockElement) document.exitPointerLock();
+    this.ctx.tone(520, 0.08, 'sine', 0.04);
+  }
+  closeMenu() { this.menuOn = false; this.menu.classList.remove('on'); this.ctx.relock && this.ctx.relock(); }
+  markPick() { this.menu.querySelectorAll('button').forEach((b, i) => b.classList.toggle('sel', i === this.pick)); const s = this.menu.querySelectorAll('button')[this.pick]; if (s) s.scrollIntoView({ block: 'nearest' }); }
+  hudText() { this.hud.innerHTML = `Portal → <b>${this.destName()}</b> · R to change`; }
+
+  // ---- aiming: show where the portal will open ----
+  aim() {
+    const ctx = this.ctx, on = ctx.holding() && !this.menuOn;
+    this.hud.style.display = on ? 'block' : 'none'; if (on && !this.hud.innerHTML) this.hudText();
+    if (!on) { this.ring.visible = false; return; }
+    const o = ctx.eye(new THREE.Vector3()), d = ctx.look(new THREE.Vector3()), hit = ctx.raycast(o, d, 70);
+    const pl = hit && this.place(hit);
+    if (!pl) { this.ring.visible = false; return; }
+    this.ring.visible = true; this.ring.position.copy(pl.c).addScaledVector(pl.n, 0.03);
+    this.ring.lookAt(pl.c.clone().add(pl.n)); this.ring.scale.set(W, pl.upright ? H : W * 1.15, 1);
+    this.ring.material.opacity = 0.4 + 0.2 * Math.sin(this.t * 6);
   }
 
   // ---- shooting ----
   fire(sneak) {
     const ctx = this.ctx;
-    if (sneak) {
-      this.mode = (this.mode + 1) % DESTS.length; localStorage.setItem('blockhaven_pgun_mode', this.dest);
-      ctx.toast('Portal gun: ' + this.destName()); ctx.tone(300 + this.mode * 40, 0.08, 'square', 0.04); return;
-    }
+    if (sneak) { this.setDest(DESTS[(this.mode + 1) % DESTS.length]); ctx.toast('Portal gun: ' + this.destName() + '  (R for the full list)'); return; }
     if (this.cd > 0) return; this.cd = 0.5;
     const o = ctx.eye(new THREE.Vector3()), d = ctx.look(new THREE.Vector3()), hit = ctx.raycast(o, d, 70);
     ctx.tone(880, 0.06, 'sine', 0.05); setTimeout(() => ctx.tone(520, 0.12, 'triangle', 0.05), 50);
@@ -76,14 +179,19 @@ export class PortalGun {
     const mesh = new THREE.Mesh(this.shotGeo, this.shotMat); mesh.position.copy(start); this.scene.add(mesh);
     this.shots.push({ mesh, from: start.clone(), to: end, t: 0, dur: Math.max(0.08, start.distanceTo(end) / 70), hit });
   }
-  land(hit) {
+  // Where a portal opens for a block hit: on walls it hangs on the wall, standing on the ground below;
+  // shot at the floor it stands up facing you; on a ceiling it lies flat.
+  place(hit) {
     const ctx = this.ctx, p = ctx.player();
-    const n = new THREE.Vector3(hit.nx, hit.ny, hit.nz); let c, normal, upright = true;
-    if (hit.ny === 1) { // shot at the ground: it opens standing up, facing you
+    if (hit.ny === 1) {
       const f = new THREE.Vector3(p.pos.x - (hit.x + 0.5), 0, p.pos.z - (hit.z + 0.5)); if (f.lengthSq() < 0.01) f.set(0, 0, 1); f.normalize();
-      c = new THREE.Vector3(hit.x + 0.5, hit.y + 1 + H / 2 - 0.15, hit.z + 0.5); normal = f;
-    } else if (hit.ny === -1) { c = new THREE.Vector3(hit.x + 0.5, hit.y - 0.03, hit.z + 0.5); normal = n; upright = false; }
-    else { c = new THREE.Vector3(hit.x + 0.5 + hit.nx * 0.53, Math.max(hit.y + 0.5, ctx.groundAt(hit.x + hit.nx, hit.z + hit.nz) + H / 2 - 0.15), hit.z + 0.5 + hit.nz * 0.53); normal = n; }
+      return { c: new THREE.Vector3(hit.x + 0.5, hit.y + 1 + H / 2 - 0.15, hit.z + 0.5), n: f, upright: true };
+    }
+    if (hit.ny === -1) return { c: new THREE.Vector3(hit.x + 0.5, hit.y - 0.03, hit.z + 0.5), n: new THREE.Vector3(0, -1, 0), upright: false };
+    return { c: new THREE.Vector3(hit.x + 0.5 + hit.nx * 0.53, Math.max(hit.y + 0.5, ctx.groundAt(hit.x + hit.nx, hit.z + hit.nz) + H / 2 - 0.15), hit.z + 0.5 + hit.nz * 0.53), n: new THREE.Vector3(hit.nx, hit.ny, hit.nz), upright: true };
+  }
+  land(hit) {
+    const ctx = this.ctx, { c, n: normal, upright } = this.place(hit);
     const world = this.dest !== 'pair', slot = world ? 'W' : this.nextSlot;
     if (!world) this.nextSlot = slot === 'A' ? 'B' : 'A';
     const o = { k: 'me:' + slot, owner: 'me', slot, dest: world ? this.dest : 'pair', c, n: normal, upright, wd: ctx.dim() };
@@ -118,6 +226,7 @@ export class PortalGun {
 
   update(dt) {
     const ctx = this.ctx, here = ctx.dim(); this.t += dt; this.cd -= dt; this.useCD = (this.useCD || 0) - dt;
+    this.aim();
     if (this.glowMat) this.glowMat.color.setHSL(0.27, 1, 0.55 + Math.sin(this.t * 6) * 0.08);
     for (const s of [...this.shots]) {
       s.t += dt; const f = Math.min(1, s.t / s.dur); s.mesh.position.lerpVectors(s.from, s.to, f);

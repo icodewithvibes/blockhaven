@@ -672,7 +672,7 @@ function startWorld(o) {
   G.world = new World(G.seed, scene, mats, G.dim);
   G.world.renderDist = settings.renderDist;
   G.world.loadEdits(G.dimEdits[G.dim]);
-  G.inv = new Inventory();
+  G.inv = new Inventory(); G.inv.bare = true; // you start empty-handed: pick something with 1-9 (0 puts it away again)
   if (o.inv) G.inv.load(o.inv); else if (G.mode === 'creative') G.inv.setCreativeDefaults();
   surv.reset(); surv.crops = []; if (o.surv) surv.load(o.surv);
   G.furnaces = new Map(o.furnaces || []); G.chests = new Map(o.chests || []); G.bed = o.bed || null;
@@ -1322,7 +1322,8 @@ document.addEventListener('keydown', e => {
     if (k === 'tab') combat.cycle();
     if (k === 'shift') { G.shiftAt = now; G.shiftUsed = false; } else G.shiftUsed = true;
     if (k === ' ') { if ((G.mode === 'creative' || G.player.canFly) && now - lastSpace < 280) { G.player.flying = !G.player.flying; G.player.vel.y = 0; lastSpace = 0; } else lastSpace = now; }
-    if (k >= '1' && k <= '9') selectSlot(+k - 1);
+    if (k >= '1' && k <= '9') { if (+k - 1 === G.inv.sel && !G.inv.bare) setBare(true); else selectSlot(+k - 1); } // same number again: put it away
+    if (k === '0') setBare(!G.inv.bare);
     if (k === 'e') { openInventory(); e.preventDefault(); return; }
     if (k === 't' || k === '/') { openChat(k === '/' ? '/' : ''); e.preventDefault(); return; }
     if (k === 'v') cycleCamera();
@@ -1358,7 +1359,8 @@ function readInput() {
   };
 }
 
-function selectSlot(i) { G.inv.sel = i; G.inv.touch(); const s = G.inv.selected(); showHeldName(s ? nameOf(s.id) : ''); }
+function setBare(on) { G.inv.bare = on; G.inv.touch(); const s = G.inv.selected(); showHeldName(on ? 'Empty hand' : s ? nameOf(s.id) : ''); }
+function selectSlot(i) { G.inv.sel = i; G.inv.bare = false; G.inv.touch(); const s = G.inv.selected(); showHeldName(s ? nameOf(s.id) : ''); }
 function cycleCamera() { G.camMode = (G.camMode + 1) % 3; updateCamButton(); }
 function updateCamButton() { $('btnCamP').textContent = 'Camera: ' + ['1st person', '3rd (back)', '3rd (front)'][G.camMode]; }
 function updateModeButton() { $('btnModeP').textContent = 'Mode: ' + (G.mode === 'creative' ? 'Creative' : 'Survival'); }
@@ -1580,7 +1582,7 @@ function slotHTML(s, sel) {
 }
 function renderHotbar() {
   hotVer = G.inv.version;
-  $('hotbar').innerHTML = G.inv.slots.slice(0, 9).map((s, i) => slotHTML(s, i === G.inv.sel)).join('');
+  $('hotbar').innerHTML = G.inv.slots.slice(0, 9).map((s, i) => slotHTML(s, i === G.inv.sel && !G.inv.bare)).join('');
   if (!$('scrInv').classList.contains('hidden')) renderInventory();
 }
 function renderHearts(force) {
@@ -1857,7 +1859,7 @@ $('scrInv').addEventListener('mousedown', e => {
   }
   const sl = e.target.closest('[data-k]');
   if (!sl) return;
-  if (G.mode === 'creative' && !(station && station.chest)) { const [a, i] = sl.dataset.k.split(':'); if (a === 'inv' && +i < 9) { if (e.button === 2 || e.shiftKey) inv.slots[+i] = null; else inv.sel = +i; inv.touch(); renderInventory(); } return; }
+  if (G.mode === 'creative' && !(station && station.chest)) { const [a, i] = sl.dataset.k.split(':'); if (a === 'inv' && +i < 9) { if (e.button === 2 || e.shiftKey) inv.slots[+i] = null; else { inv.sel = +i; inv.bare = false; } inv.touch(); renderInventory(); } return; }
   clickSlot(sl.dataset.k, e.button, e.shiftKey);
   inv.touch(); renderInventory(); moveCursor(e);
 });
@@ -2543,6 +2545,8 @@ const pgun = new PortalGun(scene, {
   toast, tone: (f, d, t, v) => playTone(f, d, t, v), fx, camPos: () => camera.position, hand: () => powerCtx.handPos().clone(),
   send: m => { if (net.online) net.sendCustom(m); }, flash: () => fadeFlash(), travel: place => travelTo(place),
   teleport: (pos, yaw, vel) => { const p = G.player; p.pos.copy(pos); p.yaw = yaw; p.vel.copy(vel); p.maxFallY = null; },
+  holding: () => G.state === 'playing' && heldItemId() === IT.PORTAL_GUN && !cutscene.active,
+  relock: () => { try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => { }); } catch { } },
 });
 window.__bh.pgun = pgun;
 // Cutscenes (cutscene.js): Rick and Morty introduce themselves the first time you come to Junkhalo.
@@ -2566,7 +2570,7 @@ const cutscene = new Cutscene({
   },
 });
 function cineGun() {
-  const inv = G.inv; if (inv.count(IT.PORTAL_GUN)) { inv.sel = inv.slots.findIndex(s => s && s.id === IT.PORTAL_GUN) < 9 ? inv.slots.findIndex(s => s && s.id === IT.PORTAL_GUN) : inv.sel; inv.touch(); return; }
+  const inv = G.inv; inv.bare = false; if (inv.count(IT.PORTAL_GUN)) { inv.sel = inv.slots.findIndex(s => s && s.id === IT.PORTAL_GUN) < 9 ? inv.slots.findIndex(s => s && s.id === IT.PORTAL_GUN) : inv.sel; inv.touch(); return; }
   let i = inv.slots.slice(0, 9).findIndex(s => !s); if (i < 0) i = inv.sel;
   const old = inv.slots[i]; inv.slots[i] = { id: IT.PORTAL_GUN, count: 1 }; inv.sel = i; inv.touch(); if (old) giveOrDrop(old);
   toast('You got a Portal Gun! It\'s in your hand. Click to shoot a portal, R to pick where it goes.');

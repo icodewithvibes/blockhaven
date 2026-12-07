@@ -27,7 +27,7 @@ export const PLANETS = {
     hello: 'Welcome to Amoretta! 💕 Home of the Mwahri. Be respectful, they are linking.',
     blurb: 'One round tropical island in a warm pink sea, with palms, flowers and the Great Heart. The Mwahri live here.' },
   rick: { name: 'Junkhalo', c: V3(5600, -900, -1800), r: 180, land: true, g: 0.8, atmo: [0.4, 1.0, 0.5], sky: 0x4f8f7a, sun: [1.05, 1.0, 0.96], hud: '#6aff8a',
-    hello: 'Junkhalo, the junkyard world. Click Rick or Morty in the garage to talk to them. Mind the Scrapmites.',
+    hello: 'Junkhalo, the junkyard world. Click Rick or Morty in the garage to talk to them.',
     blurb: 'A grey junkyard world of gravel and scrap piles, with a garage lab and a parked flying car.' },
   glacia: { name: 'Frostmere', c: V3(-1800, 3400, 5200), r: 220, land: true, g: 0.85, atmo: [0.6, 0.9, 1.0], sky: 0x9fd4ea, sun: [1.0, 1.02, 1.1], hud: '#9fe8ff',
     hello: 'You landed on Frostmere. Snow, ice spikes and frozen lakes. Glimmerhorns shoot ice from far away: close in fast.',

@@ -22,7 +22,7 @@ export const CREATIVE_HOTBAR = [B.GRASS, B.DIRT, B.STONE, B.COBBLE, B.PLANKS, B.
 
 export class Inventory {
   constructor() { this.slots = new Array(36).fill(null); this.sel = 0; this.version = 0; }
-  selected() { return this.slots[this.sel]; }
+  selected() { return this.bare ? null : this.slots[this.sel]; } // bare: item put away, empty hand
   touch() { this.version++; }
   setCreativeDefaults() { CREATIVE_HOTBAR.forEach((id, i) => { this.slots[i] = { id, count: 1 }; }); this.touch(); }
   count(id) { let n = 0; for (const s of this.slots) if (s && s.id === id) n += s.count; return n; }
@@ -36,7 +36,7 @@ export class Inventory {
   }
   // Wear down the selected tool; returns true if it broke.
   wear(n = 1) {
-    const s = this.slots[this.sel]; if (!s || s.dur === undefined) return false;
+    const s = this.selected(); if (!s || s.dur === undefined) return false;
     s.dur -= n; this.touch();
     if (s.dur <= 0) { this.slots[this.sel] = null; return true; }
     return false;
@@ -45,7 +45,7 @@ export class Inventory {
     for (let i = 35; i >= 0 && n > 0; i--) { const s = this.slots[i]; if (s && s.id === id) { const k = Math.min(n, s.count); s.count -= k; n -= k; if (!s.count) this.slots[i] = null; } }
     this.touch();
   }
-  consumeSelected() { const s = this.slots[this.sel]; if (!s) return; s.count--; if (s.count <= 0) this.slots[this.sel] = null; this.touch(); }
+  consumeSelected() { const s = this.selected(); if (!s) return; s.count--; if (s.count <= 0) this.slots[this.sel] = null; this.touch(); }
   canCraft(r) { return r.need.every(([id, n]) => this.count(id) >= n); }
   craft(r) { if (!this.canCraft(r)) return false; for (const [id, n] of r.need) this.remove(id, n); this.add(r.out[0], r.out[1]); return true; }
   toJSON() { return { slots: this.slots, sel: this.sel }; }
