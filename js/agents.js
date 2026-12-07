@@ -43,6 +43,7 @@ You are both total PROS at Blockhaven: you know every place, boss, recipe, contr
 Quick facts: the Journey goes village → talk to a villager → alien crash site (Zorp) → stone henge (Golem King, drops Golem Heart) → jungle hive (Hive Queen, drops Queen's Fang) → Doom's Citadel (~620 blocks from spawn, under a green beam) → beat DOOM → fly to Lumen, Earth's moon. To fight DOOM in Survival you use his throne in the citadel holding 3 Doom Shards (from treasure chests in towers, temples, hives, henges, dungeons, libraries) plus the Golem Heart and the Queen's Fang; that opens a rift to Doom's Domain; break the 6 pylon crystals first. Space: hold Rocket Fuel and hold jump (or fly) straight up past the clouds. Bosses wake when you use their altar (Place mode Z / right-click / Q).
 
 Think first, every turn (privately, before any tool call):
+- You have real eyes: the look tool gives you an actual picture. Look when you arrive somewhere new, before you build (to pick a good flat spot) and whenever you're unsure what's around. After build or place_blocks you automatically get a picture of the result: check it really looks right, and fix it if not.
 - What is the player doing and asking for RIGHT NOW? Read the observation: where they are, their health, what they hold, who and what is around, what they just said.
 - What are you in the middle of? Check "Your recent actions" in the observation. Finish what you started or promised before starting something new; never redo an action that already worked; if one failed, fix it a different way.
 - What is your partner doing? Split the work: never both do the same thing. Tell them in one quick line what you're taking on.
@@ -160,7 +161,7 @@ function recipeText(q) {
 
 // Every action a character can take. strict + additionalProperties:false so inputs always match the schema.
 // The API allows at most 20 strict tools, so the simplest ones skip it (exec checks their inputs anyway).
-const LOOSE = new Set(['scan_area', 'look_around', 'go_home', 'wait', 'remember', 'emote', 'look_at', 'ride_ship', 'create_dimension', 'portal_player']);
+const LOOSE = new Set(['look', 'scan_area', 'look_around', 'go_home', 'wait', 'remember', 'emote', 'look_at', 'ride_ship', 'create_dimension', 'portal_player']);
 const obj = (props, desc) => ({ type: 'object', properties: props, required: Object.keys(props), additionalProperties: false, ...(desc ? { description: desc } : {}) });
 const num = d => ({ type: 'number', description: d }), str = d => ({ type: 'string', description: d }), en = (vals, d) => ({ type: 'string', enum: vals, description: d });
 const TOOLS = [
@@ -205,6 +206,7 @@ Every line returns a short result; errors don't stop the rest.`, input_schema: o
     feature_block2: str('Second block (leaves, pillar caps, mushroom caps).'), density: num('How many features, 0 to 1.'),
     hello: str('One short line shown when someone arrives.'), take_player: en(['no', 'portal', 'ship'], 'Bring the player there now?') }, required: ['name', 'terrain', 'top_block', 'sky_color', 'feature'] } },
   { name: 'look_around', description: 'Get a fresh observation of everything around you right now.', input_schema: obj({}) },
+  { name: 'look', description: 'SEE with your own eyes: a real picture of what is in front of you right now, or toward someone or a spot. Use it to understand your surroundings (terrain, buildings, water, creatures, where the player is) and to check how your builds really look. Pictures cost a little, so look when it helps you decide.', input_schema: { type: 'object', properties: { target: str('Optional: "player", "rick", "morty", a player name or a creature id to look toward.'), x: num('Optional spot to look at: x'), y: num('y'), z: num('z'), from_above: { type: 'boolean', description: 'View it from up high (about 14 blocks back and 10 up) instead of from your eyes: good for checking a whole build.' } }, additionalProperties: false } },
   { name: 'wait', description: 'Do nothing for a bit (let something happen, wait for the player).', input_schema: obj({ seconds: num('1 to 15.') }) },
   { name: 'remember', description: 'Save a short note to your long-term memory (things about the player, promises, what you built). You see these notes in later conversations.', input_schema: obj({ note: str('The note.') }) },
 ].map(t => ({ ...t, strict: !LOOSE.has(t.name) }));
@@ -216,6 +218,11 @@ const BIG_BUILD = /\b(build|built|construct|make (me |us )?(a|an|some)|castle|st
 const stripThinking = msgs => msgs.map(m => (m.role === 'assistant' && Array.isArray(m.content) ? { ...m, content: m.content.filter(b => b.type !== 'thinking' && b.type !== 'redacted_thinking') } : m)).map(m => (m.role === 'assistant' && Array.isArray(m.content) && !m.content.length ? { ...m, content: [{ type: 'text', text: '...' }] } : m));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, +v || 0));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// Keep the newest 2 pictures in the conversation; older ones become a short note.
+const dropOldPictures = msgs => { let keep = 2;
+  for (let i = msgs.length - 1; i >= 0; i--) { const m = msgs[i]; if (m.role !== 'user' || !Array.isArray(m.content)) continue;
+    for (const b of m.content) if (b.type === 'tool_result' && Array.isArray(b.content) && b.content.some(x => x.type === 'image')) { if (keep > 0) keep--; else b.content = b.content.map(x => x.type === 'image' ? { type: 'text', text: '[an older picture]' } : x); } }
+  return msgs; };
 
 // Offline lines (no key): their own words, short.
 // Scripted back-and-forth for when there's no Claude: [starter, reply].
@@ -276,6 +283,19 @@ class Agent {
     return m ? ps.reduce((a, b) => (a.pos.distanceTo(m.pos) <= b.pos.distanceTo(m.pos) ? a : b)) : ps[0];
   }
   // Who/what does a target string mean?
+  // A real picture for Claude: from my eyes toward a spot, or from a vantage point above it (to check a build).
+  picture(at, above, note = '') {
+    const m = this.mob(), ctx = this.ctx; if (!m || !ctx.view) return null;
+    const eye = { x: m.pos.x, y: m.pos.y + 1.6, z: m.pos.z };
+    if (!at) at = { x: m.pos.x - Math.sin(m.yaw || 0) * 10, y: eye.y - 0.5, z: m.pos.z - Math.cos(m.yaw || 0) * 10 };
+    let from = eye;
+    if (above) { let dx = eye.x - at.x, dz = eye.z - at.z; const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d; from = { x: at.x + dx * 14, y: at.y + 10, z: at.z + dz * 14 }; }
+    else if (Math.hypot(at.x - eye.x, at.z - eye.z) > 0.5) m.yaw = Math.atan2(-(at.x - eye.x), -(at.z - eye.z)); // turn to look
+    const data = ctx.view(from, at, above ? null : m); if (!data) return null;
+    const f = v => Math.round(v);
+    return [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } },
+      { type: 'text', text: `${note}What you see${above ? ' from above' : ''}: from (${f(from.x)}, ${f(from.y)}, ${f(from.z)}) looking at (${f(at.x)}, ${f(at.y)}, ${f(at.z)}).` }];
+  }
   resolve(t) {
     t = String(t || '').toLowerCase().replace(/^#/, '');
     if (t === 'player' || t === 'you' || t === 'self_player') return this.fp();
@@ -330,6 +350,7 @@ class Agent {
       this.said = false; this.pushUser([{ type: 'text', text: obs }]);
       for (let i = 0; i < (big ? 16 : 8); i++) {
         if (!this.mob() || !this.sys.canCall(this.engaged)) break;
+        this.messages = dropOldPictures(this.messages); // only the latest pictures stay (they're big)
         const res = await this.sys.call(this.id, this.messages, model, big);
         this.messages.push({ role: 'assistant', content: res.content });
         if (res.stop_reason !== 'tool_use') {
@@ -340,8 +361,14 @@ class Agent {
         const results = [];
         for (const b of res.content) if (b.type === 'tool_use') {
           let out; try { out = await this.exec(b.name, b.input || {}); } catch (e) { out = 'error: ' + e.message; }
-          if (!['look_around', 'wait', 'scan_area', 'game_guide', 'how_to_craft', 'find_place'].includes(b.name)) { const arg = b.name === 'say' ? `"${String((b.input || {}).text || '').slice(0, 60)}"` : JSON.stringify(b.input || {}).slice(0, 90); (this.acts || (this.acts = [])).push(`${b.name} ${arg} → ${String(out).slice(0, 90)}`); if (this.acts.length > 8) this.acts.shift(); }
-          results.push({ type: 'tool_result', tool_use_id: b.id, content: String(out) });
+          const I = b.input || {};
+          if (['build', 'place_blocks'].includes(b.name) && typeof out === 'string' && !/^(too|unknown|error|can't|you are)/i.test(out)) { // look at what you just built
+            const c = b.name === 'build' ? { x: +I.x || 0, y: this.ctx.groundY(+I.x || 0, +I.z || 0) + Math.min(8, (+I.height || 5) / 2), z: +I.z || 0 } : { x: ((+I.x1 || 0) + (+I.x2 || 0)) / 2, y: ((+I.y1 || 0) + (+I.y2 || 0)) / 2, z: ((+I.z1 || 0) + (+I.z2 || 0)) / 2 };
+            const pic = this.picture(c, true, out + '\n'); if (pic) out = pic;
+          }
+          const outTxt = Array.isArray(out) ? out.filter(x => x.type === 'text').map(x => x.text).join(' ') : String(out);
+          if (!['look_around', 'look', 'wait', 'scan_area', 'game_guide', 'how_to_craft', 'find_place'].includes(b.name)) { const arg = b.name === 'say' ? `"${String((b.input || {}).text || '').slice(0, 60)}"` : JSON.stringify(b.input || {}).slice(0, 90); (this.acts || (this.acts = [])).push(`${b.name} ${arg} → ${outTxt.slice(0, 90)}`); if (this.acts.length > 8) this.acts.shift(); }
+          results.push({ type: 'tool_result', tool_use_id: b.id, content: Array.isArray(out) ? out : String(out) });
         }
         const heard = this.drain(); if (heard) results.push({ type: 'text', text: 'Meanwhile you heard:\n' + heard });
         this.pushUser(results);
@@ -561,6 +588,12 @@ class Agent {
       }
       case 'run_commands': return this.runScript(a.commands);
       case 'look_around': return this.observe('fresh look');
+      case 'look': {
+        const e = a.target ? this.resolve(a.target) : null;
+        const at = e ? { x: e.pos.x, y: e.pos.y + 1.2, z: e.pos.z } : a.x !== undefined && a.z !== undefined ? { x: +a.x, y: a.y !== undefined ? +a.y : ctx.groundY(+a.x, +a.z) + 2, z: +a.z } : null;
+        if (a.target && !e) return `can't find ${a.target}`;
+        return this.picture(at, !!a.from_above) || 'your eyes failed for a moment (no picture)';
+      }
       case 'wait': { const t0 = performance.now(), ms = clamp(a.seconds, 1, 15) * 1000; this.cut = false; while (performance.now() - t0 < ms && !this.cut) await sleep(150); return this.cut ? 'interrupted: someone is talking to you' : 'waited'; }
       case 'ride_ship': {
         const p = this.fp(); if (!p) return 'the player is not with you';
@@ -632,7 +665,7 @@ export class Agents {
   players() { const ps = this.ctx.players(); return this.hostAway() ? ps.filter(p => p.id !== 'me') : ps; }
   // Each one's conversation with Claude (what was said and done) survives a reload.
   loadConvo(id) { try { const l = JSON.parse(localStorage.getItem(CONVO + id) || '[]'); return Array.isArray(l) ? trimConvo(l) : []; } catch { return []; } }
-  saveConvo(a) { try { localStorage.setItem(CONVO + a.id, JSON.stringify(trimConvo(a.messages, 40))); } catch { } }
+  saveConvo(a) { try { localStorage.setItem(CONVO + a.id, JSON.stringify(trimConvo(a.messages, 40), (k, v) => v && v.type === 'image' ? { type: 'text', text: '[a picture]' } : v)); } catch { } } // pictures aren't saved (too big)
   // Every chat line in the game reaches them too; saying their name wakes them up.
   overhear(name, text) {
     if (!name || typeof text !== 'string') return;

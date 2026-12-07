@@ -1218,6 +1218,7 @@ const agents = new Agents({
   },
   playerInfo: playerInfoText, guide: guideText, findPlace: describeSpot, travel: travelTo,
   makeDim: d => makeDim(d), dimByName: n => dimByName(n), dimInfo: id => DIMS[id],
+  view: (from, at, m) => agentView(from, at, m && m.root),
   spawnSoon: () => { mobs.spawnT = Math.min(mobs.spawnT || 0, 0.2); }, // a phone call: they show up right away
   online: () => net.online,
   players: () => {
@@ -2549,6 +2550,22 @@ function npcHurt(m) {
   else { talk.bump(m, -2); say(m, talk.hurtLine(m)); }
 }
 const bubbles = [], tmpB = new THREE.Vector3();
+// Rick and Morty's eyes: a real picture of the world from a spot (their head, or a vantage point over a build),
+// sent to Claude as an image. Rendered into a small offscreen target, so the player's screen never flickers.
+const EYE_W = 480, EYE_H = 288, eyeRT = new THREE.WebGLRenderTarget(EYE_W, EYE_H), eyeCam = new THREE.PerspectiveCamera(75, EYE_W / EYE_H, 0.1, 300);
+const eyeCan = document.createElement('canvas'); eyeCan.width = EYE_W; eyeCan.height = EYE_H; const eyeCtx = eyeCan.getContext('2d'), eyePx = new Uint8Array(EYE_W * EYE_H * 4);
+function agentView(from, at, hide) {
+  try {
+    eyeCam.position.set(from.x, from.y, from.z); eyeCam.lookAt(at.x, at.y, at.z); eyeCam.updateMatrixWorld();
+    const was = hide && hide.visible; if (hide) hide.visible = false;
+    const prev = renderer.getRenderTarget(); renderer.setRenderTarget(eyeRT); renderer.clear(); renderer.render(scene, eyeCam); renderer.readRenderTargetPixels(eyeRT, 0, 0, EYE_W, EYE_H, eyePx); renderer.setRenderTarget(prev);
+    if (hide) hide.visible = was;
+    const img = eyeCtx.createImageData(EYE_W, EYE_H), row = EYE_W * 4;
+    for (let y = 0; y < EYE_H; y++) img.data.set(eyePx.subarray((EYE_H - 1 - y) * row, (EYE_H - y) * row), y * row); // GL rows run bottom-up
+    eyeCtx.putImageData(img, 0, 0);
+    return eyeCan.toDataURL('image/jpeg', 0.6).split(',')[1];
+  } catch (e) { console.warn('agent view', e); return null; }
+}
 function say(m, text) {
   let b = bubbles.find(x => x.m === m);
   if (!b) { b = { m, el: document.createElement('div') }; b.el.className = 'bubble' + (m.rm ? ' ' + m.rm : ''); if (m.rm) b.el.dataset.who = m.rm === 'rick' ? 'Rick' : 'Morty'; $('bubbles').appendChild(b.el); bubbles.push(b); }
