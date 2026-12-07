@@ -248,8 +248,8 @@ export class PlayerModel {
     a.amt += (target - a.amt) * sm(target > a.amt ? 9 : 6);
     const run = sstep(4.6, 6.2, sp) * ground;
     a.run = (a.run || 0) + (run - (a.run || 0)) * sm(6);
-    const stride = 1.35 + Math.min(sp, 8) * 0.11;
-    a.limb += Math.min(sp / stride * PI, PI * 10) * dt * (st.sneak ? 0.75 : 1) * (1 - air * 0.9);
+    const cyc = Math.min(sp * 0.9, 0.95 + 0.16 * Math.min(sp, 22)); // stride cycles per second (two steps each)
+    a.limb += cyc * 2 * PI * dt * (st.sneak ? 0.8 : 1) * (1 - air * 0.9);
     const ph = a.limb, m = a.amt, R = a.run;
     // Exertion builds up while running and fades slowly: heavier, faster breathing afterwards.
     a.exert = Math.max(0, Math.min(1, (a.exert || 0) + (R > 0.5 ? dt * 0.12 : -dt * 0.05)));
@@ -291,11 +291,13 @@ export class PlayerModel {
     P.head.rotation.x = a.hp;
 
     // Legs and arms: swing scales with speed; running pumps the arms harder and holds them a little out.
-    const v = Math.sin(ph), legA = (0.55 + 0.4 * R) * m, armA = (0.45 + 0.55 * R) * m;
+    const v = Math.sin(ph), legA = (0.6 + 0.38 * R) * m, armA = (0.42 + 0.55 * R) * m, va = Math.sin(ph - 0.22);
     P.rightLeg.rotation.x = v * legA + Math.max(0, -v) * 0.12 * R * m;
     P.leftLeg.rotation.x = -v * legA + Math.max(0, v) * 0.12 * R * m;
-    P.rightArm.rotation.x = -v * armA - 0.18 * R * m;
-    P.leftArm.rotation.x = v * armA - 0.18 * R * m;
+    P.rightArm.rotation.x = -va * armA - 0.18 * R * m;
+    P.leftArm.rotation.x = va * armA - 0.18 * R * m;
+    P.rightArm.rotation.z += Math.max(0, va) * 0.07 * m; P.leftArm.rotation.z -= Math.max(0, -va) * 0.07 * m;
+    P.head.rotation.x += Math.cos(ph * 2) * 0.025 * m; // a small nod with each step
     // Shoulders counter-twist against the hips.
     // Torso: counter-twists against the hips while walking and turns part-way toward where the head looks;
     // the shoulders (and arms) ride round with it.
@@ -364,7 +366,9 @@ export class PlayerModel {
     const roll = Math.max(-0.22, Math.min(0.22, turn * 0.035 * Math.min(1, sp / 5))) + Math.sin(ph) * 0.035 * m * ground + sh * 0.035;
     a.bRoll = (a.bRoll || 0) + (roll - (a.bRoll || 0)) * sm(8);
     a.bBob = -legDrop * ground + Math.abs(Math.sin(ph)) * 0.04 * R - landK * 0.16 - 0.006 * breath * (1 - m);
+    a.bSway = Math.sin(ph) * 0.03 * m * ground * (1 - R * 0.5);
     a.bFree = free;
+    P.head.rotation.z -= (a.bRoll || 0) * 0.7 * (free ? 1 : 0);
     // Keep the eyes level against the lean.
     P.head.rotation.x -= a.bLean * 0.8 * (free ? 1 : 0);
 
@@ -409,12 +413,14 @@ export class PlayerModel {
     // limbs straight (the base weight fades out), riding sits with bent knees.
     const bw = a.bW ?? 1, cph = Math.cos(ph), sw = a.swing < 1 ? Math.sin(a.swing * PI) : 0;
     const rise = Math.max(0, Math.min(1, a.vy / 6)), drop = Math.max(0, Math.min(1, -a.vy / 6));
-    let kR = 0.06 * m + (0.45 + 0.65 * R) * m * Math.pow(Math.max(0, -cph), 1.4) + 0.2 * Math.max(0, -sh) + air * (0.95 * rise + 0.3 * drop) + landK * 1.0 + 0.3 * sn;
-    let kL = 0.06 * m + (0.45 + 0.65 * R) * m * Math.pow(Math.max(0, cph), 1.4) + 0.2 * Math.max(0, sh) + air * (0.35 * rise + 0.4 * drop) + landK * 1.0 + 0.3 * sn;
-    let eR = 0.1 + 0.15 * m + 0.85 * R * m + 0.3 * m * Math.max(0, v) + air * (0.3 + 0.2 * rise) + 0.45 * landK + 0.02 * breath;
-    let eL = 0.1 + 0.15 * m + 0.85 * R * m + 0.3 * m * Math.max(0, -v) + air * (0.3 + 0.2 * rise) + 0.45 * landK + 0.02 * breath;
+    const load = 0.13 * m * (1 - R * 0.4);
+    let kR = load * Math.max(0, -Math.sin(ph - 0.6)) + 0.06 * m + (0.45 + 0.65 * R) * m * Math.pow(Math.max(0, -cph), 1.4) + 0.2 * Math.max(0, -sh) + air * (0.95 * rise + 0.3 * drop) + landK * 1.0 + 0.3 * sn;
+    let kL = load * Math.max(0, Math.sin(ph - 0.6)) + 0.06 * m + (0.45 + 0.65 * R) * m * Math.pow(Math.max(0, cph), 1.4) + 0.2 * Math.max(0, sh) + air * (0.35 * rise + 0.4 * drop) + landK * 1.0 + 0.3 * sn;
+    let eR = 0.1 + 0.15 * m + 0.85 * R * m + 0.3 * m * (0.5 + 0.5 * Math.sin(ph - 0.7)) + air * (0.3 + 0.2 * rise) + 0.45 * landK + 0.02 * breath;
+    let eL = 0.1 + 0.15 * m + 0.85 * R * m + 0.3 * m * (0.5 - 0.5 * Math.sin(ph - 0.7)) + air * (0.3 + 0.2 * rise) + 0.45 * landK + 0.02 * breath;
     eR *= 1 - sw * 0.85; kR *= bw; kL *= bw; eR *= bw; eL *= bw;
     if (st.pose === 'sit') { kR = kL = 1.35; eR = eL = 0.5; }
+    if (a.poseBend) [kR, kL, eR, eL] = a.poseBend;
     const kb = a.kb || (a.kb = [kR, kL, eR, eL]), kk = sm(18);
     kb[0] += (kR - kb[0]) * kk; kb[1] += (kL - kb[1]) * kk; kb[2] += (eR - kb[2]) * kk; kb[3] += (eL - kb[3]) * kk;
     const lo = n => P[n].userData.lower;
@@ -512,9 +518,10 @@ export class PlayerModel {
   applyPose(dt, st, s, m) {
     const MOVE_TILT = { ninja: 0.75, glide: 1.15, pounce: 1.0, sealeap: 1.25, leap: 0.25, fall: -0.15, climb: 0, surf: 0, takeoff: 0, takeoff_jet: 0, takeoff_float: 0, land_hero: 0, land_smash: 0, land_crouch: 0, land_spider: 0, land_soft: 0 };
     const P = this.parts, a = this.anim, PI = Math.PI;
+    a.poseBend = null; // a pose may set [kneeR, kneeL, elbowR, elbowL] (radians, positive = bent)
     let pose = st.pose || null, mir = false;
     if (pose && pose.endsWith('2')) { mir = true; pose = pose.slice(0, -1); }
-    if (pose !== a.lastPose || mir !== a.lastMir) { a.pt = 0; a.snap = a.last || null; a.snapTy = a.lastTy; a.bt = 0; a.bl = blendTime(a.lastPose, pose); } else a.pt = (a.pt || 0) + dt;
+    if (pose !== a.lastPose || mir !== a.lastMir) { a.pt = 0; a.snap = a.last || null; a.snapTy = a.lastTy; a.snapTr = a.lastTr; a.bt = 0; a.bl = blendTime(a.lastPose, pose); } else a.pt = (a.pt || 0) + dt;
     a.t = (a.t || 0) + dt; a.bt = (a.bt ?? 1) + dt;
     const t = a.t, k = a.pt, sg = mir ? -1 : 1;
     const fly = !!pose && (pose.startsWith('fly') || pose === 'float');
@@ -543,6 +550,7 @@ export class PlayerModel {
     this.tilt.position.y = 0.9;
     // Base-layer body motion (bob, lean, roll from animate), faded in and out with pose changes.
     a.bW = (a.bW || 0) + ((a.bFree ? 1 : 0) - (a.bW || 0)) * Math.min(1, dt * 10);
+    this.tilt.position.x = (a.bSway || 0) * (a.bW || 0);
     if (a.bW > 0.001) { this.tilt.rotation.x += (a.bLean || 0) * a.bW; this.tilt.rotation.z += (a.bRoll || 0) * a.bW; this.tilt.position.y += (a.bBob || 0) * a.bW; }
     const R = mir ? P.leftArm : P.rightArm, L = mir ? P.rightArm : P.leftArm;
     const hx = P.head.rotation.x, bob = (sp, amp) => { this.tilt.position.y = 0.9 + Math.sin(t * sp) * amp; };
@@ -948,6 +956,8 @@ export class PlayerModel {
     if (a.snap && a.bt < BL) {
       const w = ease(a.bt / BL);
       if (a.snapTy !== undefined) this.tilt.position.y = a.snapTy + (this.tilt.position.y - a.snapTy) * w; // body height glides too
+      const tr = this.tilt.rotation, q = a.snapTr;
+      if (q) tr.set(q[0] + (tr.x - q[0]) * w, q[1] + (tr.y - q[1]) * w, q[2] + (tr.z - q[2]) * w);
       parts.forEach((p, i) => { const q = a.snap[i]; p.rotation.set(q[0] + (p.rotation.x - q[0]) * w, q[1] + (p.rotation.y - q[1]) * w, q[2] + (p.rotation.z - q[2]) * w); p.position.set(q[3] + (p.position.x - q[3]) * w, q[4] + (p.position.y - q[4]) * w, q[5] + (p.position.z - q[5]) * w); });
     }
     // Final follow-through: every limb eases toward its target over ~35 ms, which rounds off the one-frame jumps
@@ -963,6 +973,12 @@ export class PlayerModel {
       p.rotation.set(q[0], q[1], q[2]);
     });
     a.last = parts.map(p => [p.rotation.x, p.rotation.y, p.rotation.z, p.position.x, p.position.y, p.position.z]); a.lastTy = this.tilt.position.y;
+    { // body tilt follows through too (big deliberate jumps, like the end of a spin, snap straight there)
+      const tr = this.tilt.rotation, q = a.trS || (a.trS = [tr.x, tr.y, tr.z]);
+      if (Math.abs(tr.x - q[0]) > 2.6 || Math.abs(tr.y - q[1]) > 2.6 || Math.abs(tr.z - q[2]) > 2.6) { q[0] = tr.x; q[1] = tr.y; q[2] = tr.z; }
+      else { q[0] += (tr.x - q[0]) * fol; q[1] += (tr.y - q[1]) * fol; q[2] += (tr.z - q[2]) * fol; tr.set(q[0], q[1], q[2]); }
+      a.lastTr = [tr.x, tr.y, tr.z];
+    }
     a.lastPose = pose; a.lastMir = mir;
   }
 }
