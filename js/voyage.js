@@ -5,7 +5,7 @@
 // stream past), then come out of the haze high over the landing pad and float down. Taking off is the reverse:
 // climb and the sky fades to black, then you're in space moving away from the planet as the haze clears.
 import * as THREE from '../vendor/three.module.min.js';
-import { PLANETS, SPACE_Y, DIM_NAMES, planetSky } from './space.js';
+import { PLANETS, SPACE_Y, DIM_NAMES, planetSky, inRing, RING } from './space.js';
 
 const ss = (a, b, v) => { v = Math.min(1, Math.max(0, (v - a) / (b - a))); return v * v * (3 - 2 * v); };
 const wrapA = a => Math.atan2(Math.sin(a), Math.cos(a));
@@ -84,11 +84,12 @@ export class Voyage {
     const ctx = this.ctx, G = ctx.G(), p = G.player, s = this.seq, P = PLANETS[s.k];
     s.t += dt; const f = Math.min(1, s.t / s.dur);
     if (!ctx.aboard()) {
-      const toC = this.v.copy(P.c).sub(p.pos), d = toC.length() - P.r; toC.normalize();
+      const tc = s.tc || P.c, tr = s.tc ? 0 : P.r; // (into the ring: the spot of the ring under you)
+      const toC = this.v.copy(tc).sub(p.pos), d = toC.length() - tr; toC.normalize();
       const want = Math.max(6, Math.min(40, d * 1.4));
       p.vel.lerp(toC.clone().multiplyScalar(want), 1 - Math.exp(-dt * 3));
       p.pos.addScaledVector(p.vel, dt);
-      const out = p.pos.distanceTo(P.c); if (out < P.r + 3) p.pos.sub(P.c).setLength(P.r + 3).add(P.c);
+      const out = p.pos.distanceTo(tc); if (out < tr + 3) p.pos.sub(tc).setLength(tr + 3).add(tc);
       // Tip your view down toward the ground.
       const yaw = Math.atan2(-toC.x, -toC.z), pitch = Math.max(-1.2, Math.asin(Math.max(-1, Math.min(1, toC.y))) * 0.8);
       const r = 1 - Math.exp(-dt * 2); p.yaw += wrapA(yaw - p.yaw) * r; p.pitch += (pitch - p.pitch) * r;
@@ -133,6 +134,8 @@ export class Voyage {
       if (G.transT <= 0 && p.pos.y > SPACE_Y) this.leave('earth');
     } else if (G.dim === 'space') {
       if (G.transT > 0 || this.seq) return;
+      // Nimbara's ring: fly into it anywhere to land on it.
+      const rp = inRing(p.pos); if (rp) { this.seq = { kind: 'down', k: 'halo', t: 0, dur: ctx.aboard() ? 0.7 : DESCEND_T, tc: rp }; return; }
       for (const [k, P] of Object.entries(PLANETS)) {
         const d = p.pos.distanceTo(P.c) - P.r;
         if (d > 55) continue;
@@ -179,6 +182,7 @@ export class Voyage {
       ctx.questSound(true);
     } else {
       const P = PLANETS[from], dir = new THREE.Vector3().sub(P.c).normalize();
+      if (P.ring) dir.copy(RING.n).multiplyScalar(RING.n.dot(dir) < 0 ? -1 : 1); // leave the ring off its flat side, not along it
       if (!ctx.switchDim('space', P.c.clone().addScaledVector(dir, P.r + 62))) return;
       p.vel.copy(dir).multiplyScalar(Math.max(25, up * 1.5));
       ctx.faceToward(PLANETS.earth.c.clone().add(new THREE.Vector3(0, PLANETS.earth.r, 0)));

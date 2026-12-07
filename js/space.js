@@ -40,7 +40,34 @@ export const PLANETS = {
   velorum: { name: 'Nimbara', c: V3(7000, 3200, 7000), r: 700, land: true, g: 0.5, atmo: [0.6, 0.5, 1.0], sky: 0x6a58b8, sun: [1.0, 0.92, 1.1], hud: '#b48cff',
     hello: 'You landed on Nimbara! No ground here: just islands floating over a sea of cloud. Skyrays dive from above.',
     blurb: 'The ringed giant. There\'s no ground, only grassy islands floating over a violet sea of cloud. Low gravity makes the jumps between them.' },
+  // Cindral's two moons and Nimbara's ring: everything you can see out there is somewhere you can land.
+  kessa: { name: 'Kessa', parent: 'rubra', c: V3(-5200 + 560, 2400 + 140, 3800 - 200), r: 70, land: true, g: 0.35, atmo: [1.0, 0.7, 0.25], sky: 0x4a2a10, sun: [1.1, 0.9, 0.7], day: 0.9, hud: '#ffc060',
+    hello: 'You landed on Kessa, the bigger of Cindral\'s two moons. Amber dust, sandstone arches and glowing hives. Gravity is very low.',
+    blurb: 'Cindral\'s bigger moon: amber dunes, sandstone arches, honeycomb hives that glow from inside, and amber crystal spires.' },
+  tumble: { name: 'Tumble', parent: 'rubra', c: V3(-5200 - 380, 2400 - 260, 3800 + 520), r: 45, land: true, g: 0.18, atmo: [0.6, 0.55, 0.5], sky: 0x050508, sun: [1.0, 0.95, 0.9], hud: '#c8b8a8',
+    hello: 'You landed on Tumble, Cindral\'s little lumpy moon. Gravity is tiny: one jump goes a long way.',
+    blurb: 'Cindral\'s small lumpy moon: piled rubble, balancing rocks, ice pockets in the craters and frosty geysers. The lowest gravity anywhere.' },
+  halo: { name: 'the Ring of Nimbara', ring: 'velorum', c: V3(7000, 3200, 7000), r: 60, land: true, g: 0.4, atmo: [0.8, 0.7, 1.0], sky: 0x241a48, sun: [1.0, 0.95, 1.1], day: 0.8, hud: '#d8c8ff',
+    hello: 'You landed on the Ring of Nimbara: shards of rock and ice drifting over a sea of ring dust, with the giant hanging overhead.',
+    blurb: 'Nimbara\'s ring, up close: floating shards of rock and ice with crystal spires, over a pale sea of ring dust. Fly into the ring anywhere to land.' },
 };
+// The ring lies in a tilted plane round Nimbara (the same tilt as the ring drawn on the planet). Its marker and
+// landing pad sit at the point of the ring nearest the middle of the system.
+export const RING = (() => {
+  const P = PLANETS.velorum, n = V3(0, -Math.sin(Math.PI / 2.4), Math.cos(Math.PI / 2.4)).normalize();
+  const u = P.c.clone().negate(); u.addScaledVector(n, -u.dot(n)).normalize();
+  const R = { n, r0: 1.3 * P.r, r1: 2.1 * P.r, mid: 1.7 * P.r };
+  PLANETS.halo.c.copy(P.c).addScaledVector(u, R.mid);
+  return R;
+})();
+// In space: are you inside the ring's band? Returns the point of the ring plane under you.
+export function inRing(pos, slack = 45) {
+  const P = PLANETS.velorum, rel = pos.clone().sub(P.c), h = rel.dot(RING.n);
+  if (Math.abs(h) > slack) return null;
+  rel.addScaledVector(RING.n, -h); const d = rel.length();
+  if (d < RING.r0 - 20 || d > RING.r1 + 20) return null;
+  return rel.add(P.c);
+}
 export const SPACE_Y = H + 60; // fly above this on a planet to leave it
 export const GRAVITY = { earth: 1, space: 0, domain: 1, ...Object.fromEntries(Object.entries(PLANETS).filter(([, P]) => P.g).map(([k, P]) => [k, P.g])) };
 export const DIM_NAMES = { earth: 'Earth', space: 'Space', domain: "Doom's Domain", ...Object.fromEntries(Object.entries(PLANETS).filter(([k]) => k !== 'earth').map(([k, P]) => [k, P.name])) };
@@ -273,6 +300,9 @@ export function planetHeight(world, x, z) {
     h = 34 + n.n2(x / 90, z / 90) * 6 + Math.abs(n.n2(x / 18, z / 18)) * 3;
     const vd = Math.hypot(x - 90, z + 70); if (vd < 48) { const c = 28 * (1 - vd / 48) ** 1.4; h = Math.max(h, 34 + c - (vd < 6 ? (6 - vd) * 1.5 : 0)); }
   } else if (dim === 'velorum') { const top = isleTop(world, x, z); h = top === null ? CLOUD_Y : top; }
+  else if (dim === 'halo') { const c = shardCol(world, x, z); h = c ? c.top : DUST_Y; }
+  else if (dim === 'kessa') h = 34 + n.n2(x / 120, z / 120) * 5 + Math.abs(n.n2(x / 22, z / 22)) * 2.5 + craterAt(world, x, z) * 0.6;
+  else if (dim === 'tumble') h = 34 + n.n2(x / 50, z / 50) * 6 + Math.abs(world.n2.n2(x / 14, z / 14)) * 4 + craterAt(world, x, z) * 0.8;
   else { // rubra: dunes, plus stepped red mesas
     h = 33 + n.n2(x / 200, z / 200) * 5 + Math.abs(n.n2(x / 26, z / 26)) * 2;
     const m = world.n2.n2(x / 120, z / 120);
@@ -295,6 +325,9 @@ export function generatePlanet(world, cx, cz) {
   if (world.dim === 'verdant') return generateVerdant(world, cx, cz, data);
   if (world.dim === 'ember') return generateEmber(world, cx, cz, data);
   if (world.dim === 'velorum') return generateNimbara(world, cx, cz, data);
+  if (world.dim === 'kessa') return generateKessa(world, cx, cz, data);
+  if (world.dim === 'tumble') return generateTumble(world, cx, cz, data);
+  if (world.dim === 'halo') return generateHalo(world, cx, cz, data);
   const ox = cx * CS, oz = cz * CS, s = world.seed, moon = world.dim === 'moon';
   const top = moon ? B.MOON_DUST : B.MARS_SAND, rock = moon ? B.MOON_ROCK : B.MARS_ROCK;
   for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
@@ -326,7 +359,7 @@ function stampBase(world, cx, cz, data) {
   const ox = cx * CS, oz = cz * CS, R = 10;
   if (ox > R + 2 || ox + CS < -R - 2 || oz > R + 2 || oz + CS < -R - 2) return;
   const put = chunkPut(cx, cz, data), moon = world.dim === 'moon' || world.dim === 'glacia' || world.dim === 'velorum', fy = 34;
-  const couch = { moon: B.WOOL_BLUE, glacia: B.WOOL_WHITE, verdant: B.WOOL_GREEN, ember: B.WOOL_BLACK, velorum: B.WOOL_YELLOW }[world.dim] || B.WOOL_RED, accent = moon ? B.CRYSTAL : B.GLOW;
+  const couch = { moon: B.WOOL_BLUE, glacia: B.WOOL_WHITE, verdant: B.WOOL_GREEN, ember: B.WOOL_BLACK, velorum: B.WOOL_YELLOW, kessa: B.TERRA_ORANGE, tumble: B.WOOL_WHITE, halo: B.WOOL_BLUE }[world.dim] || B.WOOL_RED, accent = moon ? B.CRYSTAL : B.GLOW;
   for (let dz = -R - 1; dz <= R + 1; dz++) for (let dx = -R - 1; dx <= R + 1; dx++) {
     const r = Math.hypot(dx, dz);
     if (r > R + 0.5) continue;
@@ -978,6 +1011,120 @@ function detailNimbara(world, cx, cz, data) {
     blob(put, x, y, z, rx, 1.5, rx * 0.7, B.WOOL_WHITE); blob(put, x + Math.round(rx * 0.5), y + 1, z, rx * 0.5, 1.2, rx * 0.45, B.WOOL_WHITE);
   });
 }
+// ---------- Kessa (Cindral's bigger moon) ----------
+// Amber dunes over sandstone, with sandstone arches, honeycomb hives glowing from inside and amber crystal spires.
+function generateKessa(world, cx, cz, data) {
+  const ox = cx * CS, oz = cz * CS, s = world.seed;
+  for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
+    const wx = ox + x, wz = oz + z, h = planetHeight(world, wx, wz), streak = world.n3.n2(wx / 40, wz / 12);
+    for (let y = 0; y <= h; y++) {
+      let id = y === 0 ? B.BEDROCK : y === h ? (streak > 0.4 ? B.TERRA_ORANGE : B.TERRA_YELLOW) : y > h - 3 ? B.SAND : y > h - 8 ? B.SANDSTONE : B.STONE;
+      if (id === B.STONE) { const r = hash3(wx, y, wz, s); if (r < 0.012) id = B.GOLD_ORE; else if (r < 0.02) id = B.CRYSTAL; else if (r < 0.03) id = B.IRON; }
+      data[(y * CS + z) * CS + x] = id;
+    }
+    if (Math.hypot(wx, wz) > 24 && hash3(wx, 70, wz, s) < 0.012) put1(data, x, h + 1, z, B.DEAD_BUSH);
+  }
+  const put = chunkPut(cx, cz, data);
+  carveCaves(world, cx, cz, data);
+  scatter(world, cx, cz, 90, 800, 14, 0.6, (x, z, r) => arch(world, put, x, z, r(0) > 0.5, 6 + Math.floor(r(1) * 5), 6 + Math.floor(r(2) * 5), y => (y & 1) ? B.SANDSTONE : B.TERRA_YELLOW));
+  // honeycomb hives: lumpy amber shells full of holes, lit from inside
+  scatter(world, cx, cz, 40, 810, 5, 0.55, (x, z, r) => {
+    const g = planetHeight(world, x, z), R = 2.5 + r(0) * 1.5;
+    blob(put, x, g + R * 0.7, z, R, R * 1.2, R, (dx, dy, dz, d) => d > 0.7 ? (hash3(x + dx, g + dy, z + dz, s) < 0.22 ? 0 : B.TERRA_YELLOW) : d < 0.3 ? B.GLOW : 0);
+  });
+  // amber crystal spires
+  scatter(world, cx, cz, 26, 820, 3, 0.5, (x, z, r) => {
+    const g = planetHeight(world, x, z), n = 3 + Math.floor(r(0) * 5);
+    for (let y = 1; y <= n; y++) put(x, g + y, z, y === n ? B.GLOW : B.TERRA_ORANGE);
+    for (const [dx, dz, k] of [[1, 0, 1], [0, 1, 2], [-1, -1, 3]]) for (let y = 1; y <= 1 + Math.floor(r(k) * 2); y++) put(x + dx, g + y, z + dz, B.TERRA_ORANGE);
+  });
+  stampBase(world, cx, cz, data);
+  return data;
+}
+// ---------- Tumble (Cindral's little moon) ----------
+// Lumpy rubble, piles of boulders, balancing rocks, ice in the crater bottoms and frosty geysers.
+function generateTumble(world, cx, cz, data) {
+  const ox = cx * CS, oz = cz * CS, s = world.seed;
+  for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
+    const wx = ox + x, wz = oz + z, h = planetHeight(world, wx, wz), cr = craterAt(world, wx, wz), patch = world.n3.n2(wx / 16, wz / 16);
+    for (let y = 0; y <= h; y++) {
+      let id = y === 0 ? B.BEDROCK : y === h ? (cr < -2 ? B.PACKED_ICE : patch > 0.3 ? B.COBBLE : patch < -0.3 ? B.MOON_ROCK : B.GRAVEL) : y > h - 3 ? B.GRAVEL : B.STONE;
+      if (id === B.STONE) { const r = hash3(wx, y, wz, s); if (r < 0.015) id = B.IRON; else if (r < 0.022) id = B.DIAMOND_ORE; else if (r < 0.04) id = B.PACKED_ICE; }
+      data[(y * CS + z) * CS + x] = id;
+    }
+  }
+  const put = chunkPut(cx, cz, data);
+  carveCaves(world, cx, cz, data);
+  // boulder piles
+  scatter(world, cx, cz, 14, 830, 4, 0.65, (x, z, r) => {
+    for (let i = 0; i < 3; i++) { const px = x + Math.round((r(i) - 0.5) * 5), pz = z + Math.round((r(i + 3) - 0.5) * 5), R = 0.9 + r(i + 6) * 1.6; blob(put, px, planetHeight(world, px, pz) + R * 0.5, pz, R, R * 0.85, R, i ? B.COBBLE : B.STONE); }
+  });
+  // balancing rocks: a big round stone on a thin neck
+  scatter(world, cx, cz, 34, 840, 4, 0.5, (x, z, r) => {
+    const g = planetHeight(world, x, z), n = 2 + Math.floor(r(0) * 3), R = 1.8 + r(1);
+    for (let y = 1; y <= n; y++) put(x, g + y, z, B.STONE);
+    blob(put, x, g + n + R, z, R, R * 0.9, R * 1.1, B.MOON_ROCK);
+  });
+  // frost geysers: an ice cone with a vent of ice up the middle
+  scatter(world, cx, cz, 30, 850, 3, 0.5, (x, z, r) => {
+    const g = planetHeight(world, x, z), n = 3 + Math.floor(r(0) * 3);
+    for (let y = 1; y <= n; y++) { const R = (n - y + 1) * 0.7; for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) if (Math.hypot(dx, dz) <= R) put(x + dx, g + y, z + dz, dx || dz ? B.PACKED_ICE : B.ICE); }
+    for (let y = n + 1; y <= n + 3; y++) put(x, g + y, z, B.ICE);
+  });
+  stampBase(world, cx, cz, data);
+  return data;
+}
+// ---------- the Ring of Nimbara ----------
+// Shards of rock and ice drifting at different heights over a pale sea of ring dust (you can stand on the dust).
+// The landing pad's shard is a big flat one at the middle.
+const DUST_Y = 16, SHARD_CELL = 30;
+function shardList(world, gx, gz) {
+  const s = world.seed;
+  if (gx === 0 && gz === 0) return { x: 0, z: 0, R: 28, top: 34 };
+  if (hash3(gx, 860, gz, s) > 0.85) return null;
+  return { x: (gx + 0.2 + hash3(gx, 861, gz, s) * 0.6) * SHARD_CELL, z: (gz + 0.2 + hash3(gx, 862, gz, s) * 0.6) * SHARD_CELL, R: 4 + hash3(gx, 863, gz, s) * 9, top: 26 + Math.floor(hash3(gx, 864, gz, s) * 26), ice: hash3(gx, 865, gz, s) < 0.45 };
+}
+function shardCol(world, x, z) {
+  let best = null;
+  const gx = Math.floor(x / SHARD_CELL), gz = Math.floor(z / SHARD_CELL);
+  for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+    const I = shardList(world, gx + i, gz + j); if (!I) continue;
+    const d = Math.hypot(x - I.x, z - I.z) / (I.R * (1 + 0.25 * world.n1.n2(x / 6, z / 6))); if (d >= 1) continue;
+    const top = I.top + Math.round((1 - d) * 1.5), bot = I.top - Math.round(2 + (1 - d * d) * I.R * 1.1);
+    if (!best || top > best.top) best = { top, bot, ice: I.ice };
+  }
+  return best;
+}
+function generateHalo(world, cx, cz, data) {
+  const ox = cx * CS, oz = cz * CS, s = world.seed;
+  for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
+    const wx = ox + x, wz = oz + z;
+    data[z * CS + x] = B.BEDROCK;
+    for (let y = 1; y <= DUST_Y; y++) data[(y * CS + z) * CS + x] = y === DUST_Y ? B.MOON_DUST : B.MOON_ROCK;
+    const c = shardCol(world, wx, wz); if (!c) { if (hash3(wx, 870, wz, s) < 0.004) put1(data, x, DUST_Y + 1, z, B.CRYSTAL); continue; }
+    for (let y = Math.max(DUST_Y + 2, c.bot); y <= c.top; y++) {
+      let id = y === c.top ? (c.ice ? B.SNOW_BLOCK : B.MOON_DUST) : c.ice ? (y > c.top - 3 ? B.PACKED_ICE : B.ICE) : B.MOON_ROCK;
+      if (id === B.MOON_ROCK) { const r = hash3(wx, y, wz, s); if (r < 0.03) id = B.CRYSTAL; else if (r < 0.045) id = B.IRON; }
+      data[(y * CS + z) * CS + x] = id;
+    }
+    if (c.bot > DUST_Y + 3 && hash3(wx, 871, wz, s) < 0.06) put1(data, x, c.bot - 1, z, c.ice ? B.ICE : B.CRYSTAL);
+  }
+  const put = chunkPut(cx, cz, data);
+  // crystal spires standing on the shards
+  scatter(world, cx, cz, 18, 880, 3, 0.45, (x, z, r) => {
+    const c = shardCol(world, x, z); if (!c) return;
+    const n = 3 + Math.floor(r(0) * 6);
+    for (let y = 1; y <= n; y++) put(x, c.top + y, z, y % 4 === 0 ? B.GLOW : B.CRYSTAL);
+    put(x + 1, c.top + 1, z, B.CRYSTAL); put(x, c.top + 1, z - 1, B.CRYSTAL);
+  });
+  // small ice chunks drifting between the shards
+  scatter(world, cx, cz, 22, 890, 2, 0.4, (x, z, r) => {
+    const y = 40 + Math.floor(r(0) * 24), c = shardCol(world, x, z); if (c && c.top > y - 6) return;
+    blob(put, x, y, z, 1.4, 1, 1.2, (dx, dy) => dy > 0 ? B.SNOW_BLOCK : B.PACKED_ICE);
+  });
+  stampBase(world, cx, cz, data);
+  return data;
+}
 export function planetSpawn() { return { x: 0.5, y: 36, z: 13.5 }; }
 
 // ---------- the aliens ----------
@@ -1170,6 +1317,8 @@ function planetTexture(kind) {
     else if (kind === 'amora') { const land = noise(x / 5, y / 5, 11) > 0.62; if (land) { r = 90 + n * 40; gg = 170 + n * 50; b = 90; } else { r = 220 + n * 30; gg = 110 + n * 50; b = 190 + n * 40; } }
     else if (kind === 'glacia') { const lake = noise(x / 4, y / 4, 21) > 0.66; r = lake ? 120 + n * 40 : 215 + n * 40; gg = lake ? 190 + n * 30 : 230 + n * 25; b = 250; }
     else if (kind === 'verdant') { const cap = rnd(x, y, 22) > 0.97; r = cap ? 230 : 40 + n * 50; gg = cap ? 70 : 110 + n * 80; b = cap ? 60 : 50 + n * 30; }
+    else if (kind === 'kessa') { const dune = noise(x / 3, y / 5, 31); r = 200 + n * 50; gg = 140 + n * 40 - dune * 20; b = 60 + n * 20; }
+    else if (kind === 'tumble') { const ice = noise(x / 2, y / 2, 32) > 0.72; r = ice ? 200 : 100 + n * 60; gg = ice ? 220 : 92 + n * 55; b = ice ? 235 : 85 + n * 45; }
     else if (kind === 'ember') { const crack = Math.abs(noise(x / 3, y / 3, 23) - 0.5) < 0.05; r = crack ? 255 : 50 + n * 40; gg = crack ? 140 : 30 + n * 25; b = crack ? 40 : 25 + n * 20; }
     else { const band = Math.sin(y / Hh * 22 + noise(x / 10, y / 3, 5) * 3); r = 150 + band * 40; gg = 110 + band * 30; b = 190 + band * 40; }
     const i = (y * W + x) * 4; d[i] = r; d[i + 1] = gg; d[i + 2] = b; d[i + 3] = 255;
@@ -1195,6 +1344,9 @@ const WEATHER = {
   glacia: { n: 900, col: [0xffffff, 0xd8ecff], size: 0.16, op: 0.95, v: [0.8, -3.2, 0.4], sway: 0.9 },
   verdant: { n: 320, col: [0xc8ff70, 0x80ffb0, 0xfff090], size: 0.16, op: 0.95, v: [0.2, 0.5, 0.1], sway: 0.8, glow: true },
   ember: { n: 520, col: [0xff7a20, 0xffb040, 0xff5010, 0x706860], size: 0.17, op: 1, v: [0.6, 2.8, 0.3], sway: 0.9, glow: true },
+  kessa: { n: 300, col: [0xffc060, 0xe0a040, 0xfff0b0], size: 0.13, op: 0.6, v: [3, 0.2, 1.2], sway: 0.8 },
+  tumble: { n: 160, col: [0xb0a8a0, 0xe0f0ff], size: 0.1, op: 0.5, v: [0.2, 0.1, 0.1], sway: 0.2 },
+  halo: { n: 400, col: [0xe8e0ff, 0xc8f0ff, 0xffffff], size: 0.12, op: 0.8, v: [0.4, 0.15, 0.2], sway: 0.4, glow: true },
   velorum: { n: 110, col: [0xffffff, 0xf0e0ff], size: 14, op: 0.15, v: [1.6, 0.05, 0.6], sway: 0.3, soft: true },
 };
 let softTex = null;
@@ -1236,6 +1388,7 @@ export class SpaceView {
     this.sunDir = new THREE.Vector3(-0.5, 0.55, 0.7).normalize();
     this.planets = {};
     for (const [k, P] of Object.entries(PLANETS)) {
+      if (P.ring) continue;
       const mat = new THREE.ShaderMaterial({ uniforms: { map: { value: planetTexture(k) }, sunDir: { value: this.sunDir.clone() }, atmo: { value: new THREE.Vector3(...P.atmo) }, spin: { value: 0 } }, vertexShader: PLANET_VS, fragmentShader: PLANET_FS });
       const m = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), mat); m.scale.setScalar(P.r); m.position.copy(P.c); m.frustumCulled = false;
       // A soft glow of atmosphere round the edge, so a planet looks like somewhere you could fall into.
@@ -1269,12 +1422,13 @@ export class SpaceView {
     }
     a.needsUpdate = true;
   }
-  // One sight in each sky: Frostmere's aurora, Nimbara's ring, Junkhalo's halo of junk, Cindral's two little moons.
+  // One sight in each sky: Frostmere's aurora, Nimbara's ring, Junkhalo's halo of junk.
   skyDecor(cam, dim, far) {
     const D = Math.min(1900, far * 0.8);
+    if (dim === 'halo') dim = 'velorum'; // standing on the ring, it still arcs across the sky
     for (const [k, o] of Object.entries(this.decor)) o.visible = k === dim;
     let o = this.decor[dim];
-    if (!o && ['glacia', 'velorum', 'rick', 'rubra'].includes(dim)) {
+    if (!o && ['glacia', 'velorum', 'rick'].includes(dim)) {
       o = this.decor[dim] = new THREE.Group(); this.scene.add(o);
       if (dim === 'glacia') {
         const tex = auroraTex();
@@ -1288,8 +1442,6 @@ export class SpaceView {
         const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('color', new THREE.BufferAttribute(c, 3));
         const m = new THREE.Points(g, new THREE.PointsMaterial({ size: 2.2, sizeAttenuation: false, vertexColors: true, fog: false, transparent: true, depthWrite: false })); m.frustumCulled = false; o.add(m);
         o.rotation.set(1.2, 0.3, 0.2);
-      } else {
-        for (const [r, c, x, y, z] of [[1, 0xd8a070, -0.5, 0.45, -0.75], [0.6, 0xb8a8a0, 0.7, 0.3, -0.6]]) { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), new THREE.MeshBasicMaterial({ color: c, fog: false })); m.userData.dir = new THREE.Vector3(x, y, z).normalize(); m.userData.r = r; m.frustumCulled = false; o.add(m); }
       }
     }
     if (!o) return;
@@ -1300,7 +1452,6 @@ export class SpaceView {
       p.needsUpdate = true; m.material.opacity = 0.4 + 0.2 * Math.sin(this.t * 0.5 + i);
     });
     else if (dim === 'velorum' || dim === 'rick') { o.position.copy(cam); o.scale.setScalar(D); o.rotation.y += 0.00002; }
-    else o.children.forEach(m => { m.position.copy(cam).addScaledVector(m.userData.dir, D); m.scale.setScalar(D * 0.035 * m.userData.r); });
   }
   // dim: 'earth' | 'space' | 'moon' | 'rubra'. alt: 0..1 how far up the Earth sky the player is.
   update(dt, camera, dim, o = {}) {

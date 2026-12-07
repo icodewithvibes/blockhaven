@@ -1102,7 +1102,7 @@ function travelTo(place) {
   if (place === 'garage') {
     if (G.dim === 'rick') { G.player.pos.set(0.5, G.world.heightAt(0, 3) + 1.05, 3.5); G.player.vel.set(0, 0, 0); agentFx(0.5, G.player.pos.y, 3.5, 'portal'); return 'the player is back in the garage yard.'; }
     r = land('rick', 0, 3, 'Through the portal…');
-  } else if (['moon', 'rubra', 'amora', 'glacia', 'verdant', 'ember', 'velorum'].includes(place)) r = land(place, 0, 13, 'Through the portal…');
+  } else if (['moon', 'rubra', 'amora', 'glacia', 'verdant', 'ember', 'velorum', 'kessa', 'tumble', 'halo'].includes(place)) r = land(place, 0, 13, 'Through the portal…');
   else {
     const t = earthSpot(place); if (!t) return 'error: none of those found near the player in this world';
     // Land outside the place, on the side facing spawn (inside a fortress or temple is no fun).
