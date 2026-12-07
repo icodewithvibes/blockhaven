@@ -133,7 +133,8 @@ const SAVE_KEY = 'bh_world';
 // ---------------- Effects, powers, animals ----------------
 const fx = new FX(scene, () => G.world);
 const afterImages = new AfterImages(scene, 8);
-const localTrail = new PowerTrail(scene, fx, afterImages);
+const localTrail = new PowerTrail(scene, fx, afterImages, { local: true, shake: a => powerCtx.shake(a), fovKick: a => { G.fovKick = Math.max(G.fovKick, a); } });
+const trailOpts = { camPos: () => camera.position };
 // Physical debris from smashed blocks (thrown out of the blast, bouncing, settling, crumbling).
 let thudT = 0;
 const debris = new Debris(scene, { world: () => G.world, setBlock: (x, y, z, id) => powerCtx.setBlock(x, y, z, id), sound: v => { if (thudT > 0) return; thudT = 0.07; playTone(70 + Math.random() * 50, 0.07, 'square', 0.015 + v * 0.03); } });
@@ -2036,7 +2037,7 @@ function updateRemotes(dt) {
     r.model.root.position.copy(r.pos);
     r.model.animate(dt, { yaw: r.yaw, pitch: r.pitch, speed: r.speed, moveYaw: r.moveYaw, sneak: r.sneak, swinging: r.swingNow, pose: r.pose, prop: r.prop, mask: r.mask });
     r.swingNow = false;
-    if (!r.trail) r.trail = new PowerTrail(scene, fx, afterImages);
+    if (!r.trail) r.trail = new PowerTrail(scene, fx, afterImages, trailOpts);
     r.trail.update(dt, r.tk, r.pos, r.speed, r.col || [1, 1, 1], r.model);
   }
 }
