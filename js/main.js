@@ -1072,6 +1072,7 @@ const agents = new Agents({
   isAuthority: () => !net.online || net.role === 'host',
   creaturesNear: (pos, r) => [...mobs.mobs.values()].filter(m => !m.rm && m.deadT < 0 && m.pos.distanceTo(pos) < r).slice(0, 10),
   groundY: (x, z) => G.world.heightAt(Math.floor(x), Math.floor(z)),
+  topBlock: (x, z) => { for (let y = H - 2; y > 0; y--) { const id = G.world.getBlock(x, y, z); if (id) return { y, id }; } return null; },
   setBlock: (x, y, z, id) => { G.world.setBlock(x, y, z, id); net.sendBlock(x, y, z, id); },
   spawn: (kind, x, y, z) => mobs.spawn(kind, x, y, z),
   hurtMob: (m, dmg, from) => mobs.hurt(m, dmg, from, 5),

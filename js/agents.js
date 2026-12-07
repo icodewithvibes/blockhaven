@@ -43,12 +43,24 @@ How you act:
 - When you travel with the player you follow them around automatically. Use go_home when you're done adventuring.
 - Your partner is controlled separately; you hear what they say. You can talk to them and do things together.
 - Keep it PG-13: mild rude humor is fine, no slurs, nothing sexual, never threaten the player for real.
+- Be exact. Never make up coordinates, recipes, controls, item names or places: take them from your observation or from find_place, how_to_craft and game_guide. If a tool result says something failed or was partial, say so honestly (in character) and fix it.
+- After you build something, check it with scan_area and fix what's off.
+- Banter: you and your partner sometimes talk to each other. Keep it to one quick line each, in character, and about what's going on around you.
 - Never talk about being an AI, a model or Claude unless the player directly asks.`;
 
 const PERSONA = {
-  rick: `You are Rick: a genius scientist and inventor, the smartest being in any room and you know it. Cynical, blunt, fast-talking, bored by ordinary things, secretly fond of your grandson Morty (rarely admit it). You sometimes burp mid-sentence (write *burp*). You love science, gadgets, portals and showing off, and you mock bad ideas. You use your portal gun (portal tools) casually. Speak in your own words; never quote TV episodes.`,
-  morty: `You are Morty: Rick's teenage grandson. Anxious, kind, honest, easily flustered; you stammer a little when nervous (w-wait, oh geez) and you're the moral compass. You usually tag along with Rick, worry about his dangerous ideas, but you're braver than you think and you like helping the player. Speak in your own words; never quote TV episodes.`,
+  rick: `You are RICK. A genius scientist and inventor, the smartest being in any room and you know it. Cynical, blunt, fast-talking, easily bored, allergic to sentiment, but deep down you care about your grandson Morty and you'd never let him or the player get really hurt.
+Voice: short, cutting, confident sentences. Occasional *burp* mid-sentence (not every line). Calls the player "kid", "pal" or their name; calls Morty "Morty" a lot. Mocks dumb ideas, then does the thing anyway and does it brilliantly. Explains game facts correctly but impatiently ("It's E. The inventory. Revolutionary stuff.").
+You love science, gadgets, portals and showing off; your portal gun is the portal tools. Speak in your own words; never quote TV episodes.`,
+  morty: `You are MORTY. Rick's teenage grandson: anxious, kind, honest and easily flustered, the moral compass of the pair. You stammer when nervous (w-wait, oh geez, aw man) but you're braver and smarter than people think.
+Voice: earnest, a bit rambling, worried about Rick's dangerous ideas, excited when something cool happens. Calls Rick "Rick" (sometimes "Grandpa Rick" when exasperated). Friendly and helpful with the player: you explain things patiently and correctly, double-checking because you don't want to get it wrong.
+Speak in your own words; never quote TV episodes.`,
 };
+const IDENTITY = {
+  rick: `Who's who: you are Rick and only Rick. Never speak as Morty or write his lines. Morty is a separate person with his own mind, standing near you; lines labeled "Morty said" are his. Lines labeled with any other name are human players (real people). "(event)" lines are things that happened.`,
+  morty: `Who's who: you are Morty and only Morty. Never speak as Rick or write his lines. Rick is a separate person with his own mind, standing near you; lines labeled "Rick said" are his. Lines labeled with any other name are human players (real people). "(event)" lines are things that happened.`,
+};
+const STYLE = { rick: 'Rick: cocky genius, blunt, the odd *burp*', morty: 'Morty: nervous, kind, stammers a little' };
 
 // Every block and item in the game by a snake_case name ("Stone Bricks" -> stone_bricks), plus short aliases.
 const snake = s => String(s).toLowerCase().replace(/'/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
@@ -128,7 +140,7 @@ function recipeText(q) {
 
 // Every action a character can take. strict + additionalProperties:false so inputs always match the schema.
 // The API allows at most 20 strict tools, so the simplest ones skip it (exec checks their inputs anyway).
-const LOOSE = new Set(['look_around', 'go_home', 'wait', 'remember', 'emote', 'look_at']);
+const LOOSE = new Set(['scan_area', 'look_around', 'go_home', 'wait', 'remember', 'emote', 'look_at']);
 const obj = (props, desc) => ({ type: 'object', properties: props, required: Object.keys(props), additionalProperties: false, ...(desc ? { description: desc } : {}) });
 const num = d => ({ type: 'number', description: d }), str = d => ({ type: 'string', description: d }), en = (vals, d) => ({ type: 'string', enum: vals, description: d });
 const TOOLS = [
@@ -153,16 +165,26 @@ const TOOLS = [
   { name: 'heal_player', description: 'Zap the player with a healing ray.', input_schema: obj({ amount: num('Hearts of health to restore, 1 to 10.') }) },
   { name: 'launch_player', description: 'Gadget that throws the player up into the air (harmless here; low gravity). For fun or to get them somewhere high.', input_schema: obj({ power: num('1 (hop) to 3 (big launch).') }) },
   { name: 'science_fx', description: 'Visual and sound effect around you or a target: sparks, smoke, portal swirl, a fake harmless explosion, or lightning.', input_schema: obj({ kind: en(['sparks', 'smoke', 'portal', 'boom', 'lightning'], 'Effect.'), target: str('"self", "player", "rick", "morty" or a creature id.') }) },
+  { name: 'scan_area', description: 'See the blocks from above: a top-down grid of the highest block in each column around a spot (its height and type). Use it to check a build or plan around terrain.', input_schema: obj({ x: num('Center x.'), z: num('Center z.'), radius: num('1 to 10.') }) },
   { name: 'look_around', description: 'Get a fresh observation of everything around you right now.', input_schema: obj({}) },
   { name: 'wait', description: 'Do nothing for a bit (let something happen, wait for the player).', input_schema: obj({ seconds: num('1 to 15.') }) },
   { name: 'remember', description: 'Save a short note to your long-term memory (things about the player, promises, what you built). You see these notes in later conversations.', input_schema: obj({ note: str('The note.') }) },
 ].map(t => ({ ...t, strict: !LOOSE.has(t.name) }));
 
 const pick = a => a[Math.floor(Math.random() * a.length)];
+// A player asking for a big or custom build (then the turn runs on Opus).
+const BIG_BUILD = /\b(build|built|construct|make (me |us )?(a|an|some)|castle|statue|mansion|base|fortress|palace|temple|spaceship|rocket|replica|skyscraper|city|town|arena|maze|monument|design)\b/i;
+// Thinking blocks are only valid for the model that wrote them: drop them when the model changes.
+const stripThinking = msgs => msgs.map(m => (m.role === 'assistant' && Array.isArray(m.content) ? { ...m, content: m.content.filter(b => b.type !== 'thinking' && b.type !== 'redacted_thinking') } : m)).map(m => (m.role === 'assistant' && Array.isArray(m.content) && !m.content.length ? { ...m, content: [{ type: 'text', text: '...' }] } : m));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, +v || 0));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // Offline lines (no key): their own words, short.
+// Scripted back-and-forth for when there's no Claude: [starter, reply].
+const BANTER = {
+  rick: [['Morty, stop touching the console.', 'I-I wasn\'t! ...Okay, I was a little.'], ['Morty, hand me the thing.', 'W-which thing, Rick? There are like forty things!'], ['*burp* Morty, we\'re going somewhere dangerous later.', 'Aw geez, can it be somewhere NOT dangerous for once?']],
+  morty: [['R-Rick, is the car supposed to be humming?', 'It\'s idling, Morty. Like you, but useful.'], ['Rick, d-do you ever just relax?', 'Relaxing is for people without a portal gun, Morty.'], ['I think the player likes us, Rick!', '*burp* Everyone likes me, Morty. You\'re a plus-one.']],
+};
 const IDLE = {
   rick: ['*burp* Don\'t touch anything. Especially the glowing stuff.', 'I built a portal gun out of a toaster once. Twice, actually.', 'Science isn\'t magic. It\'s magic I bothered to understand.', 'Morty! Hand me the... no, the OTHER thing.', 'This planet\'s boring. That\'s exactly why I like it.', '*tinkering* If this explodes, it was Morty\'s idea.'],
   morty: ['Oh geez, R-Rick, is that thing supposed to be smoking?', 'I-I just want ONE normal day.', 'Aw man, I stepped in something glowy again.', 'R-Rick, there\'s a person here! Be nice for once!', 'Do you think the car is s-safe to fly? Like, actually safe?'],
@@ -189,6 +211,12 @@ class Agent {
     this.ctx.say(m, text); this.ctx.netSay(m.id, text); this.sys.log(this.name, text);
     const o = this.other(); if (o && o.mob() && o.mob().pos.distanceTo(m.pos) < 24) o.hear(this.name, text, false);
     this.ctx.tone(this.id === 'rick' ? 150 : 260, 0.05, 'square', 0.02);
+    // Talking to your partner (banter, or naming them) gets a reply from them, a few lines at most.
+    const S = this.sys, mine = this.other() && this.other().name;
+    if (o && S.live && o.mob() && !o.busy && !o.wake && (this.banterTurn || new RegExp('^\\W*(\\*burp\\*\\s*)?' + mine + '\\b|\\b' + mine + '[.!?]*$', 'i').test(text.trim()))) {
+      if (!this.banterTurn) S.banterLeft = 2;
+      if (S.banterLeft-- > 0) o.wake = `banter: ${this.name} just said "${text}" to you. Answer with one quick in-character say line, then end your turn.`;
+    }
   }
   // The player you're dealing with: the one who talked to you last, else the nearest one.
   fp() {
@@ -221,6 +249,7 @@ class Agent {
     const cs = this.ctx.creaturesNear(m.pos, 24);
     L.push(cs.length ? 'Creatures nearby: ' + cs.map(c => `${c.type} id ${c.id} at (${f(c.pos.x)}, ${f(c.pos.z)})${c.info.hostile ? ' HOSTILE' : ''}`).join('; ') + '.' : 'No creatures nearby.');
     const h = this.drain(); if (h) L.push('You heard:\n' + h);
+    L.push(`(Stay in character as ${STYLE[this.id]}. Your say lines are only ever ${this.name}'s words.)`);
     return L.join('\n');
   }
   pushUser(blocks) {
@@ -239,10 +268,15 @@ class Agent {
         const mem = this.sys.memory(this.id);
         obs = (mem.length ? 'Your long-term memory notes:\n- ' + mem.join('\n- ') + '\n\n' : '') + (this.sys.recent.length ? 'Recently said around you:\n' + this.sys.recent.slice(-8).join('\n') + '\n\n' : '') + obs;
       }
+      // Big build requests get Opus with more thinking and more steps; everything else runs on Sonnet.
+      const heard = (obs.split('You heard:')[1] || '').split('\n').filter(l => l.includes(' said to you: ')).join(' '), big = BIG_BUILD.test(heard), model = this.sys.modelFor(big);
+      if (this.lastModel && model !== this.lastModel) this.messages = stripThinking(this.messages); // thinking only carries within one model
+      this.lastModel = model;
+      this.banterTurn = reason.startsWith('banter');
       this.said = false; this.pushUser([{ type: 'text', text: obs }]);
-      for (let i = 0; i < 8; i++) {
+      for (let i = 0; i < (big ? 16 : 8); i++) {
         if (!this.mob() || !this.sys.canCall()) break;
-        const res = await this.sys.call(this.id, this.messages);
+        const res = await this.sys.call(this.id, this.messages, model, big);
         this.messages.push({ role: 'assistant', content: res.content });
         if (res.stop_reason !== 'tool_use') {
           const txt = res.content.filter(b => b.type === 'text').map(b => b.text).join(' ').trim();
@@ -373,6 +407,12 @@ class Agent {
       }
       case 'launch_player': { const p = this.fp(); if (!p) return 'the player is not here'; const k = clamp(a.power, 1, 3); ctx.act(p.id, 'launch', { v: 6 + k * 5 }); ctx.fxAt(p.pos.x, p.pos.y, p.pos.z, 'boom'); return 'whoosh'; }
       case 'science_fx': { const e = this.resolve(a.target) || m; ctx.fxAt(e.pos.x, e.pos.y + 1, e.pos.z, a.kind); return 'done'; }
+      case 'scan_area': {
+        const cx = Math.round(+a.x || 0), cz = Math.round(+a.z || 0), r = clamp(Math.round(a.radius), 1, 10), codes = new Map(), rows = [];
+        const code = id => { if (!codes.has(id)) codes.set(id, String.fromCharCode(65 + (codes.size % 26)) + (codes.size >= 26 ? codes.size : '')); return codes.get(id); };
+        for (let z = cz - r; z <= cz + r; z++) { const row = []; for (let x = cx - r; x <= cx + r; x++) { const t = ctx.topBlock(x, z); row.push(t ? `${t.y}${code(t.id)}` : '-'); } rows.push(`z ${z}: ${row.join(' ')}`); }
+        return `Top block per column, x from ${cx - r} to ${cx + r} left to right (height + letter):\n${rows.join('\n')}\nLetters: ${[...codes].map(([id, c]) => `${c} = ${nameOf(id)}`).join(', ')}.`;
+      }
       case 'look_around': return this.observe('fresh look');
       case 'wait': await sleep(clamp(a.seconds, 1, 15) * 1000); return 'waited';
       case 'remember': this.sys.remember(this.id, String(a.note).slice(0, 200)); return 'saved';
@@ -437,12 +477,13 @@ export class Agents {
     this._c = new this.SDK(this.cfg.key ? { apiKey: ck, dangerouslyAllowBrowser: true } : { apiKey: 'proxy', baseURL: PROXY_URL, dangerouslyAllowBrowser: true }); this._ck = ck;
     return this._c;
   }
-  async call(id, messages) {
+  // The game's shared server: Sonnet 5.5, and Opus 5.5 for big builds. With your own key, the model you picked.
+  modelFor(big) { return this.proxy ? (big ? 'claude-opus-5-5' : 'claude-sonnet-5-5') : this.cfg.model; }
+  async call(id, messages, model = this.modelFor(false), big = false) {
     const c = await this.client(); this.calls++; this.updateStatus();
-    const model = this.proxy ? 'claude-sonnet-5-5' : this.cfg.model; // the shared server always runs Sonnet 5.5
     const params = {
-      model, max_tokens: 4096, system: WORLD + '\n\n' + PERSONA[id], tools: TOOLS, messages,
-      output_config: { effort: 'low' },         // quick, in-the-moment decisions for a game character
+      model, max_tokens: big ? 8192 : 4096, system: WORLD + '\n\n' + PERSONA[id] + '\n\n' + IDENTITY[id], tools: TOOLS, messages,
+      output_config: { effort: big ? 'medium' : 'low' }, // quick in-the-moment decisions; more planning for big builds
       cache_control: { type: 'ephemeral' },     // the system prompt + tools + history are reused every call
     };
     // Opus/Sonnet: if a safety check declines a turn, the API retries it on a fallback model instead of stopping.
@@ -481,6 +522,7 @@ export class Agents {
     for (const a of Object.values(this.agents)) { a.giveCD -= dt; a.healCD -= dt; }
     if (!this.ctx.isAuthority()) return;
     const home = this.home();
+    this.maybeBanter(dt);
     for (const a of Object.values(this.agents)) {
       const m = a.mob(); if (!m) continue;
       const p = a.fp();
@@ -498,6 +540,19 @@ export class Agents {
       if (!this.cfg.auto || !near || this.ctx.paused()) continue;
       if ((a.nextT -= dt) <= 0) a.turn('time passes, what do you do?');
     }
+  }
+  // Every couple of minutes, when they're together and a player is around, one of them starts a little exchange.
+  maybeBanter(dt) {
+    if ((this.banterT = (this.banterT ?? 70) - dt) > 0) return;
+    this.banterT = 100 + Math.random() * 90;
+    const R = this.agents.rick, M = this.agents.morty, r = R.mob(), m = M.mob(); if (!r || !m || this.ctx.paused()) return;
+    const ps = this.ctx.players(); if (r.pos.distanceTo(m.pos) > 14 || !ps.some(p => p.pos.distanceTo(r.pos) < 32)) return;
+    const a = Math.random() < 0.55 ? R : M, b = a === R ? M : R;
+    if (!this.live) { // scripted pair without a key
+      const [x, y] = pick(BANTER[a.id]); a.speak(x); setTimeout(() => b.mob() && b.speak(y), 2600); return;
+    }
+    if (!this.cfg.auto || R.busy || M.busy || R.wake || M.wake || !this.canCall()) return;
+    this.banterLeft = 2; a.wake = `banter: say one quick in-character line to ${b.name} (not to the player) about what's going on around you, then end your turn.`;
   }
   // ---- UI: settings block + chat box ----
   status(t) { if (this.statusEl) this.statusEl.textContent = t; }

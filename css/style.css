@@ -446,3 +446,6 @@ body.touch .screen button { min-height: 0; }
 .aiBox h3 { margin: 0 0 6px; }
 .aiBox p.muted { font-size: 12px; line-height: 1.4; }
 .aiBox input[type=password], .aiBox input[type=number] { width: 100%; }
+
+/* Settings can be taller than the window (the Rick & Morty box): let it scroll so Done is always reachable. */
+#scrSettings { overflow-y: auto; justify-content: safe center; padding: 14px 0; box-sizing: border-box; }

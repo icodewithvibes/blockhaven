@@ -11,8 +11,8 @@ const ALLOWED_ORIGINS = [
   'https://icodewithvibes.github.io',
   'http://localhost:8781', 'http://localhost:8765', 'http://127.0.0.1:8781',
 ];
-const MODELS = ['claude-sonnet-5-5', 'claude-haiku-5-5']; // Sonnet: smart and much cheaper than Opus (the owner pays)
-const MAX_TOKENS = 4096;
+const MODELS = ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5']; // the game uses Sonnet, and Opus only for big builds
+const MAX_TOKENS = 8192;
 const MAX_BODY = 400_000; // bytes: a long Rick & Morty conversation is well under this
 
 const cors = origin => ({
