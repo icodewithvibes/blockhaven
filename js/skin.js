@@ -589,6 +589,7 @@ export class PlayerModel {
     const legsTrail = (sp = 3, amp = 0.06, l0 = 0.08, l1 = 0.16) => { P.rightLeg.rotation.set(l0 + Math.sin(t * sp) * amp, 0, 0.04); P.leftLeg.rotation.set(l1 + Math.sin(t * sp + 1) * amp, 0, -0.04); };
     const legsDangle = (sp = 2) => { P.rightLeg.rotation.x = 0.15 + Math.sin(t * sp) * 0.1; P.leftLeg.rotation.x = -0.05 + Math.sin(t * sp + 1.5) * 0.1; };
     const aim = (arm, dz = 0) => arm.rotation.set(-PI / 2 + hx, 0, dz);
+    const pb = (kR, kL, eR, eL) => { a.poseBend = mir ? [kL, kR, eL, eR] : [kR, kL, eR, eL]; }; // knee/elbow bends for this pose, mirror-aware
     const ease = x => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
     // Landing crouch: drop fast, hold, then rise back up over the second half.
     const landCurve = (k, dur) => k < 0.07 ? ease(k / 0.07) : 1 - ease((k - dur * 0.5) / (dur * 0.45));
@@ -766,6 +767,201 @@ export class PlayerModel {
         P.body.rotation.x = 0.35 * c * (1 - o) - 0.2 * o; P.head.rotation.x = hx - 0.4 * o; P.rightLeg.rotation.set(-0.5 * c * (1 - o), 0, 0.3 * o); P.leftLeg.rotation.set(-0.2 * c * (1 - o), 0, -0.3 * o); break; }
       case 'beam':
         P.rightArm.rotation.set(-PI / 2 + hx, 0, 0.12); P.leftArm.rotation.set(-PI / 2 + hx, 0, -0.12); break;
+      // ---------- signature power moves: every hero throws, casts and strikes in their own way ----------
+      case 'boltthrow': { // speedster: the arm whips round low to spin the bolt up (it crackles in the hand), then a sidearm hurl
+        const w = ease(k / 0.12), f = ease((k - 0.12) / 0.08), r = ease((k - 0.3) / 0.14), s = f * (1 - r), d = w * (1 - f), jit = Math.sin(t * 70) * 0.06 * d;
+        R.rotation.set(0.9 * d + (-1.65 + hx) * s + jit, 0, sg * (-0.7 * d - 0.15 * s));
+        L.rotation.set(-1.1 * d - 0.4 * s, 0, sg * (0.3 * d + 0.6 * s));
+        this.tilt.rotation.y = sg * (-0.7 * d + 0.55 * s); this.tilt.rotation.x += 0.12 * d + 0.3 * s; this.tilt.position.y -= 0.1 * (d + s);
+        P.rightLeg.rotation.x = 0.35 * d - 0.5 * s; P.leftLeg.rotation.x = -0.3 * d + 0.45 * s;
+        pb(0.6 * (d + s), 0.4 * (d + s), 0.9 * d + 0.05 * s, 1.2 * (d + s)); break; }
+      case 'webshot': { // spider: low wide crouch, the arm snaps out straight at the target (thwip!), the other hand tucked
+        const f = ease(k / 0.04), rc = 0.35 * Math.exp(-k * 14) * f;
+        R.rotation.set((-PI / 2 + hx) * f - rc, 0, -0.06 * sg); L.rotation.set(-0.9, 0, -0.35 * sg);
+        this.tilt.position.y -= 0.16; this.tilt.rotation.x += 0.18; this.tilt.rotation.y = sg * 0.3 * f;
+        P.rightLeg.rotation.set(-0.35, 0, 0.32); P.leftLeg.rotation.set(0.3, 0, -0.32);
+        pb(0.9, 0.9, 0.05, 1.7); break; }
+      case 'webzip': { // spider: both arms thrown at the anchor, then yanked off the feet and pulled along behind them
+        const f = ease(k / 0.06), y = ease((k - 0.08) / 0.12);
+        R.rotation.set(-PI / 2 + hx - 0.15 * y, 0, -0.08 * sg); L.rotation.set(-PI / 2 + hx - 0.05 - 0.15 * y, 0, 0.12 * sg);
+        this.tilt.rotation.x += 0.15 * f + 0.45 * y; P.rightLeg.rotation.x = 0.35 * y; P.leftLeg.rotation.x = 0.6 * y; P.head.rotation.x = hx - 0.2 * y;
+        pb(0.3 + 0.8 * y, 0.3 + 0.4 * y, 0.6 * (1 - f) + 0.15 * y, 0.6 * (1 - f) + 0.3 * y); break; }
+      case 'grapple': { // gadgets: grapple gun aimed one-handed, braced by the other hand, a hard kick of recoil, then reeled away
+        const rc = 0.5 * Math.exp(-k * 16), y = ease((k - 0.1) / 0.12);
+        aim(R, 0.06 * sg); R.rotation.x -= rc; L.rotation.set(-PI / 2 + hx + 0.3, 0, -0.55 * sg);
+        this.tilt.rotation.x += -0.1 * rc + 0.4 * y; this.tilt.rotation.y = sg * 0.2; P.rightLeg.rotation.x = 0.4 * y; P.leftLeg.rotation.x = -0.1 + 0.3 * y;
+        pb(0.2 + 0.5 * y, 0.2 + 0.7 * y, 0.1 + rc, 0.9); break; }
+      case 'lasso': { // amazon: the lasso twirled overhead, then cast out with a full-body throw
+        const f = ease((k - 0.2) / 0.1), sp = t * 22;
+        R.rotation.set(-2.85 * (1 - f) + (-1.4 + hx) * f + Math.sin(sp) * 0.18 * (1 - f), 0, sg * (-0.3 + Math.cos(sp) * 0.25 * (1 - f)));
+        L.rotation.set(-0.5 - 0.6 * f, 0, sg * (0.6 - 0.3 * f)); this.tilt.rotation.y = sg * (-0.25 * (1 - f) + 0.45 * f); this.tilt.rotation.x += 0.2 * f;
+        P.rightLeg.rotation.x = -0.45 * f + 0.15; P.leftLeg.rotation.x = 0.35 * f - 0.1;
+        pb(0.3, 0.3, 0.5 * (1 - f), 0.6); break; }
+      case 'shieldthrow': { // super-soldier: shield arm coiled across the chest, then an unwinding backhand frisbee throw
+        const w = ease(k / 0.12), f = ease((k - 0.12) / 0.09), d = w * (1 - f);
+        P.leftArm.rotation.set(-1.45 + hx * 0.5, 0, -0.95 * d + 0.75 * f); P.rightArm.rotation.set(-0.5 * d + 0.4 * f, 0, -0.3 - 0.4 * f);
+        this.tilt.rotation.y = -0.75 * d + 0.4 * f; this.tilt.rotation.x += 0.12 * d + 0.18 * f; this.tilt.position.y -= 0.1 * d;
+        P.leftLeg.rotation.x = -0.45 * f; P.rightLeg.rotation.x = 0.35 * f;
+        a.poseBend = [0.5 * d + 0.2, 0.5 * d + 0.25, 0.5, 1.6 * d + 0.1 * f]; break; }
+      case 'hammerthrow': { // thunder god: a full spin with the hammer swung out at arm's length, let go at the end of the turn
+        const sp = ease(k / 0.26), f = ease((k - 0.2) / 0.08);
+        this.tilt.rotation.y = sg * PI * 2 * sp; this.tilt.rotation.x += -0.12 * (1 - f) + 0.25 * f;
+        R.rotation.set(-1.0 + (-0.55 + hx) * f, 0, sg * -1.3 * (1 - f)); L.rotation.set(-0.3, 0, sg * (0.3 + 1.0 * (1 - f)));
+        P.rightLeg.rotation.set(-0.25 * f, 0, 0.2 * (1 - f)); P.leftLeg.rotation.set(0.3 * f, 0, -0.2 * (1 - f));
+        pb(0.35, 0.35, 0.1, 0.4); break; }
+      case 'javelin': { // ocean king: a skip-step run-up, the trident cocked by the ear, the other arm sighting the target, then launched
+        const w = ease(k / 0.16), f = ease((k - 0.16) / 0.08), d = w * (1 - f), hop = Math.sin(Math.min(1, k / 0.16) * PI);
+        R.rotation.set(-0.4 * (1 - w) - 3.5 * d + (-1.35 + hx) * f, 0, -0.25 * sg);
+        L.rotation.set((-PI / 2 + hx) * d + 0.4 * f, 0, 0.2 * sg); this.tilt.rotation.y = sg * (-0.5 * d + 0.5 * f); this.tilt.rotation.x += -0.2 * d + 0.35 * f;
+        this.tilt.position.y += 0.12 * hop; P.rightLeg.rotation.x = 0.4 * d - 0.5 * f; P.leftLeg.rotation.x = -0.5 * d + 0.4 * f;
+        pb(0.4 * hop + 0.2, 0.3, 0.5 * d, 0.2); break; }
+      case 'batarang': { // gadgets: low and quick, the batarang flicked backhand from across the chest
+        const w = ease(k / 0.07), f = ease((k - 0.07) / 0.06), d = w * (1 - f);
+        R.rotation.set(-1.35 + hx * f, 0, sg * (0.95 * d - 0.55 * f)); L.rotation.set(-0.4, 0, sg * 0.5);
+        this.tilt.rotation.y = sg * (0.5 * d - 0.45 * f); this.tilt.position.y -= 0.14; this.tilt.rotation.x += 0.2;
+        P.rightLeg.rotation.set(-0.35, 0, 0.25); P.leftLeg.rotation.set(0.35, 0, -0.2);
+        pb(0.8, 0.8, 1.5 * d + 0.1 * f, 0.4); break; }
+      case 'discflick': { // size shifter: the disc palmed at the chest, then flicked out with a snap of the wrist
+        const f = ease((k - 0.06) / 0.06), rc = 0.2 * Math.exp(-Math.max(0, k - 0.12) * 14) * f;
+        R.rotation.set(-1.1 * (1 - f) + (-PI / 2 + hx) * f - rc, 0, sg * (0.5 * (1 - f) - 0.1 * f)); L.rotation.set(-0.3, 0, 0.25 * sg);
+        this.tilt.rotation.y = sg * 0.25 * f; P.rightLeg.rotation.x = -0.2 * f; P.leftLeg.rotation.x = 0.2 * f;
+        pb(0.2, 0.2, 1.9 * (1 - f) + 0.1, 0.3); break; }
+      case 'clawcombo': { // panther: three vibranium rakes from a low prowl, left, right, left, each a little lower
+        const i = Math.min(2, Math.floor(k / 0.12)), q = ease((k - i * 0.12) / 0.09), ss = (i % 2 ? -1 : 1) * sg;
+        const A1 = ss > 0 ? P.rightArm : P.leftArm, A2 = ss > 0 ? P.leftArm : P.rightArm;
+        A1.rotation.set(-2.4 + 1.5 * q, 0, ss * (-1.0 + 1.7 * q)); A2.rotation.set(-1.2, 0, ss * -0.3);
+        this.tilt.rotation.y = ss * (0.45 - 0.9 * q); this.tilt.position.y -= 0.22; this.tilt.rotation.x += 0.35 + 0.05 * i;
+        P.rightLeg.rotation.set(-0.5, 0, 0.3); P.leftLeg.rotation.set(0.35, 0, -0.3); P.head.rotation.x = hx - 0.3;
+        a.poseBend = [1.2, 1.0, 0.5, 0.5]; break; }
+      case 'clawfury': { // healing factor: two savage alternating overhead rakes, then both claws slashed down in an X
+        const i = Math.min(2, Math.floor(k / 0.12)), q = ease((k - i * 0.12) / 0.08);
+        if (i < 2) {
+          const ss = (i ? -1 : 1) * sg, A1 = ss > 0 ? P.rightArm : P.leftArm, A2 = ss > 0 ? P.leftArm : P.rightArm;
+          A1.rotation.set(-2.9 + 2.2 * q, 0, ss * (-0.5 + 0.9 * q)); A2.rotation.set(-1.0, 0, ss * 0.5);
+          this.tilt.rotation.y = ss * (0.35 - 0.7 * q); this.tilt.rotation.x += 0.1 + 0.25 * q;
+        } else { P.rightArm.rotation.set(-2.8 + 2.3 * q, 0, -0.8 + 1.3 * q); P.leftArm.rotation.set(-2.8 + 2.3 * q, 0, 0.8 - 1.3 * q); this.tilt.rotation.x += -0.15 + 0.5 * q; P.head.rotation.x = hx - 0.35 * (1 - q); }
+        this.tilt.position.y -= 0.12; P.rightLeg.rotation.x = -0.4; P.leftLeg.rotation.x = 0.35;
+        a.poseBend = [0.8, 0.6, 0.3, 0.3]; break; }
+      case 'blinkstrike': { // teleporter: arrives mid-somersault behind the target and drops a heel on it
+        const fl = ease(k / 0.22), arc = Math.sin(fl * PI);
+        this.tilt.rotation.x += PI * 2 * fl; this.tilt.position.y += 0.45 * arc;
+        P.rightArm.rotation.set(-2.6 * arc - 0.3, 0, -0.6 * arc); P.leftArm.rotation.set(-2.6 * arc - 0.3, 0, 0.6 * arc);
+        P.rightLeg.rotation.set(-1.6 * arc - 0.6 * ease((k - 0.15) / 0.07), 0, 0.05); P.leftLeg.rotation.set(-1.3 * arc, 0, -0.05);
+        a.poseBend = [1.8 * arc, 1.9 * arc, 0.7, 0.7]; break; }
+      case 'bamf': { // teleporter: arrives from the bamf crouched low on all fours, then springs upright
+        const c = 1 - ease(k / 0.25);
+        this.tilt.position.y -= 0.42 * c; this.tilt.rotation.x += 0.55 * c; P.head.rotation.x = hx - 0.5 * c;
+        P.rightArm.rotation.set(-0.9 * c, 0, -0.35 * c); P.leftArm.rotation.set(-0.9 * c, 0, 0.35 * c);
+        P.rightLeg.rotation.set(-0.9 * c, 0, 0.35 * c); P.leftLeg.rotation.set(-0.5 * c, 0, -0.35 * c);
+        a.poseBend = [1.9 * c, 1.7 * c, 0.4 * c, 0.4 * c]; break; }
+      case 'smokebomb': { // the pellet hurled down at the feet while the other arm sweeps up across the face like a cloak
+        const f = ease(k / 0.08), c = ease((k - 0.05) / 0.1);
+        R.rotation.set(-2.4 * (1 - f) + 0.35 * f, 0, -0.2 * sg); L.rotation.set(-2.1 * c, 0, -0.7 * sg * c);
+        this.tilt.position.y -= 0.3 * f; this.tilt.rotation.x += 0.3 * f; P.head.rotation.x = hx + 0.2 * f;
+        P.rightLeg.rotation.x = -0.6 * f; P.leftLeg.rotation.x = 0.4 * f;
+        pb(1.3 * f, 1.0 * f, 0.2, 1.4 * c); break; }
+      case 'kinetic': { // panther: arms crossed tight to soak it all in, then flung down and back as the stored energy explodes out
+        const c = ease(k / 0.15), o = ease((k - 0.16) / 0.07), h = c * (1 - o);
+        P.rightArm.rotation.set(-1.7 * h + 0.6 * o, 0, 0.75 * h - 0.9 * o); P.leftArm.rotation.set(-1.7 * h + 0.6 * o, 0, -0.75 * h + 0.9 * o);
+        this.tilt.position.y -= 0.25 * h + 0.1 * o; this.tilt.rotation.x += 0.3 * h - 0.2 * o; P.head.rotation.x = hx + 0.3 * h - 0.4 * o;
+        P.rightLeg.rotation.set(-0.5 * h, 0, 0.35 * o); P.leftLeg.rotation.set(0.3 * h, 0, -0.35 * o);
+        a.poseBend = [1.2 * h + 0.3 * o, 1.0 * h + 0.3 * o, 1.3 * h, 1.3 * h]; break; }
+      case 'stormcall': { // weather witch: both arms swept up into a V, head thrown back, lifted off her feet as the sky answers
+        const u = ease(k / 0.18), fl = Math.sin(t * 6) * 0.04;
+        P.rightArm.rotation.set(-2.75 * u, 0, -0.55 * u + fl); P.leftArm.rotation.set(-2.75 * u, 0, 0.55 * u - fl);
+        this.tilt.position.y += 0.18 * u; this.tilt.rotation.x -= 0.18 * u; P.head.rotation.x = hx - 0.5 * u;
+        P.rightLeg.rotation.set(0.15 * u, 0, 0.12 * u); P.leftLeg.rotation.set(0.05 * u, 0, -0.12 * u); pb(0.3 * u, 0.35 * u, 0, 0); break; }
+      case 'godblast': { // thunder god: hammer hoisted to the storm and held while it fills him, then driven forward to unleash it
+        const u = ease(k / 0.15), f = ease((k - 0.6) / 0.08), sh = Math.sin(t * 50) * 0.03 * u * (1 - f);
+        R.rotation.set(-PI * u * (1 - f) + (-PI / 2 + hx) * f + sh, 0, -0.08 * sg); L.rotation.set(0.2 * (1 - f) + (-PI / 2 + hx + 0.25) * f, 0, sg * (0.6 * (1 - f) - 0.45 * f));
+        this.tilt.rotation.x += -0.22 * u * (1 - f) + 0.25 * f; P.head.rotation.x = hx - 0.45 * u * (1 - f); this.tilt.position.y += 0.05 * u * (1 - f) - 0.1 * f;
+        P.rightLeg.rotation.x = -0.45 * f; P.leftLeg.rotation.x = 0.4 * f + 0.1; pb(0.5 * f, 0.3 + 0.3 * f, 0, 0.6 * f); break; }
+      case 'gust': { // weather witch: hands drawn back to the chest, then both palms shoved out, a step into the gale
+        const w = ease(k / 0.1), f = ease((k - 0.1) / 0.07), d = w * (1 - f), x = -0.9 * d + (-PI / 2 + hx) * f;
+        P.rightArm.rotation.set(x, 0, 0.35 * d - 0.25 * f); P.leftArm.rotation.set(x, 0, -0.35 * d + 0.25 * f);
+        this.tilt.rotation.x += -0.12 * d + 0.25 * f; P.rightLeg.rotation.x = -0.5 * f; P.leftLeg.rotation.x = 0.35 * f;
+        a.poseBend = [0.5 * f, 0.3 * f, 1.8 * d + 0.1 * f, 1.8 * d + 0.1 * f]; break; }
+      case 'tidal': { // ocean king: crouched, both arms scoop up from the floor to raise the wave overhead, then hurl it down and forward
+        const u = ease(k / 0.2), f = ease((k - 0.22) / 0.1), x = 0.5 * (1 - u) - 2.9 * u * (1 - f) - 1.2 * f;
+        P.rightArm.rotation.set(x, 0, -0.35); P.leftArm.rotation.set(x, 0, 0.35);
+        this.tilt.position.y -= 0.3 * (1 - u) + 0.15 * f; this.tilt.rotation.x += 0.35 * (1 - u) - 0.2 * u * (1 - f) + 0.4 * f; P.head.rotation.x = hx - 0.3 * u * (1 - f);
+        P.rightLeg.rotation.x = -0.4 * f; P.leftLeg.rotation.x = 0.3 * f; pb(1.3 * (1 - u) + 0.6 * f, 1.3 * (1 - u) + 0.4 * f, 0.3, 0.3); break; }
+      case 'whip': { // hellfire rider: the burning chain whirled overhead, then cracked down across the body
+        const f = ease((k - 0.14) / 0.09), sp = t * 26;
+        R.rotation.set(-2.9 * (1 - f) + (-0.9 + hx * 0.5) * f, 0, sg * ((-0.4 + Math.sin(sp) * 0.3) * (1 - f) + 0.55 * f));
+        L.rotation.set(-0.6, 0, 0.45 * sg); this.tilt.rotation.y = sg * (-0.35 * (1 - f) + 0.5 * f); this.tilt.rotation.x += 0.3 * f;
+        P.rightLeg.rotation.x = -0.4 * f; P.leftLeg.rotation.x = 0.3 * f; pb(0.4 * f, 0.3, 0.4 * (1 - f), 0.6); break; }
+      case 'icewall': { // cryo: a deep squat with palms to the floor, then both arms heave up and the wall rises with them
+        const u = ease((k - 0.06) / 0.18), c = 1 - u;
+        P.rightArm.rotation.set(-0.5 * c - 2.0 * u, 0, -0.3); P.leftArm.rotation.set(-0.5 * c - 2.0 * u, 0, 0.3);
+        this.tilt.position.y -= 0.35 * c; this.tilt.rotation.x += 0.45 * c; P.head.rotation.x = hx - 0.25 * u;
+        P.rightLeg.rotation.set(-0.7 * c, 0, 0.25); P.leftLeg.rotation.set(-0.7 * c, 0, -0.25); pb(1.8 * c, 1.8 * c, 0.2, 0.2); break; }
+      case 'frostnova': { // cryo: a hop and a slam onto one knee, palm driven into the ground as the frost bursts out
+        const j = ease(k / 0.1), sl = ease((k - 0.1) / 0.06), hop = Math.sin(Math.min(1, k / 0.16) * PI);
+        R.rotation.set(-2.6 * j * (1 - sl) - 0.75 * sl, 0, -0.15 * sg); L.rotation.set(-0.3 - 0.5 * sl, 0, sg * (0.4 + 0.8 * sl));
+        this.tilt.position.y += 0.25 * hop - 0.48 * sl; this.tilt.rotation.x += 0.55 * sl; P.head.rotation.x = hx - 0.3 * sl;
+        P.rightLeg.rotation.set(-1.45 * sl, 0, 0.1); P.leftLeg.rotation.set(0.55 * sl, 0, -0.1);
+        pb(1.6 * sl, 1.9 * sl, 0, 0.3); break; }
+      case 'binarynova': { // cosmic: gathered into a ball, then thrown wide open in a star, head back, blazing
+        const c = ease(k / 0.2), o = ease((k - 0.22) / 0.08), h = c * (1 - o);
+        P.rightArm.rotation.set(-1.4 * h - 0.2 * o, 0, 0.5 * h - 2.3 * o); P.leftArm.rotation.set(-1.4 * h - 0.2 * o, 0, -0.5 * h + 2.3 * o);
+        P.rightLeg.rotation.set(-1.2 * h, 0, 0.5 * o); P.leftLeg.rotation.set(-1.2 * h, 0, -0.5 * o);
+        this.tilt.position.y += 0.2 * c; this.tilt.rotation.x += 0.4 * h - 0.25 * o; P.head.rotation.x = hx + 0.4 * h - 0.6 * o;
+        a.poseBend = [2.0 * h, 2.0 * h, 1.4 * h, 1.4 * h]; break; }
+      case 'supernova': { // pyro: curls up in the air, shaking and burning brighter, then explodes open at the moment of the blast
+        const c = ease(k / 0.3), o = ease((k - 0.88) / 0.08), h = c * (1 - o), sh = Math.sin(t * 60) * 0.05 * h * Math.min(1, k / 0.8);
+        P.rightArm.rotation.set(-1.6 * h - 0.3 * o + sh, 0, 0.7 * h - 2.2 * o); P.leftArm.rotation.set(-1.6 * h - 0.3 * o - sh, 0, -0.7 * h + 2.2 * o);
+        P.rightLeg.rotation.set(-1.3 * h, 0, 0.45 * o); P.leftLeg.rotation.set(-1.1 * h, 0, -0.45 * o);
+        this.tilt.position.y += 0.4 * c; this.tilt.rotation.x += 0.5 * h - 0.3 * o + sh; P.head.rotation.x = hx + 0.5 * h - 0.7 * o;
+        a.poseBend = [2.1 * h, 2.1 * h, 1.6 * h, 1.6 * h]; break; }
+      case 'fireball': { // pyro: a pitcher's wind-up, the front knee lifting, then the fireball fired overhand with a big follow-through
+        const w = ease(k / 0.1), f = ease((k - 0.1) / 0.07), d = w * (1 - f);
+        R.rotation.set(-0.3 - 3.3 * w + (2.4 + hx) * f, 0, -0.35 * sg * d); L.rotation.set(-1.4 * d + 0.3 * f, 0, sg * (0.3 * d + 0.4 * f));
+        this.tilt.rotation.y = sg * (-0.6 * d + 0.55 * f); this.tilt.rotation.x += -0.1 * d + 0.4 * f;
+        P.leftLeg.rotation.x = -1.0 * d + 0.1 * f; P.rightLeg.rotation.x = 0.2 * d + 0.5 * f;
+        pb(0.3 * d + 0.5 * f, 1.4 * d + 0.2 * f, 1.3 * d, 0.5); break; }
+      case 'hellfire': { // hellfire rider: an underhand hurl from the hip, hunched and menacing, the skull jutting forward
+        const w = ease(k / 0.08), f = ease((k - 0.08) / 0.07), d = w * (1 - f);
+        R.rotation.set(0.9 * d + (-1.5 + hx) * f, 0, sg * (-0.25 * d - 0.05 * f)); L.rotation.set(-0.7, 0, sg * 0.5);
+        this.tilt.rotation.x += 0.3; this.tilt.rotation.y = sg * (-0.4 * d + 0.35 * f); P.head.rotation.x = hx - 0.25;
+        P.rightLeg.rotation.x = 0.3 * d - 0.45 * f; P.leftLeg.rotation.x = 0.35 * f; pb(0.5, 0.4, 0.6 * d, 1.1); break; }
+      case 'eldritch': { // mystic: the casting hand thrust out through a rune, the other raised by the face in the warding sign
+        const f = ease(k / 0.07), rc = 0.25 * Math.exp(-k * 10) * f, sw = Math.sin(t * 12) * 0.05;
+        R.rotation.set((-PI / 2 + hx) * f - 0.6 * (1 - f) - rc, 0, sg * (-0.1 + sw)); L.rotation.set(-2.25, 0, sg * -0.55);
+        this.tilt.rotation.y = sg * 0.25 * f; P.rightLeg.rotation.x = -0.25; P.leftLeg.rotation.x = 0.2;
+        pb(0.25, 0.25, 0.9 * (1 - f) + 0.1, 1.6); break; }
+      case 'slingring': { // mystic: the ring fist held steady while the other hand sweeps a big sparking circle in the air
+        const c = ease(k / 0.06), ph = Math.min(1, k / 0.4) * PI * 2;
+        L.rotation.set(-PI / 2 + hx + 0.1, 0, sg * -0.15); R.rotation.set((-1.5 + Math.cos(ph) * 0.55) * c + hx * 0.5, 0, sg * (-0.15 + Math.sin(ph) * 0.55) * c);
+        this.tilt.rotation.y = sg * 0.12 * Math.sin(ph); P.rightLeg.rotation.x = -0.2; P.leftLeg.rotation.x = 0.2; pb(0.2, 0.2, 0.3, 0.6); break; }
+      case 'penance': { // hellfire rider: grabs the target by the collar and leans in skull to face, burning stare
+        const g = ease(k / 0.12), sh = Math.sin(t * 40) * 0.02;
+        P.rightArm.rotation.set(-1.45 * g + hx * 0.5, 0, 0.32 * g + sh); P.leftArm.rotation.set(-1.45 * g + hx * 0.5, 0, -0.32 * g - sh);
+        this.tilt.rotation.x += 0.3 * g; P.head.rotation.x = hx + 0.15 * g; this.tilt.position.y -= 0.05 * g;
+        P.rightLeg.rotation.x = -0.35 * g; P.leftLeg.rotation.x = 0.3 * g; a.poseBend = [0.35 * g, 0.3 * g, 0.9 * g, 0.9 * g]; break; }
+      case 'cosmicblast': { // silver surfer: the classic stance, one arm flung straight out with fingers spread, the other swept behind
+        const f = ease(k / 0.07), rc = 0.3 * Math.exp(-k * 12) * f;
+        R.rotation.set((-PI / 2 + hx) * f - rc, 0, sg * -0.12 * f); L.rotation.set(0.7 * f, 0, sg * 0.55 * f);
+        this.tilt.rotation.y = sg * 0.45 * f; this.tilt.rotation.x -= 0.08 * f; P.rightLeg.rotation.x = -0.35 * f; P.leftLeg.rotation.x = 0.4 * f;
+        pb(0.15, 0.3, 0, 0.1); break; }
+      case 'photon': { // cosmic binary: both fists driven forward together, one just ahead of the other, blazing
+        const f = ease(k / 0.06), rc = 0.35 * Math.exp(-k * 12) * f, x = (-PI / 2 + hx) * f + 0.5 * (1 - f);
+        R.rotation.set(x - rc, 0, sg * 0.1); L.rotation.set(x + 0.15 - rc, 0, sg * -0.18);
+        this.tilt.rotation.y = sg * 0.2 * f; this.tilt.rotation.x += 0.15 * f; P.rightLeg.rotation.x = -0.4 * f; P.leftLeg.rotation.x = 0.35 * f;
+        pb(0.4 * f, 0.3 * f, 1.5 * (1 - f) + 0.05, 1.5 * (1 - f) + 0.35); break; }
+      case 'antcall': { // size shifter: two fingers to the helmet to call the swarm, the other arm pointing them at the target
+        const u = ease(k / 0.1);
+        R.rotation.set(-2.5 * u, 0, sg * 0.7 * u); L.rotation.set((-PI / 2 + hx) * u, 0, sg * -0.05); P.head.rotation.x = hx + 0.1 * u;
+        this.tilt.rotation.y = sg * -0.2 * u; pb(0, 0, 2.0 * u, 0); break; }
+      case 'breath': // freeze breath: chest filled, leaning into the gale, fists back at the hips
+        P.rightArm.rotation.set(0.35, 0, -0.35); P.leftArm.rotation.set(0.35, 0, 0.35); this.tilt.rotation.x += 0.22; P.head.rotation.x = hx - 0.1;
+        P.rightLeg.rotation.x = -0.3; P.leftLeg.rotation.x = 0.35; a.poseBend = [0.3, 0.2, 1.2, 1.2]; break;
+      case 'icebeam': // cryo: wrists together, palms open at the target, arms braced and trembling with the cold
+        P.rightArm.rotation.set(-PI / 2 + hx, 0, 0.2); P.leftArm.rotation.set(-PI / 2 + hx, 0, -0.2); this.tilt.rotation.x += 0.08 + Math.sin(t * 30) * 0.01;
+        P.rightLeg.rotation.x = -0.3; P.leftLeg.rotation.x = 0.3; a.poseBend = [0.35, 0.25, 0.25, 0.25]; break;
+      case 'waterjet': // ocean king: one palm driving the jet, the other hand braced under the wrist, leaning into the kick
+        aim(R); L.rotation.set(-PI / 2 + hx + 0.35, 0, -0.45 * sg); this.tilt.rotation.x += 0.12; P.rightLeg.rotation.x = -0.35; P.leftLeg.rotation.x = 0.35;
+        pb(0.4, 0.3, 0.05, 1.0); break;
       // ---------- anime ----------
       case 'powerup': { // transformation: fists clenched at the sides, knees bent, then a roar with the head thrown back
         const c = ease(k / 0.25), r = ease((k - 0.35) / 0.3), tr = Math.sin(t * 60) * 0.035 * c;

@@ -476,15 +476,35 @@ export function playVis(c, list) {
 // ---------- Local ability controller ----------
 // Action pose for each tap ability: [pose, seconds, alternate hands].
 const ACT_POSE = {
-  hammerThrow: ['throw', 0.4], shieldThrow: ['throw', 0.4], lasso: ['throw', 0.4], batarang: ['throw', 0.35], pymDisc: ['throw', 0.35], trident: ['throw', 0.4], lightningThrow: ['throw', 0.4],
-  clawSlash: ['slash', 0.3, true], clawCombo: ['slash', 0.3, true], blinkStrike: ['slash', 0.3, true],
-  clawSpin: ['spin', 0.45], thunderclap: ['clap', 0.45], boulder: ['lift', 0.6], lightning: ['raise', 0.5], godBlast: ['raise', 0.9],
-  charge: ['charge', 0.45], repulsor: ['palm', 0.3, true], photon: ['palm', 0.3, true], missiles: ['missiles', 0.5],
-  windGust: ['sweep', 0.45], tidalWave: ['sweep', 0.45], chainWhip: ['sweep', 0.4], iceWall: ['sweep', 0.45],
-  eldritch: ['conjure', 0.4], portal: ['conjure', 0.5], flameNova: ['nova', 0.5], supernova: ['nova', 0.7], binaryNova: ['nova', 0.6], frostNova: ['nova', 0.5],
-  fireball: ['cast', 0.3, true], hellfire: ['cast', 0.3, true],
+  // Every hero's powers have their own move: nobody shares a generic 'throw' or 'cast' any more.
+  lightningThrow: ['boltthrow', 0.45], webShot: ['webshot', 0.25, true], webZip: ['webzip', 0.3], grapple: ['grapple', 0.3],
+  lasso: ['lasso', 0.45], shieldThrow: ['shieldthrow', 0.4], hammerThrow: ['hammerthrow', 0.4], trident: ['javelin', 0.45], batarang: ['batarang', 0.35, true], pymDisc: ['discflick', 0.35, true],
+  clawSlash: ['clawfury', 0.4], clawCombo: ['clawcombo', 0.4], blinkStrike: ['blinkstrike', 0.3], blink: ['bamf', 0.25], smokeBomb: ['smokebomb', 0.35],
+  clawSpin: ['spin', 0.45], thunderclap: ['clap', 0.45], boulder: ['lift', 0.6], lightning: ['raise', 0.5], godBlast: ['godblast', 1.4], kineticBurst: ['kinetic', 0.5],
+  charge: ['charge', 0.45], repulsor: ['palm', 0.3, true], photon: ['photon', 0.3, true], missiles: ['missiles', 0.5], cosmicBlast: ['cosmicblast', 0.35, true], antSwarm: ['antcall', 0.5],
+  windGust: ['gust', 0.45], tidalWave: ['tidal', 0.5], chainWhip: ['whip', 0.4], iceWall: ['icewall', 0.45], penance: ['penance', 0.8],
+  eldritch: ['eldritch', 0.35, true], portal: ['slingring', 0.5], flameNova: ['nova', 0.5], supernova: ['supernova', 1.2], binaryNova: ['binarynova', 0.6], frostNova: ['frostnova', 0.5],
+  fireball: ['fireball', 0.3, true], hellfire: ['hellfire', 0.3, true], cosmicStorm: ['raise', 0.7],
 };
-const HOLD_POSE = { ...ANIME_HOLD_POSE, heatVision: 'stare', freezeBreath: 'stare', unibeam: 'unibeam', bracers: 'bracers', shieldBlock: 'block', absorb: 'ward', mysticShield: 'ward' };
+// What gathers in a hero's hand while they use a power.
+const HAND_AURA = {
+  thunder: (fx, h, col) => { if (Math.random() < 0.5) fx.bolt(h, h.clone().add(V3(rnd(0.5), rnd(0.5), rnd(0.5))), col, 0.06, 0.3, 0, 0.03); },
+  speedster: (fx, h, col) => { if (Math.random() < 0.4) fx.bolt(h, h.clone().add(V3(rnd(0.4), rnd(0.4), rnd(0.4))), col, 0.05, 0.3, 0, 0.025); fx.emit({ x: h.x, y: h.y, z: h.z, vx: rnd(2), vy: rnd(2), vz: rnd(2), life: 0.2, color: col, grav: 6, drag: 1, glow: true }); },
+  cryo: (fx, h) => fx.emit({ x: h.x + rnd(0.1), y: h.y, z: h.z + rnd(0.1), vx: rnd(0.4), vy: -0.6, vz: rnd(0.4), life: 0.7, color: Math.random() < 0.5 ? [0.85, 0.95, 1] : [1, 1, 1], grav: 1, drag: 1.5, glow: true }),
+  lantern: (fx, h) => fx.emit({ x: h.x + rnd(0.15), y: h.y + rnd(0.15), z: h.z + rnd(0.15), vx: rnd(0.3), vy: 0.3, vz: rnd(0.3), life: 0.5, color: [0.2, 1, 0.35], grav: 0, drag: 2, glow: true }),
+  ocean: (fx, h) => fx.emit({ x: h.x + rnd(0.15), y: h.y, z: h.z + rnd(0.15), vx: rnd(0.8), vy: 0.8, vz: rnd(0.8), life: 0.5, color: Math.random() < 0.5 ? [0.4, 0.7, 1] : [0.85, 0.95, 1], grav: 9, drag: 0.5, glow: false }),
+  hellfire: (fx, h) => fx.emit({ x: h.x + rnd(0.1), y: h.y, z: h.z + rnd(0.1), vx: rnd(0.4), vy: 1.6, vz: rnd(0.4), life: 0.45, color: Math.random() < 0.6 ? [1, 0.45, 0.05] : [1, 0.8, 0.2], grav: -2, drag: 1, glow: true }),
+  cosmic: (fx, h) => fx.emit({ x: h.x + rnd(0.15), y: h.y + rnd(0.15), z: h.z + rnd(0.15), vx: rnd(1), vy: rnd(1), vz: rnd(1), life: 0.3, color: Math.random() < 0.5 ? [1, 0.85, 0.4] : [1, 1, 1], grav: 0, drag: 3, glow: true }),
+  armor: (fx, h) => fx.emit({ x: h.x, y: h.y, z: h.z, vx: rnd(0.3), vy: rnd(0.3), vz: rnd(0.3), life: 0.15, color: [0.7, 0.95, 1], grav: 0, drag: 3, glow: true }),
+  storm: (fx, h) => fx.emit({ x: h.x + rnd(0.3), y: h.y + rnd(0.3), z: h.z + rnd(0.3), vx: rnd(2), vy: 0.5, vz: rnd(2), life: 0.4, color: [0.9, 0.93, 1], grav: 0, drag: 1, glow: false }),
+  teleporter: (fx, h) => fx.emit({ x: h.x + rnd(0.15), y: h.y, z: h.z + rnd(0.15), vx: rnd(0.3), vy: 0.4, vz: rnd(0.3), life: 0.8, color: Math.random() < 0.5 ? [0.35, 0.15, 0.45] : [0.2, 0.2, 0.25], grav: -0.3, drag: 1, glow: false }),
+  surfer: (fx, h) => fx.emit({ x: h.x + rnd(0.1), y: h.y + rnd(0.1), z: h.z + rnd(0.1), vx: rnd(0.6), vy: rnd(0.6), vz: rnd(0.6), life: 0.35, color: [0.9, 0.95, 1], grav: 0, drag: 3, glow: true }),
+  panther: (fx, h) => { if (Math.random() < 0.5) fx.emit({ x: h.x, y: h.y, z: h.z, vx: rnd(1), vy: rnd(1), vz: rnd(1), life: 0.25, color: [0.75, 0.45, 1], grav: 0, drag: 3, glow: true }); },
+  sizeshift: (fx, h) => { if (Math.random() < 0.4) fx.emit({ x: h.x, y: h.y, z: h.z, vx: rnd(0.8), vy: rnd(0.8), vz: rnd(0.8), life: 0.3, color: [1, 0.3, 0.25], grav: 0, drag: 3, glow: true }); },
+};
+// Where two heroes share a power, each still does it their own way.
+const KIT_ACT = { storm: { lightning: ['stormcall', 0.5] } };
+const HOLD_POSE = { ...ANIME_HOLD_POSE, heatVision: 'stare', freezeBreath: 'breath', freezeBeam: 'icebeam', lanternBeam: 'construct', waterJet: 'waterjet', unibeam: 'unibeam', bracers: 'bracers', shieldBlock: 'block', absorb: 'ward', mysticShield: 'ward' };
 // [moving, hovering] flight poses per hero.
 const FLY_POSE = {
   ...ANIME_FLY_POSE,
@@ -588,7 +608,8 @@ export class Powers {
     if (this.assisted(def.range || 60, 0.26, () => this[name]()) !== false) {
       if (this.tgt && this.ctx.faceTarget) this.ctx.faceTarget(this.tgt);
       this.cds[slot] = def.cd * (this.isOn('timeSlow') ? 0.5 : 1) * ((this.fm && this.fm.cdMul) || 1);
-      const ap = ACT_POSE[name];
+      this.signature(name);
+      const ap = (KIT_ACT[this.id] || {})[name] || ACT_POSE[name];
       if (ap) { this.altFlip = !this.altFlip; this.castPose = ap[0] + (ap[2] && this.altFlip ? '2' : ''); this.castT = Math.max(this.castT, ap[1]); }
       if (name === 'hammerThrow' || name === 'shieldThrow') this.propHideT = 1.15;
     }
@@ -596,6 +617,42 @@ export class Powers {
   release(slot = 0) {
     const name = this.kit.ab[slot]; if (!name || !this.held[slot]) return;
     this.held[slot] = false; this.holdEnd(name); this.cds[slot] = A[name].cd;
+  }
+  // Each power's own flourish at the hand or feet the instant it fires (sent to other players too):
+  // web fibres, golden lasso glitter, repulsor flare, missile exhaust, shield glint, hammer crackle, embers, frost, dust...
+  signature(name) {
+    const c = this.ctx, p = c.player(), h = c.handPos(), q = p.pos, col = this.color, W = [1, 1, 1];
+    const at = (x, y, z, cols, n, sp, o) => this.vis('burst', [x, y, z, cols, n, sp, o]);
+    switch (name) {
+      case 'webShot': at(h.x, h.y, h.z, [W, [0.85, 0.85, 0.9]], 8, 2.5, { grav: 4, life: 0.3, glow: false }); break;
+      case 'webZip': case 'grapple': at(h.x, h.y, h.z, [W, name === 'grapple' ? [1, 0.85, 0.4] : W], 10, 3, { grav: 0, life: 0.2 }); this.vis('ring', [h.x, h.y, h.z, W, 0.5, 0.15]); break;
+      case 'lasso': this.vis('ring', [h.x, h.y + 0.3, h.z, [1, 0.85, 0.3], 1.4, 0.35]); at(h.x, h.y + 0.3, h.z, [[1, 0.9, 0.4], W], 24, 2.5, { grav: -0.5, drag: 2, life: 0.6 }); break;
+      case 'repulsor': this.vis('shell', [h.x, h.y, h.z, [0.7, 0.95, 1], 0.6, 0.12, 0.6]); at(h.x, h.y, h.z, [[0.7, 0.95, 1], W], 10, 4, { grav: 0, life: 0.2 }); break;
+      case 'missiles': for (const s of [-1, 1]) at(q.x + Math.cos(p.yaw) * 0.4 * s, q.y + 1.6, q.z - Math.sin(p.yaw) * 0.4 * s, [[0.7, 0.7, 0.72], [0.5, 0.5, 0.52]], 14, 1.5, { glow: false, grav: -1, drag: 1.5, life: 1.2 }); break;
+      case 'shieldThrow': at(h.x, h.y, h.z, [W, [0.3, 0.5, 1], [1, 0.25, 0.25]], 14, 3, { grav: 0, drag: 3, life: 0.3 }); break;
+      case 'hammerThrow': for (let i = 0; i < 3; i++) this.vis('bolt', [h.x, h.y, h.z, h.x + rnd(0.9), h.y + rnd(0.9), h.z + rnd(0.9), col, 0.12, 0.3, 0, 0.04]); break;
+      case 'lightning':
+        if (this.id === 'thunder') this.vis('bolt', [h.x + rnd(1), h.y + 18, h.z + rnd(1), h.x, h.y + 0.5, h.z, col, 0.2, 0.7, 1, 0.08]); // the storm answers through the hammer
+        else { const e = c.eye(); at(e.x, e.y, e.z, [W, col], 12, 1.5, { grav: 0, drag: 3, life: 0.5 }); this.vis('ring', [q.x, q.y + 0.1, q.z, [0.85, 0.9, 1], 4, 0.5]); } // eyes go white, the wind kicks up
+        break;
+      case 'windGust': this.vis('ring', [h.x, h.y, h.z, [0.85, 0.9, 1], 1.6, 0.3]); break;
+      case 'fireball': at(h.x, h.y, h.z, [[1, 0.85, 0.3], [1, 0.45, 0.08]], 16, 2.5, { grav: -2, drag: 2, life: 0.45 }); break;
+      case 'hellfire': case 'chainWhip': at(h.x, h.y, h.z, [[1, 0.5, 0.05], [1, 0.2, 0], [0.15, 0.12, 0.12]], 18, 2.5, { grav: -2.5, drag: 1.5, life: 0.6 }); break;
+      case 'penance': { const e = c.eye(); at(e.x, e.y + 0.1, e.z, [[1, 0.55, 0.1], [1, 0.25, 0]], 30, 1.5, { grav: -3, drag: 1, life: 0.8 }); break; }
+      case 'iceWall': this.vis('ring', [q.x, q.y + 0.1, q.z, [0.75, 0.95, 1], 5, 0.5]); at(q.x, q.y + 0.3, q.z, [[0.85, 0.95, 1], W], 30, 3, { grav: 3, drag: 2, life: 0.8 }); break;
+      case 'batarang': at(h.x, h.y, h.z, [[0.25, 0.25, 0.3]], 6, 2, { glow: false, grav: 0, life: 0.2 }); break;
+      case 'pymDisc': this.vis('ring', [h.x, h.y, h.z, [1, 0.25, 0.2], 0.6, 0.2]); break;
+      case 'antSwarm': at(q.x, q.y + 0.05, q.z, [[0.12, 0.09, 0.07]], 30, 2.5, { glow: false, grav: 0, drag: 2, life: 0.9 }); break;
+      case 'trident': at(h.x, h.y, h.z, [[0.4, 0.7, 1], [0.85, 0.95, 1]], 16, 3, { glow: false, grav: 8, life: 0.6 }); break;
+      case 'tidalWave': at(q.x, q.y + 0.2, q.z, [[0.35, 0.65, 1], [0.85, 0.95, 1]], 40, 4, { glow: false, grav: 9, up: 5, life: 0.9 }); break;
+      case 'portal': this.vis('ring', [h.x, h.y, h.z, [1, 0.55, 0.15], 1.2, 0.45]); at(h.x, h.y, h.z, [[1, 0.7, 0.2], [1, 0.45, 0.05]], 30, 3, { grav: 6, drag: 1, life: 0.5 }); break;
+      case 'clawCombo': case 'clawSlash': at(h.x, h.y, h.z, [this.id === 'panther' ? [0.75, 0.45, 1] : W], 10, 3, { grav: 6, life: 0.25 }); break; // claws striking sparks
+      case 'charge': case 'pounce': case 'megaLeap': at(q.x, q.y + 0.1, q.z, [[0.6, 0.55, 0.48], [0.45, 0.42, 0.38]], 20, 3, { glow: false, grav: 6, drag: 2, life: 0.7 }); break; // kicked-up dust
+      case 'blink': case 'blinkStrike': at(q.x, q.y + 1, q.z, [[0.6, 0.55, 0.2], [0.2, 0.1, 0.25]], 14, 1.2, { glow: false, grav: -0.5, drag: 1, life: 1.2 }); break; // a whiff of brimstone
+      case 'cosmicBlast': at(h.x, h.y, h.z, [W, [0.85, 0.93, 1]], 12, 3, { grav: 0, drag: 3, life: 0.35 }); break;
+      case 'photon': at(h.x, h.y, h.z, [[1, 0.85, 0.4], [1, 0.6, 0.15]], 12, 3, { grav: 0, drag: 3, life: 0.35 }); break;
+      case 'eldritch': at(h.x, h.y, h.z, [col, [1, 0.85, 0.4]], 10, 2, { grav: 0, drag: 3, life: 0.4 }); break;
+    }
   }
   denied() { playTone(140, 0.06, 'square', 0.03); }
   slots() {
@@ -680,6 +737,7 @@ export class Powers {
     if (this.id === 'thunder' && Math.random() < dt * 3) { const q = p.pos; const a = V3(q.x + rnd(0.5), q.y + 0.4 + Math.random() * 1.4, q.z + rnd(0.5)); c.fx.bolt(a, a.clone().add(V3(rnd(0.4), rnd(0.4), rnd(0.4))), this.color, 0.07, 0.2, 0, 0.04); }
     if (this.id === 'pyro' && !this.isOn('flameOn')) { this.handT -= dt; if (this.handT <= 0) { this.handT = 0.07; const h = c.handPos(); c.fx.emit({ x: h.x, y: h.y, z: h.z, vx: rnd(0.3), vy: 1.4, vz: rnd(0.3), life: 0.4, color: Math.random() < 0.5 ? [1, 0.5, 0.1] : [1, 0.85, 0.3], grav: -1, drag: 1, glow: true }); } }
     if (this.id === 'mystic' && (this.castT > 0 || p.flying) && Math.random() < dt * 15) { const h = c.handPos(); c.fx.emit({ x: h.x + rnd(0.15), y: h.y + rnd(0.15), z: h.z + rnd(0.15), vx: rnd(0.5), vy: rnd(0.5), vz: rnd(0.5), life: 0.4, color: this.color, grav: 0, drag: 2, glow: true }); }
+    if (this.castT > 0 && HAND_AURA[this.id]) { this.auraT = (this.auraT || 0) - dt; if (this.auraT <= 0) { this.auraT = 0.035; HAND_AURA[this.id](c.fx, c.handPos(), this.color); } }
     if (this.isOn('phase') || this.held[this.kit.ab.indexOf('phase')]) {
       if (Math.random() < dt * 12) c.ghost();
     }
@@ -1051,6 +1109,8 @@ export class Powers {
     else this.vis('beam', [h.x, h.y, h.z, a.point.x, a.point.y, a.point.z, col, 0.025, 0.35]);
     const d = a.point.clone().sub(p.pos.clone().add(V3(0, 1, 0))).normalize();
     p.vel.copy(d.multiplyScalar(spd)); p.vel.y += 4; p.onGround = false; p.ballistic = true; p.keepBallistic = false; p.flying = false;
+    // Zipped at a creature: arrive feet-first and kick it.
+    if (a.mob) { const m = a.mob; c.fx.after(0.22, () => { if (m.deadT >= 0 || m.pos.distanceTo(p.pos) > 3.5) return; c.hitMob(m, 6, 12, [p.pos.x, p.pos.y, p.pos.z]); c.statusMob(m, 'stun', 1); this.vis('burst', [m.pos.x, m.pos.y + 1, m.pos.z, [[1, 1, 1]], 14, 4, { life: 0.3 }]); c.shake(0.2); playSound('stone', 'hit'); }); }
     playTone(700, 0.15, 'sawtooth', 0.05); this.castT = 0.3;
   }
   // Aim assist: look for the best thing to stick a web to (tall, ahead of you, near where you aim).
@@ -1309,7 +1369,7 @@ export class Powers {
     if (Math.random() < 0.3) playSound('sand', 'hit');
   }
 
-  lasso() { const c = this.ctx; this.shoot('rope', { speed: 38, dmg: 3, knock: 0, status: 'stun', statusT: 3.5, col: [1, 0.85, 0.3], pull: () => c.player().pos.clone(), life: 1 }); playTone(900, 0.15, 'triangle', 0.05); }
+  lasso() { const c = this.ctx; this.shoot('rope', { speed: 38, dmg: 4, knock: 0, status: 'stun', statusT: 3.5, col: [1, 0.85, 0.3], pull: () => c.player().pos.clone(), life: 1 }); playTone(900, 0.15, 'triangle', 0.05); }
   groundStrike() {
     const c = this.ctx, p = c.player();
     if (!p.onGround) { p.vel.set(p.vel.x * 0.3, -45, p.vel.z * 0.3); p.flying = false; this.leaping = true; this.leapKind = 'amazon'; p.ballistic = true; p.keepBallistic = true; return; }
@@ -1484,6 +1544,8 @@ export class Powers {
     const c = this.ctx, p = c.player(), w = c.world(), d = c.dir(), hx = d.x, hz = d.z, l = Math.hypot(hx, hz) || 1;
     const cx = p.pos.x + hx / l * 4, cz = p.pos.z + hz / l * 4, rx = -hz / l, rz = hx / l;
     for (let s = -3; s <= 3; s++) for (let y = 0; y < 4; y++) { const x = Math.floor(cx + rx * s), z = Math.floor(cz + rz * s), by = Math.floor(p.pos.y) + y; const cur = w.getBlock(x, by, z); if ((cur === 0 || cur === B.WATER || TYPE[cur] === PLANT) && !boxHitsPlayer(p, x, by, z)) c.fx.after(y * 0.06 + Math.abs(s) * 0.03, () => { c.setBlock(x, by, z, B.PACKED_ICE); this.vis('burst', [x + 0.5, by + 0.5, z + 0.5, [0.85, 0.95, 1], 5, 2, { grav: 2, life: 0.4 }]); }); }
+    // Anything standing where the wall bursts up is flung back and frozen in place.
+    for (let s = -3; s <= 3; s += 2) this.aoe(cx + rx * s, p.pos.y + 1, cz + rz * s, 1.8, 6, 9, 'freeze', 3);
     playTone(1600, 0.3, 'sine', 0.06); playSound('glass', 'place');
   }
   frostNova() {
@@ -1660,11 +1722,11 @@ export class Powers {
   pymDisc() { this.shoot('disc', { speed: 36, dmg: 6, knock: 7, aoe: 2, status: 'stun', statusT: 3, col: [1, 0.25, 0.2] }); playTone(1200, 0.08, 'sine', 0.05); }
   trident() { const c = this.ctx; this.shoot('trident', { speed: 40, dmg: 8, knock: 10, blocks: 1, blockFilter: SOFT, boomerang: () => c.handPos(), col: [1, 0.85, 0.3], life: 1.1 }); playTone(500, 0.12, 'triangle', 0.06); }
   tidalWave() {
-    const c = this.ctx, p = c.player(), d = c.dir(), hx = d.x, hz = d.z, l = Math.hypot(hx, hz) || 1, rx = -hz / l, rz = hx / l;
+    const c = this.ctx, p = c.player(), d = c.dir(), hx = d.x, hz = d.z, l = Math.hypot(hx, hz) || 1, rx = -hz / l, rz = hx / l, hit = new Set();
     for (let k = 1; k <= 8; k++) c.fx.after(k * 0.07, () => {
       const cx = p.pos.x + hx / l * k * 2, cz = p.pos.z + hz / l * k * 2;
       for (let s = -3; s <= 3; s++) this.vis('burst', [cx + rx * s, p.pos.y + 0.5, cz + rz * s, [[0.35, 0.65, 1], [0.8, 0.95, 1]], 6, 3, { glow: false, grav: 8, up: 4, life: 0.8 }]);
-      this.aoe(cx, p.pos.y + 1, cz, 3, 6, 16, null); this.fire.douse(cx, p.pos.y + 0.5, cz, 4); breakSphere(c, cx, p.pos.y + 1, cz, 2.4, id => (TYPE[id] === PLANT && id !== B.WEB) || IS_LEAVES(id));
+      for (const m of c.mobsNear(cx, p.pos.y + 1, cz, 3)) if (!hit.has(m)) { hit.add(m); c.hitMob(m, 12, 16, [p.pos.x, p.pos.y, p.pos.z]); c.statusMob(m, 'stun', 1.2); } // each creature is hit once, then carried by the wave this.fire.douse(cx, p.pos.y + 0.5, cz, 4); breakSphere(c, cx, p.pos.y + 1, cz, 2.4, id => (TYPE[id] === PLANT && id !== B.WEB) || IS_LEAVES(id));
     });
     playSound('sand', 'dig'); playTone(120, 0.8, 'sine', 0.08);
   }
