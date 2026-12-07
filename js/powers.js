@@ -743,7 +743,9 @@ export class Powers {
     const vf = -v.x * sy - v.z * cy, vr = v.x * cy - v.z * sy, hs = Math.hypot(vf, vr);
     const jet = !free && this.id === 'armor', sfx = free ? '_free' : jet ? '_jet' : this.id === 'mystic' ? '_mystic' : this.id === 'thunder' ? '_hammer' : '';
     let want;
-    if (v.y > 5.5 && v.y > hs * 1.1) want = 'fly_up' + sfx;
+    const space = performance.now() - (p.spaceFlyAt || 0) < 300, sp3 = v.length();
+    if (space) want = this.input && this.input.fwd < 0 ? 'fly_back' + sfx : sp3 > 6 ? (sp3 > 26 && f[0] === 'fly' ? 'fly_super' : f[0]) : f[1]; // in space: always nose-first (see voyage.fly)
+    else if (v.y > 5.5 && v.y > hs * 1.1) want = 'fly_up' + sfx;
     else if (v.y < -5.5 && -v.y > hs * 1.1) want = 'fly_dive' + (jet ? '_jet' : free ? '_free' : '');
     else if (hs > 3 && vf < -2.5 && -vf > Math.abs(vr) * 0.8) want = 'fly_back' + sfx;
     else if (hs > 3 && Math.abs(vr) > 3 && Math.abs(vr) > vf * 1.2) want = free ? 'fly_free' : 'fly_side' + (jet ? '_jet' : '') + (vr < 0 ? '2' : '');

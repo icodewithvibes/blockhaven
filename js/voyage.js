@@ -74,6 +74,9 @@ export class Voyage {
     p.flying = true; p.onGround = false; p.maxFallY = null;
     const sp = v.length(); this.spd += (sp - this.spd) * (1 - Math.exp(-dt * 6));
     p.speed = Math.min(5, this.spd);
+    // You fly like a rocket out here: nose where you're looking. (Body direction from the drift made you fly
+    // sideways and flip side to side at speed, since the drift always lags behind your aim.)
+    p.moveYaw = p.yaw; p.spaceFlyAt = performance.now();
     G.fovKick = Math.max(G.fovKick, Math.min(16, this.spd / 20));
     this.speedEl.textContent = `${Math.round(this.spd)} m/s${this.boost > 0.5 ? ' · BOOST' : ''}`;
   }
