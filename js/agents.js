@@ -46,6 +46,7 @@ You are both total PROS at Blockhaven: you know every place, boss, recipe, contr
 Quick facts: the Journey goes village → talk to a villager → alien crash site (Zorp) → stone henge (Golem King, drops Golem Heart) → jungle hive (Hive Queen, drops Queen's Fang) → Doom's Citadel (~620 blocks from spawn, under a green beam) → beat DOOM → fly to Lumen, Earth's moon. To fight DOOM in Survival you use his throne in the citadel holding 3 Doom Shards (from treasure chests in towers, temples, hives, henges, dungeons, libraries) plus the Golem Heart and the Queen's Fang; that opens a rift to Doom's Domain; break the 6 pylon crystals first. Space: hold Rocket Fuel and hold jump (or fly) straight up past the clouds. Bosses wake when you use their altar (Place mode Z / right-click / Q).
 
 Think first, every turn (privately, before any tool call):
+- You are a fast builder: build_blueprint puts up a whole ready-made structure in one call (castle, cottage, tower, lighthouse, statue...); for custom builds write run_commands, and save_blueprint anything good so you can reuse it. sense_blocks gives you every block in an area (exact terrain, what's broken, what's inside) and find_blocks finds blocks by type. Sense or look before you build; check the picture after.
 - When someone asks how they look, who they look like, or what they're wearing, use see_player (a close-up photo plus their skin) and answer from what you actually see. Never claim you can't see.
 - Each turn starts with a live picture from your eyes toward the player: use it to see what's really happening (terrain, danger, what they're doing or building). Lines marked [game] are live events (the player got hurt, died, woke a boss...): when one says they're in danger, drop everything and help fast.
 - You have real eyes: the look tool gives you an actual picture. Look when you arrive somewhere new, before you build (to pick a good flat spot) and whenever you're unsure what's around. After build or place_blocks you automatically get a picture of the result: check it really looks right, and fix it if not.
@@ -106,6 +107,64 @@ const TRAVEL = { ...EARTH_SPOTS, earth: 'Earth, back where the player last was',
 const GUIDE_TOPICS = ['Journey', 'Controls', 'Touch', 'Controller', 'Heroes', 'World', 'Survival', 'People', 'Space', 'Bosses', 'Secrets'];
 const BUILDS = ['house', 'tower', 'pyramid', 'bridge', 'wall', 'platform', 'stairs'];
 const FACING = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] };
+// ---- The builder: a library of ready-made blueprints (command scripts around @ = the build spot, one block above
+// the ground at its center). {B} is the main block and {R} the accent; both can be swapped. Players and Rick and
+// Morty can also save their own.
+export const BLUEPRINTS = {
+  cottage: { about: 'cozy 7x7 house with a door, windows and a pointed roof', B: 'planks', R: 'brick', lines: [
+    'fill @-3 @-1 @-3 @3 @-1 @3 stone_brick', 'fill @-3 @ @-3 @3 @3 @3 {B} hollow', 'clear @0 @1 @3 @0 @2 @3', 'setblock @-3 @2 @0 glass', 'setblock @3 @2 @0 glass', 'setblock @0 @2 @-3 glass', 'pyramid @ @4 @ 4 {R}', 'setblock @0 @1 @0 lantern'] },
+  tower: { about: 'round stone tower, 14 tall, with a lit top', B: 'stone_brick', R: 'glow', lines: [
+    'cylinder @ @-1 @ 3 14 {B} hollow', 'cylinder @ @12 @ 3 1 {B}', 'cylinder @ @13 @ 4 1 {B} hollow', 'clear @0 @ @3 @0 @1 @3', 'repeat 3 setblock @0 @{3+i*3} @-3 glass', 'setblock @0 @13 @0 {R}'] },
+  watchtower: { about: 'wooden lookout on four log legs with a roof', B: 'planks', R: 'brick', lines: [
+    'fill @-2 @ @-2 @-2 @8 @-2 log', 'fill @2 @ @-2 @2 @8 @-2 log', 'fill @-2 @ @2 @-2 @8 @2 log', 'fill @2 @ @2 @2 @8 @2 log', 'fill @-3 @9 @-3 @3 @9 @3 {B}',
+    'fill @-3 @10 @-3 @3 @10 @-3 log', 'fill @-3 @10 @3 @3 @10 @3 log', 'fill @-3 @10 @-3 @-3 @10 @3 log', 'fill @3 @10 @-3 @3 @10 @3 log', 'pyramid @ @12 @ 4 {R}', 'line @0 @ @3 @0 @8 @3 log'] },
+  castle: { about: 'walled castle 21x21: four round towers, battlements, a gate and a keep', B: 'stone_brick', R: 'glow', lines: [
+    'fill @-10 @-1 @-10 @10 @-1 @10 {B}', 'fill @-10 @ @-10 @10 @5 @-10 {B}', 'fill @-10 @ @10 @10 @5 @10 {B}', 'fill @-10 @ @-10 @-10 @5 @10 {B}', 'fill @10 @ @-10 @10 @5 @10 {B}',
+    'clear @-1 @ @10 @1 @3 @10', 'cylinder @-10 @ @-10 3 9 {B}', 'cylinder @10 @ @-10 3 9 {B}', 'cylinder @-10 @ @10 3 9 {B}', 'cylinder @10 @ @10 3 9 {B}',
+    'repeat 11 setblock @{-10+i*2} @6 @-10 {B}', 'repeat 11 setblock @{-10+i*2} @6 @10 {B}', 'repeat 11 setblock @-10 @6 @{-10+i*2} {B}', 'repeat 11 setblock @10 @6 @{-10+i*2} {B}',
+    'fill @-4 @ @-6 @4 @8 @0 {B} hollow', 'clear @0 @1 @0 @0 @2 @0', 'setblock @0 @9 @-3 {R}', 'setblock @-10 @9 @-10 {R}', 'setblock @10 @9 @-10 {R}', 'setblock @-10 @9 @10 {R}', 'setblock @10 @9 @10 {R}'] },
+  bridge: { about: '25-long plank bridge along x with log rails and pillars', B: 'planks', R: 'log', lines: [
+    'fill @-12 @ @-1 @12 @ @1 {B}', 'fill @-12 @1 @-2 @12 @1 @-2 {R}', 'fill @-12 @1 @2 @12 @1 @2 {R}', 'repeat 5 fill @{-12+i*6} @-8 @-1 @{-12+i*6} @-1 @-1 {R}', 'repeat 5 fill @{-12+i*6} @-8 @1 @{-12+i*6} @-1 @1 {R}'] },
+  lighthouse: { about: 'striped lighthouse, 20 tall, with a glowing lamp room', B: 'wool_white', R: 'wool_red', lines: [
+    'cylinder @ @-1 @ 3 16 {B} hollow', 'repeat 4 cylinder @ @{1+i*4} @ 3 1 {R} hollow', 'cylinder @ @15 @ 4 1 stone_brick', 'cylinder @ @16 @ 2 3 glass hollow', 'setblock @0 @17 @0 glow', 'cylinder @ @19 @ 3 1 {R}', 'clear @0 @ @3 @0 @1 @3'] },
+  pyramid_temple: { about: 'big sand pyramid with a corridor to a lit room inside', B: 'sand', R: 'glow', lines: [
+    'pyramid @ @-1 @ 12 {B}', 'clear @-2 @ @-2 @2 @3 @2', 'clear @-1 @ @2 @1 @2 @11', 'setblock @0 @ @0 {R}', 'setblock @0 @10 @0 {R}'] },
+  statue: { about: 'giant robot statue, 20 tall, glowing eyes (faces +z)', B: 'alien_metal', R: 'glow', lines: [
+    'fill @-2 @ @-1 @-1 @4 @0 {B}', 'fill @1 @ @-1 @2 @4 @0 {B}', 'fill @-2 @5 @-1 @2 @10 @1 {B}', 'fill @-4 @6 @0 @-3 @10 @0 {B}', 'fill @3 @6 @0 @4 @10 @0 {B}',
+    'fill @-2 @11 @-2 @2 @14 @2 {B}', 'setblock @-1 @13 @2 {R}', 'setblock @1 @13 @2 {R}', 'line @0 @15 @0 @0 @18 @0 {B}', 'setblock @0 @19 @0 {R}'] },
+  farm: { about: '11x9 field of dirt with a water channel and a log fence', B: 'dirt', R: 'log', lines: [
+    'fill @-5 @-1 @-4 @5 @-1 @4 {B}', 'fill @-5 @-1 @0 @5 @-1 @0 water', 'fill @-6 @ @-5 @6 @ @-5 {R}', 'fill @-6 @ @5 @6 @ @5 {R}', 'fill @-6 @ @-5 @-6 @ @5 {R}', 'fill @6 @ @-5 @6 @ @5 {R}', 'clear @0 @ @5 @0 @ @5'] },
+  fountain: { about: 'round stone fountain with a pool and a spout', B: 'stone_brick', R: 'water', lines: [
+    'cylinder @ @-1 @ 5 1 {B}', 'cylinder @ @ @ 4 1 {R}', 'cylinder @ @ @ 5 1 {B} hollow', 'cylinder @ @ @ 1 4 {B}', 'setblock @0 @4 @0 {R}'] },
+  treehouse: { about: 'cabin up in a big tree with a leafy crown', B: 'planks', R: 'leaves', lines: [
+    'fill @-1 @ @-1 @0 @9 @0 log', 'fill @-4 @9 @-4 @3 @12 @3 {B} hollow', 'clear @-1 @10 @-1 @0 @11 @0', 'clear @0 @10 @3 @0 @11 @3', 'sphere @0 @16 @0 5 {R} hollow', 'line @0 @ @1 @0 @9 @1 log'] },
+  arena: { about: 'round sand arena, 25 across, with stone walls and an entrance', B: 'stone_brick', R: 'sand', lines: [
+    'cylinder @ @-1 @ 12 1 {R}', 'cylinder @ @ @ 12 4 {B} hollow', 'cylinder @ @4 @ 13 1 {B} hollow', 'clear @-1 @ @11 @1 @2 @13'] },
+  rocket: { about: 'white rocket on the launch pad with red fins and nose', B: 'wool_white', R: 'wool_red', lines: [
+    'cylinder @ @ @ 2 14 {B}', 'cylinder @ @14 @ 1 3 {R}', 'setblock @0 @17 @0 {R}', 'fill @-3 @ @0 @-3 @4 @0 {R}', 'fill @3 @ @0 @3 @4 @0 {R}', 'fill @0 @ @-3 @0 @4 @-3 {R}', 'fill @0 @ @3 @0 @4 @3 {R}', 'setblock @0 @9 @2 glass', 'setblock @0 @-1 @0 glow'] },
+  dome: { about: 'glass dome 17 across over a stone floor', B: 'glass', R: 'stone_brick', lines: [
+    'sphere @ @-1 @ 8 {B} hollow', 'fill @-8 @-1 @-8 @8 @-1 @8 {R}', 'clear @0 @ @7 @0 @1 @8', 'setblock @0 @ @0 lantern'] },
+  igloo: { about: 'little snow dome with a doorway', B: 'snow', R: 'lantern', lines: [
+    'sphere @ @-1 @ 4 {B} hollow', 'clear @0 @ @3 @0 @1 @5', 'setblock @0 @ @0 {R}'] },
+  portal_gate: { about: 'tall alien-metal gate with a glowing center', B: 'alien_metal', R: 'glow', lines: [
+    'fill @-2 @ @0 @2 @6 @0 {B}', 'fill @-1 @1 @0 @1 @5 @0 {R}'] },
+  garden: { about: 'grassy garden with a pond, bushes and lantern posts', B: 'grass', R: 'leaves', lines: [
+    'fill @-6 @-1 @-6 @6 @-1 @6 {B}', 'cylinder @ @-1 @ 2 1 water', 'sphere @-4 @ @-4 1 {R}', 'sphere @4 @ @4 1 {R}', 'sphere @4 @ @-4 1 {R}', 'sphere @-4 @ @4 1 {R}',
+    'fill @-6 @ @-6 @-6 @2 @-6 log', 'fill @6 @ @6 @6 @2 @6 log', 'fill @6 @ @-6 @6 @2 @-6 log', 'fill @-6 @ @6 @-6 @2 @6 log', 'setblock @-6 @3 @-6 lantern', 'setblock @6 @3 @6 lantern', 'setblock @6 @3 @-6 lantern', 'setblock @-6 @3 @6 lantern'] },
+};
+const BP_KEY = 'bh_blueprints';
+const myBlueprints = () => { try { return JSON.parse(localStorage.getItem(BP_KEY) || '{}') || {}; } catch { return {}; } };
+export function blueprintNames() { return [...Object.keys(BLUEPRINTS), ...Object.keys(myBlueprints())]; }
+export function getBlueprint(name) { const k = snake(name || ''); return BLUEPRINTS[k] || myBlueprints()[k] || null; }
+export function saveBlueprint(name, about, lines) {
+  const k = snake(name || ''); if (!/^[a-z0-9_]{2,24}$/.test(k)) return 'name must be 2 to 24 letters, numbers or _';
+  if (BLUEPRINTS[k]) return 'that name is a built-in blueprint: pick another';
+  if (!Array.isArray(lines)) lines = String(lines || '').split(/\n|;/); lines = lines.map(l => String(l).trim()).filter(Boolean).slice(0, 200);
+  if (!lines.length) return 'no commands to save';
+  const all = myBlueprints(); all[k] = { about: String(about || '').slice(0, 120), B: 'stone', lines }; const ks = Object.keys(all); if (ks.length > 40) delete all[ks[0]];
+  try { localStorage.setItem(BP_KEY, JSON.stringify(all)); } catch { return 'could not save (storage full)'; }
+  return `saved blueprint "${k}" (${lines.length} lines)`;
+}
 const blockId = s => { const k = snake(s); return k in BLOCKS ? BLOCKS[k] : lookupName(ALL_BLOCKS, k); };
 
 // A finished structure as a list of boxes [id, x1, y1, z1, x2, y2, z2]. (x, z) is the front-center; f is the facing.
@@ -166,7 +225,7 @@ function recipeText(q) {
 
 // Every action a character can take. strict + additionalProperties:false so inputs always match the schema.
 // The API allows at most 20 strict tools, so the simplest ones skip it (exec checks their inputs anyway).
-const LOOSE = new Set(['see_player', 'repair_area', 'do_objective', 'look', 'scan_area', 'look_around', 'go_home', 'wait', 'remember', 'emote', 'look_at', 'ride_ship', 'create_dimension', 'portal_player']);
+const LOOSE = new Set(['build_blueprint', 'save_blueprint', 'sense_blocks', 'find_blocks', 'see_player', 'repair_area', 'do_objective', 'look', 'scan_area', 'look_around', 'go_home', 'wait', 'remember', 'emote', 'look_at', 'ride_ship', 'create_dimension', 'portal_player']);
 const obj = (props, desc) => ({ type: 'object', properties: props, required: Object.keys(props), additionalProperties: false, ...(desc ? { description: desc } : {}) });
 const num = d => ({ type: 'number', description: d }), str = d => ({ type: 'string', description: d }), en = (vals, d) => ({ type: 'string', enum: vals, description: d });
 const TOOLS = [
@@ -192,7 +251,7 @@ const TOOLS = [
   { name: 'launch_player', description: 'Gadget that throws the player up into the air (harmless here; low gravity). For fun or to get them somewhere high.', input_schema: obj({ power: num('1 (hop) to 3 (big launch).') }) },
   { name: 'science_fx', description: 'Visual and sound effect around you or a target: sparks, smoke, portal swirl, a fake harmless explosion, or lightning.', input_schema: obj({ kind: en(['sparks', 'smoke', 'portal', 'boom', 'lightning'], 'Effect.'), target: str('"self", "player", "rick", "morty" or a creature id.') }) },
   { name: 'scan_area', description: 'See the blocks from above: a top-down grid of the highest block in each column around a spot (its height and type). Use it to check a build or plan around terrain.', input_schema: obj({ x: num('Center x.'), z: num('Center z.'), radius: num('1 to 10.') }) },
-  { name: 'run_commands', description: `Run a script of game commands, one per line, all at once: your live-coding console for building, terraforming, pranks and big effects (much faster than place_blocks). Up to 300 lines and 30000 blocks per call. Coordinates are numbers, or ~ for your own spot (~3 = 3 blocks +x/+y/+z from you) or ^ for the player's spot (^-2), and can be math like 10+5*2. "repeat N <command>" runs it N times with {i} = 0..N-1 inside, e.g. "repeat 8 setblock ~{i*2} ~ ~5 gold_block". Commands:
+  { name: 'run_commands', description: `Run a script of game commands, one per line, all at once: your live-coding console for building, terraforming, pranks and big effects (much faster than place_blocks). Up to 300 lines and 30000 blocks per call. Coordinates are numbers, or ~ for your own spot (~3 = 3 blocks +x/+y/+z from you) or ^ for the player's spot (^-2) or @ for the origin set by an "origin x y z" line, and can be math like 10+5*2. "repeat N <command>" runs it N times with {i} = 0..N-1 inside, e.g. "repeat 8 setblock ~{i*2} ~ ~5 gold_block". Commands:
 setblock x y z block | fill x1 y1 z1 x2 y2 z2 block [hollow|outline|keep] | clear x1 y1 z1 x2 y2 z2 | replace x1 y1 z1 x2 y2 z2 from_block to_block
 sphere x y z radius block [hollow] | cylinder x y z radius height block [hollow] | line x1 y1 z1 x2 y2 z2 block | pyramid x y z size block
 getblock x y z | ground x z (height of the top block) | count x1 y1 z1 x2 y2 z2 block
@@ -210,6 +269,10 @@ Every line returns a short result; errors don't stop the rest.`, input_schema: o
     feature: en(FEATURES, 'What is dotted around the land.'), feature_block: str('Main block of the feature (trunks, crystals, pillars, stems, boulders, arches).'),
     feature_block2: str('Second block (leaves, pillar caps, mushroom caps).'), density: num('How many features, 0 to 1.'),
     hello: str('One short line shown when someone arrives.'), take_player: en(['no', 'portal', 'ship'], 'Bring the player there now?') }, required: ['name', 'terrain', 'top_block', 'sky_color', 'feature'] } },
+  { name: 'build_blueprint', description: 'Your builder: build a whole ready-made structure from your blueprint library in ONE call (the fastest way to build). It sits on the ground at (x, z). Optional block swaps the main material. Library: ' + Object.entries(BLUEPRINTS).map(([k, v]) => `${k} (${v.about})`).join('; ') + '. Plus any you saved with save_blueprint.', input_schema: { type: 'object', properties: { name: str('Blueprint name'), x: num('x of its center'), z: num('z of its center'), block: str('Optional main block, e.g. "brick", "glass", "crystal"') }, required: ['name', 'x', 'z'], additionalProperties: false } },
+  { name: 'save_blueprint', description: 'Save your own blueprint (a run_commands script) to reuse with build_blueprint, for you, your partner and the player. Write coordinates with @ = the build spot (one block above the ground at its center), e.g. "fill @-3 @ @-3 @3 @4 @3 brick hollow". Use {B} for the main block if you want it swappable.', input_schema: { type: 'object', properties: { name: str('Short name, letters/numbers/_'), about: str('One line: what it is'), commands: { type: 'array', items: { type: 'string' }, description: 'The command lines' } }, required: ['name', 'commands'], additionalProperties: false } },
+  { name: 'sense_blocks', description: 'Sense every block in a box around a spot, layer by layer (top down) with a letter per block and counts: exact knowledge of terrain, buildings, caves, water and what is broken. Use before building or repairing.', input_schema: { type: 'object', properties: { x: num('Center x'), y: num('Center y (usually the ground height or your feet)'), z: num('Center z'), radius: num('1 to 8 (box is 2r+1 wide)'), height: num('How many layers above y to include, 1 to 24 (3 below are always included)') }, required: ['x', 'y', 'z'], additionalProperties: false } },
+  { name: 'find_blocks', description: 'Find the nearest blocks of a type around you (ores, chests, water, lava, glow, any block) with exact coordinates.', input_schema: { type: 'object', properties: { block: str('Block name'), radius: num('4 to 48 blocks') }, required: ['block'], additionalProperties: false } },
   { name: 'see_player', description: 'Look closely at a player: a photo of them from the front, their skin texture up close, and their hero and gear. Use it whenever someone asks how they look, who they look like, what they are wearing, or you want to describe them.', input_schema: { type: 'object', properties: { target: str('"player" (the one talking to you) or a player name') }, additionalProperties: false } },
   { name: 'repair_area', description: 'Repair anything broken: put every block in a circle back exactly the way the world originally built it (altars, henges, temples, village houses, the citadel, terrain). Player builds inside the circle are undone too, so keep the radius tight.', input_schema: { type: 'object', properties: { x: num('Center x'), z: num('Center z'), radius: num('Radius in blocks, 2 to 32 (12 is a good size for an altar or henge)') }, required: ['x', 'z'], additionalProperties: false } },
   { name: 'do_objective', description: "Do the player's current Journey objective for them, right now (it ticks off on their screen; boss objectives also give them the boss trophy). Only when they ask you to do it for them.", input_schema: { type: 'object', properties: {}, additionalProperties: false } },
@@ -373,8 +436,8 @@ class Agent {
         for (const b of res.content) if (b.type === 'tool_use') {
           let out; try { out = await this.exec(b.name, b.input || {}); } catch (e) { out = 'error: ' + e.message; }
           const I = b.input || {};
-          if (['build', 'place_blocks', 'repair_area'].includes(b.name) && typeof out === 'string' && !/^(too|unknown|error|can't|you are|nothing|repairing)/i.test(out)) { // look at what you just built
-            const c = b.name === 'repair_area' ? { x: +I.x || 0, y: this.ctx.groundY(+I.x || 0, +I.z || 0) + 3, z: +I.z || 0 } : b.name === 'build' ? { x: +I.x || 0, y: this.ctx.groundY(+I.x || 0, +I.z || 0) + Math.min(8, (+I.height || 5) / 2), z: +I.z || 0 } : { x: ((+I.x1 || 0) + (+I.x2 || 0)) / 2, y: ((+I.y1 || 0) + (+I.y2 || 0)) / 2, z: ((+I.z1 || 0) + (+I.z2 || 0)) / 2 };
+          if (['build', 'place_blocks', 'repair_area', 'build_blueprint'].includes(b.name) && typeof out === 'string' && !/^(too|unknown|error|can't|you are|nothing|repairing)/i.test(out)) { // look at what you just built
+            const c = b.name === 'build_blueprint' ? { x: +I.x || 0, y: this.ctx.groundY(+I.x || 0, +I.z || 0) + 6, z: +I.z || 0 } : b.name === 'repair_area' ? { x: +I.x || 0, y: this.ctx.groundY(+I.x || 0, +I.z || 0) + 3, z: +I.z || 0 } : b.name === 'build' ? { x: +I.x || 0, y: this.ctx.groundY(+I.x || 0, +I.z || 0) + Math.min(8, (+I.height || 5) / 2), z: +I.z || 0 } : { x: ((+I.x1 || 0) + (+I.x2 || 0)) / 2, y: ((+I.y1 || 0) + (+I.y2 || 0)) / 2, z: ((+I.z1 || 0) + (+I.z2 || 0)) / 2 };
             const pic = this.picture(c, true, out + '\n'); if (pic) out = pic;
           }
           const outTxt = Array.isArray(out) ? out.filter(x => x.type === 'text').map(x => x.text).join(' ') : String(out);
@@ -393,8 +456,8 @@ class Agent {
     }
   }
   // ---- run_commands: a little command language for building and messing with the world live ----
-  async runScript(lines) {
-    const ctx = this.ctx, m = this.mob(); if (!m) return 'you are not here';
+  async runScript(lines, opts = {}) {
+    const ctx = this.ctx, P = opts.player || null, m = P ? null : this.mob(); if (!m && !P) return 'you are not here';
     if (!Array.isArray(lines)) lines = String(lines || '').split('\n');
     const flat = [];
     for (const raw of lines.slice(0, 300)) {
@@ -403,10 +466,11 @@ class Agent {
       if (rp) { const n = Math.min(+rp[1], 300); for (let i = 0; i < n && flat.length < 600; i++) flat.push(rp[2].replace(/\{([^}]*)\}/g, (_, e) => String(evalNum(e.replace(/\bi\b/g, '(' + i + ')'))))); }
       else flat.push(l);
     }
-    const me = m.pos, pl = this.fp(), pp = pl ? pl.pos : me, budget = { n: 30000 }, out = [];
+    const me = P ? P.pos : m.pos, pl = P || this.fp(), pp = pl ? pl.pos : me, budget = { n: 30000 }, out = [];
+    let org = { x: me.x, y: me.y, z: me.z }; // @ coordinates: set with an "origin x y z" line (blueprints do)
     const R = 128, cx = Math.floor(me.x), cz = Math.floor(me.z);
     const coord = (t, axis) => {
-      t = String(t); const base = t[0] === '~' ? me : t[0] === '^' ? pp : null;
+      t = String(t); const base = t[0] === '~' ? me : t[0] === '^' ? pp : t[0] === '@' ? org : null;
       const v = evalNum(base ? (t.slice(1) || '0') : t); if (!Number.isFinite(v)) throw new Error(`bad number "${t}"`);
       return Math.floor((base ? base[axis] : 0) + v);
     };
@@ -415,7 +479,8 @@ class Agent {
     const blk = s => { const id = blockId(s); if (id === undefined) throw new Error(`unknown block "${s}"`); return id; };
     let placed = 0, since = 0;
     const put = async (x, y, z, id) => {
-      if (y < 1 || y > ctx.maxY()) return; if (budget.n-- <= 0) throw new Error('block budget used up for this call');
+      if (y < 1 || y > ctx.maxY()) return; if (ctx.getBlock(x, y, z) === id) return; // already right: no work, no network
+      if (budget.n-- <= 0) throw new Error('block budget used up for this call');
       ctx.setBlock(x, y, z, id); placed++; if (++since >= 1500) { since = 0; await sleep(16); } // let the game breathe
     };
     const box = async (a, i, fn) => {
@@ -430,6 +495,7 @@ class Agent {
       try {
         let r = 'ok';
         switch (cmd) {
+          case 'origin': { const [x, y, z] = xyz(a, 0); org = { x, y, z }; r = `origin ${x} ${y} ${z}`; break; }
           case 'setblock': { const [x, y, z] = xyz(a, 0); near(x, z); await put(x, y, z, blk(a[3])); break; }
           case 'fill': { const id = blk(a[6]), mode = (a[7] || '').toLowerCase();
             await box(a, 0, async (x, y, z, edge) => {
@@ -463,16 +529,16 @@ class Agent {
           case 'tp': { if (!pl) throw new Error('no player here'); const [x, y, z] = xyz(a, 0); near(x, z); ctx.act(pl.id, 'tp', { p: [x + 0.5, y, z + 0.5] }); ctx.portalFx(pp.x, pp.y, pp.z); ctx.portalFx(x + 0.5, y, z + 0.5); break; }
           case 'time': { const w = String(a[0] || '').toLowerCase(), t = { day: 0.3, noon: 0.5, night: 0.75, midnight: 0.0 }[w] ?? evalNum(w); if (!Number.isFinite(t)) throw new Error('time is day, noon, night, midnight or 0-1'); ctx.setTime(((t % 1) + 1) % 1); break; }
           case 'fx': { const [x, y, z] = a.length >= 4 ? xyz(a, 1) : [me.x, me.y + 1, me.z]; ctx.fxAt(x, y, z, String(a[0] || 'sparks')); break; }
-          case 'say': this.said = true; this.speak(a.join(' ').replace(/^"|"$/g, '')); await sleep(100); break;
+          case 'say': if (P) { ctx.toast(a.join(' ').replace(/^"|"$/g, '')); break; } this.said = true; this.speak(a.join(' ').replace(/^"|"$/g, '')); await sleep(100); break;
           case 'wait': await sleep(clamp(evalNum(a[0] || '1'), 0.1, 10) * 1000); break;
           default: throw new Error(`unknown command "${cmd}"`);
         }
         if (placed > before) r = `${placed - before} blocks`;
         out.push(`${line.slice(0, 60)} -> ${r}`);
       } catch (e) { out.push(`${line.slice(0, 60)} -> ERROR ${e.message}`); }
-      if (!this.mob()) { out.push('(stopped: you left this world)'); break; }
+      if (!P && !this.mob()) { out.push('(stopped: you left this world)'); break; }
     }
-    if (placed) { m.react = { kind: 'point', t: 0, dur: 1.2 }; ctx.fxAt(me.x, me.y + 1.2, me.z, 'sparks'); }
+    if (placed && m) { m.react = { kind: 'point', t: 0, dur: 1.2 }; ctx.fxAt(me.x, me.y + 1.2, me.z, 'sparks'); }
     const s = out.length > 40 ? [...out.slice(0, 20), `... ${out.length - 40} more lines ...`, ...out.slice(-20)] : out;
     return `Ran ${flat.length} commands, ${placed} blocks changed.\n` + s.join('\n');
   }
@@ -490,6 +556,26 @@ class Agent {
     }
     if (!cmd.done) cmd.done = 'timed out';
     const r = cmd.done; m.cmd = null; return `${r}. You are now at (${m.pos.x.toFixed(0)}, ${m.pos.z.toFixed(0)}).`;
+  }
+  // Build a blueprint from the library with its @ origin one block above the ground at (x, z).
+  async buildBlueprint(name, x, z, block, opts = {}) {
+    const bp = getBlueprint(name); if (!bp) return `unknown blueprint "${name}". Have: ${blueprintNames().join(', ')}`;
+    const B = block && blockId(block) !== undefined ? block : bp.B, R = block && !bp.R ? block : bp.R || B;
+    const y = Math.round(this.ctx.groundY(x, z)) + 1;
+    const r = await this.runScript([`origin ${x} ${y} ${z}`, ...bp.lines.map(l => l.replace(/\{B\}/g, B).replace(/\{R\}/g, R))], opts);
+    return `Built blueprint "${snake(name)}" at (${x}, ${y}, ${z}). ` + r;
+  }
+  // Every block in a box, layer by layer (top down), one character per block.
+  sense(cx, cy, cz, r, h) {
+    const ctx = this.ctx, CH = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789', codes = new Map(), counts = new Map(), layers = [];
+    const code = id => { if (!codes.has(id)) codes.set(id, CH[codes.size % CH.length]); return codes.get(id); };
+    const y1 = Math.max(1, cy - 3), y2 = Math.min(ctx.maxY(), cy + h); let prev = null;
+    for (let y = y2; y >= y1; y--) {
+      const rows = []; let any = false;
+      for (let z = cz - r; z <= cz + r; z++) { let row = ''; for (let x = cx - r; x <= cx + r; x++) { const id = ctx.getBlock(x, y, z); if (id) { any = true; row += code(id); counts.set(id, (counts.get(id) || 0) + 1); } else row += '.'; } rows.push(row); }
+      const body = any ? rows.join('\n') : 'all air'; layers.push(body === prev ? `y ${y}: same as above` : `y ${y}:${any ? '\n' : ' '}${body}`); prev = body;
+    }
+    return `Blocks around (${cx}, ${cy}, ${cz}): x ${cx - r}..${cx + r} left to right, z ${cz - r}..${cz + r} top to bottom, '.' = air.\n${layers.join('\n')}\nKey: ${[...codes].map(([id, c]) => `${c}=${nameOf(id)}`).join(', ')}\nCounts: ${[...counts].sort((p, q) => q[1] - p[1]).map(([id, n]) => `${nameOf(id)} ${n}`).join(', ')}`;
   }
   // Shoot a portal and step out next to a spot (on solid ground, not inside anything).
   async hop(m, x, z, stop = 1.5) {
@@ -614,6 +700,21 @@ class Agent {
       }
       case 'run_commands': return this.runScript(a.commands);
       case 'look_around': return this.observe('fresh look');
+      case 'build_blueprint': {
+        const x = Math.round(+a.x), z = Math.round(+a.z); if (!Number.isFinite(x) || !Number.isFinite(z)) return 'need x and z';
+        if (Math.hypot(x - m.pos.x, z - m.pos.z) > 90) return 'too far from you, go there first (portal_jump or walk)';
+        return this.buildBlueprint(a.name, x, z, a.block);
+      }
+      case 'save_blueprint': return saveBlueprint(a.name, a.about, a.commands);
+      case 'sense_blocks': return this.sense(Math.round(+a.x || m.pos.x), Math.round(+a.y || m.pos.y), Math.round(+a.z || m.pos.z), clamp(Math.round(+a.radius || 5), 1, 8), clamp(Math.round(+a.height || 8), 1, 24));
+      case 'find_blocks': {
+        const id = blockId(a.block); if (id === undefined || !id) return 'unknown block';
+        const r = clamp(Math.round(+a.radius || 24), 4, 48), cx = Math.floor(m.pos.x), cy = Math.floor(m.pos.y), cz = Math.floor(m.pos.z), top = ctx.maxY(), hits = [];
+        for (let x = cx - r; x <= cx + r; x++) for (let z = cz - r; z <= cz + r; z++) for (let y = 1; y <= top; y++) if (ctx.getBlock(x, y, z) === id) hits.push([x, y, z]);
+        if (!hits.length) return `no ${nameOf(id)} within ${r} blocks`;
+        const d = h => Math.hypot(h[0] - cx, h[1] - cy, h[2] - cz); hits.sort((p, q) => d(p) - d(q));
+        return `${hits.length} ${nameOf(id)} within ${r} blocks. Nearest: ${hits.slice(0, 12).map(h => `(${h.join(', ')}) ${Math.round(d(h))} away`).join('; ')}`;
+      }
       case 'see_player': {
         const p = a.target ? this.resolve(a.target) : this.fp(); if (!p || !p.isPlayer) return 'no such player here';
         const L = ctx.playerLook && ctx.playerLook(p.id); if (!L) return 'you cannot see them right now';
@@ -720,6 +821,13 @@ export class Agents {
       if (direct) a.focus = this.ctx.players().find(p => p.name === name)?.id || a.focus;
       if (direct && this.live) { if (a.busy) a.interrupt(name); else { a.nextT = 0; a.wake = 'someone said your name in the chat'; } }
     }
+  }
+  // The player's own command console (/fill, /sphere, /bp castle ...): the same engine Rick and Morty build with.
+  playerScript(text, blueprint) {
+    const P = this.players().find(p => p.id === 'me'); if (!P) return Promise.resolve('not in a world');
+    const A = this.agents.rick;
+    if (blueprint) return A.buildBlueprint(blueprint.name, blueprint.x, blueprint.z, blueprint.block, { player: P });
+    return A.runScript(String(text).split(/\n|;/), { player: P });
   }
   // Something just happened to a player (hit, in danger, died, woke a boss): everyone hears it, and the one with them
   // reacts right now (urgent things even cut into what they're doing).

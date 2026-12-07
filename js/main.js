@@ -27,7 +27,7 @@ import { Ambient } from './ambient.js';
 import { Pad, glyph } from './gamepad.js';
 import { Touch } from './touch.js';
 import { Emotes } from './emotes.js';
-import { Agents } from './agents.js';
+import { Agents, blueprintNames, saveBlueprint } from './agents.js';
 import { PortalGun } from './portalgun.js';
 import { Cutscene } from './cutscene.js';
 import { DIMS, registerDim, dimId } from './dims.js';
@@ -1730,12 +1730,33 @@ function closeChat(relock) {
 }
 function sendChat(text) {
   text = text.trim(); if (!text) return;
-  if (text.startsWith('/')) return runCommand(text.slice(1).split(/\s+/));
+  if (text.startsWith('/')) return runCommand(text.slice(1).trim().split(/\s+/), text.slice(1).trim());
   addChat(settings.name, text); net.sendChat(text);
 }
-function runCommand(a) {
+// Your build console: every command Rick and Morty build with works in chat too (/fill ~ ~ ~ ~5 ~3 ~5 brick hollow),
+// several at once with ; between them. /bp builds a blueprint, /load runs a script file, /save keeps your last script.
+const SCRIPT_CMDS = new Set(['setblock', 'fill', 'clear', 'replace', 'count', 'sphere', 'cylinder', 'line', 'pyramid', 'getblock', 'ground', 'give', 'summon', 'spawn', 'heal', 'launch', 'fx', 'repeat', 'origin']);
+let lastScript = '';
+function runScriptChat(text) {
+  lastScript = text;
+  agents.playerScript(text).then(r => { const L = String(r).split('\n'); addChat(null, L[0]); for (const l of L.slice(1, 7)) if (/ERROR/.test(l)) addChat(null, l); });
+}
+function runCommand(a, raw = a.join(' ')) {
   const p = G.player;
+  if (SCRIPT_CMDS.has((a[0] || '').toLowerCase())) return runScriptChat(raw);
   switch (a[0]) {
+    case 'bp': case 'blueprint': case 'build': {
+      if (!a[1] || a[1] === 'list') { addChat(null, 'Blueprints: ' + blueprintNames().join(', ') + '. Use /bp name [block].'); break; }
+      const d = lookDir(new THREE.Vector3()), x = Math.round(p.pos.x + d.x * 14), z = Math.round(p.pos.z + d.z * 14);
+      agents.playerScript(null, { name: a[1], x, z, block: a[2] }).then(r => addChat(null, String(r).split('\n')[0])); break;
+    }
+    case 'run': runScriptChat(raw.replace(/^run\s+/, '')); break;
+    case 'load': {
+      const f = document.createElement('input'); f.type = 'file'; f.accept = '.txt,.mcfunction,text/plain';
+      f.onchange = async () => { const file = f.files && f.files[0]; if (!file) return; if (file.size > 200000) { addChat(null, 'That file is too big.'); return; } runScriptChat(await file.text()); };
+      f.click(); break;
+    }
+    case 'save': if (!lastScript) addChat(null, 'Run some build commands first, then /save name.'); else addChat(null, saveBlueprint(a[1], 'saved by ' + (settings.name || 'you'), lastScript.replace(/~/g, '@'))); break;
     case 'time': G.time = a[1] === 'night' ? 0.75 : a[1] === 'day' ? 0.3 : (+a[1] || 0) % 1; addChat(null, 'Time set.'); break;
     case 'gamemode': case 'gm': setMode(/^(s|survival|0)$/.test(a[1]) ? 'survival' : 'creative'); break;
     case 'tp': if (a.length >= 4) { p.pos.set(+a[1], +a[2], +a[3]); p.vel.set(0, 0, 0); addChat(null, 'Teleported.'); } break;
@@ -1743,7 +1764,7 @@ function runCommand(a) {
     case 'intro': localStorage.removeItem('blockhaven_cine_rm'); if (G.dim === 'rick') cutscene.play('rm'); else addChat(null, 'Rick & Morty\'s intro plays when you next land on Junkhalo.'); break;
     case 'pvp': arena.setRule(a[1] ? !/^(off|0|false)$/.test(a[1]) : !arena.enabled); break;
     case 'friend': case 'find': case 'warp': friends.goTo(); break;
-    default: addChat(null, 'Commands: /time day|night, /gamemode creative|survival, /tp x y z, /warp (to a friend, or press K), /seed, /pvp on|off');
+    default: addChat(null, 'Build: /fill x1 y1 z1 x2 y2 z2 block [hollow], /setblock, /sphere x y z r block, /cylinder, /line, /pyramid, /replace, /clear (~ = you, ; between commands), /bp list, /bp castle [block], /load (script file), /save name. Other: /time day|night, /gamemode creative|survival, /tp x y z, /warp (to a friend, or press K), /seed, /pvp on|off');
   }
 }
 
