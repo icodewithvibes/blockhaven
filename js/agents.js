@@ -46,6 +46,7 @@ You are both total PROS at Blockhaven: you know every place, boss, recipe, contr
 Quick facts: the Journey goes village → talk to a villager → alien crash site (Zorp) → stone henge (Golem King, drops Golem Heart) → jungle hive (Hive Queen, drops Queen's Fang) → Doom's Citadel (~620 blocks from spawn, under a green beam) → beat DOOM → fly to Lumen, Earth's moon. To fight DOOM in Survival you use his throne in the citadel holding 3 Doom Shards (from treasure chests in towers, temples, hives, henges, dungeons, libraries) plus the Golem Heart and the Queen's Fang; that opens a rift to Doom's Domain; break the 6 pylon crystals first. Space: hold Rocket Fuel and hold jump (or fly) straight up past the clouds. Bosses wake when you use their altar (Place mode Z / right-click / Q).
 
 Think first, every turn (privately, before any tool call):
+- Each turn starts with a live picture from your eyes toward the player: use it to see what's really happening (terrain, danger, what they're doing or building). Lines marked [game] are live events (the player got hurt, died, woke a boss...): when one says they're in danger, drop everything and help fast.
 - You have real eyes: the look tool gives you an actual picture. Look when you arrive somewhere new, before you build (to pick a good flat spot) and whenever you're unsure what's around. After build or place_blocks you automatically get a picture of the result: check it really looks right, and fix it if not.
 - What is the player doing and asking for RIGHT NOW? Read the observation: where they are, their health, what they hold, who and what is around, what they just said.
 - What are you in the middle of? Check "Your recent actions" in the observation. Finish what you started or promised before starting something new; never redo an action that already worked; if one failed, fix it a different way.
@@ -224,9 +225,11 @@ const stripThinking = msgs => msgs.map(m => (m.role === 'assistant' && Array.isA
 const clamp = (v, a, b) => Math.max(a, Math.min(b, +v || 0));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // Keep the newest 2 pictures in the conversation; older ones become a short note.
-const dropOldPictures = msgs => { let keep = 2;
+const dropOldPictures = msgs => { let keep = 3;
   for (let i = msgs.length - 1; i >= 0; i--) { const m = msgs[i]; if (m.role !== 'user' || !Array.isArray(m.content)) continue;
-    for (const b of m.content) if (b.type === 'tool_result' && Array.isArray(b.content) && b.content.some(x => x.type === 'image')) { if (keep > 0) keep--; else b.content = b.content.map(x => x.type === 'image' ? { type: 'text', text: '[an older picture]' } : x); } }
+    for (let j = m.content.length - 1; j >= 0; j--) { const b = m.content[j];
+      if (b.type === 'image') { if (keep > 0) keep--; else m.content[j] = { type: 'text', text: '[an older picture]' }; }
+      else if (b.type === 'tool_result' && Array.isArray(b.content) && b.content.some(x => x.type === 'image')) { if (keep > 0) keep--; else b.content = b.content.map(x => x.type === 'image' ? { type: 'text', text: '[an older picture]' } : x); } } }
   return msgs; };
 
 // Offline lines (no key): their own words, short.
@@ -353,6 +356,7 @@ class Agent {
       this.lastModel = model;
       this.banterTurn = reason.startsWith('banter');
       this.said = false; this.pushUser([{ type: 'text', text: obs }]);
+      { const p = this.fp(), m = this.mob(); if (p && m && p.pos.distanceTo(m.pos) < 48) { const pic = this.picture({ x: p.pos.x, y: p.pos.y + 1, z: p.pos.z }, false, 'Live view: '); if (pic) this.pushUser(pic); } } // they always see what's going on
       for (let i = 0; i < (big ? 16 : 8); i++) {
         if (!this.mob() || !this.sys.canCall(this.engaged)) break;
         this.messages = dropOldPictures(this.messages); // only the latest pictures stay (they're big)
@@ -472,10 +476,25 @@ class Agent {
   }
   // Wait for the mob to finish walking/following (or time out).
   async waitCmd(m, cmd, max) {
-    m.cmd = cmd; const t0 = performance.now();
-    while (!cmd.done && performance.now() - t0 < max * 1000) { await sleep(120); if (!this.mob()) return 'interrupted'; }
+    m.cmd = cmd; const t0 = performance.now(); let last = m.pos.clone(), lastT = t0;
+    while (!cmd.done && performance.now() - t0 < max * 1000) {
+      await sleep(120); if (!this.mob()) return 'interrupted';
+      // Smarter walking: stuck on a wall or cliff, or taking forever? Portal-hop the rest of the way.
+      const now = performance.now();
+      if (cmd.kind === 'walk' && !cmd.done && now - lastT > 2000) {
+        const moved = m.pos.distanceTo(last), far = Math.hypot(cmd.x - m.pos.x, cmd.z - m.pos.z), stop = cmd.stop || 1.5; last.copy(m.pos); lastT = now;
+        if (far > stop + 1 && (moved < 1.2 || (now - t0 > 8000 && far > 10))) { await this.hop(m, cmd.x, cmd.z, stop); cmd.done = 'arrived (portal-hopped past an obstacle)'; }
+      }
+    }
     if (!cmd.done) cmd.done = 'timed out';
     const r = cmd.done; m.cmd = null; return `${r}. You are now at (${m.pos.x.toFixed(0)}, ${m.pos.z.toFixed(0)}).`;
+  }
+  // Shoot a portal and step out next to a spot (on solid ground, not inside anything).
+  async hop(m, x, z, stop = 1.5) {
+    const ctx = this.ctx, dx = m.pos.x - x, dz = m.pos.z - z, d = Math.hypot(dx, dz) || 1;
+    const tx = x + dx / d * Math.min(stop, d), tz = z + dz / d * Math.min(stop, d);
+    ctx.portalFx(m.pos.x, m.pos.y, m.pos.z); await sleep(300); if (!this.mob()) return;
+    m.pos.set(tx, ctx.groundY(tx, tz) + 1.05, tz); m.vel.set(0, 0, 0); ctx.portalFx(m.pos.x, m.pos.y, m.pos.z);
   }
   // Fill a box of blocks layer by layer with a little sparkle; never inside the player. Returns how many were set.
   async fill(id, ax1, ay1, az1, ax2, ay2, az2) {
@@ -689,6 +708,19 @@ export class Agents {
       a.hear(name + ' (in chat)', text.slice(0, 300), direct);
       if (direct) a.focus = this.ctx.players().find(p => p.name === name)?.id || a.focus;
       if (direct && this.live) { if (a.busy) a.interrupt(name); else { a.nextT = 0; a.wake = 'someone said your name in the chat'; } }
+    }
+  }
+  // Something just happened to a player (hit, in danger, died, woke a boss): everyone hears it, and the one with them
+  // reacts right now (urgent things even cut into what they're doing).
+  gameEvent(text, urgent) {
+    const now = performance.now(), key = text.slice(0, 30); this.evT = this.evT || {}; if (now - (this.evT[key] || 0) < (urgent ? 4000 : 10000)) return; this.evT[key] = now;
+    let woke = false;
+    for (const k of ['morty', 'rick']) { // Morty looks after the player first
+      const a = this.agents[k]; if (!this.runs(k) || !a.mob()) continue;
+      a.hear('[game]', text, false);
+      if (woke || !this.live || !urgent || !this.with(k)) continue;
+      if (a.busy) a.interrupt('something urgent'); else if (!a.wake) a.wake = `LIVE: ${text}. React right now (help them, in a quick line and a fast action).`;
+      woke = true;
     }
   }
   // A Journey step got done (here or on a friend's computer): tell whoever is running, and let one react.

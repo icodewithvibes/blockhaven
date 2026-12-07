@@ -316,7 +316,7 @@ function hurtLocal(n, from, knock) {
   if (from && knock) combat.hit(from, knock); // flinch, stagger or (heavy blows) a tumble
   if (n <= 0) return;
   powerCtx.shake(Math.min(0.6, n * 0.08));
-  if (G.mode === 'survival') damage(n);
+  if (G.mode === 'survival') { damage(n); const hp = Math.round(G.player.health ?? 20); reportEvent(`${settings.name || 'The player'} got hit${from ? ' by something' : ''} and is at ${hp}/20 health${hp <= 8 ? ' (in danger!)' : ''}`, hp <= 8); }
   else { const h = $('hurt'); h.style.opacity = 1; setTimeout(() => (h.style.opacity = 0), 150); playTone(180, 0.15, 'sawtooth', 0.08); }
 }
 // ---------------- Doom's Mask ----------------
@@ -370,6 +370,7 @@ function useAltar(hit) {
     G.inv.remove(ITEM_DOOM_SHARD, 3);
   }
   swing();
+  reportEvent(`${settings.name || 'The player'} just woke up ${BOSS_INFO[kind] ? BOSS_INFO[kind].name : kind} at (${hit.x}, ${hit.z}): a boss fight is starting`, true);
   if (bosses.authority) { const err = bosses.summon(kind, hit.x, hit.y, hit.z); if (err) { toast(err.startsWith('is') ? BOSS_INFO[kind].name + ' ' + err : err); if (kind === 'doom' && G.mode === 'survival') G.inv.add(ITEM_DOOM_SHARD, 3); } }
   else net.sendCustom({ t: 'summon', kind, x: hit.x, y: hit.y, z: hit.z });
 }
@@ -569,6 +570,7 @@ function onCustom(m, from) {
     case 'rmlog': agents.log(String(m.who).slice(0, 20), String(m.text).slice(0, 300)); return true;
     case 'rmfx': if (here && Array.isArray(m.a)) agentFx(+m.a[0], +m.a[1], +m.a[2], String(m.k)); return true;
     case 'rmdo': if (m.to === net.myId) { agentDo(m.act, m.o || {}); return false; } return true;
+    case 'rmev': if (host) agents.gameEvent(String(m.text || '').slice(0, 200), !!m.urgent); return false;
     case 'jstep': if (host) agents.stepDone((G.remotes.get(from) || {}).name || 'A friend', from, String(m.title || '').slice(0, 60), String(m.next || '').slice(0, 60)); return false;
     case 'dimreq': if (host) { const l = customDimList(); if (l.length) net.sendCustom({ t: 'dims', l }); } return false;
     case 'dims': if (Array.isArray(m.l)) for (const e of m.l.slice(0, 60)) if (Array.isArray(e)) addCustomDim(String(e[0]), e[1], true, false); return true;
@@ -1022,6 +1024,7 @@ function damage(n) {
   if (p.health <= 0) die();
 }
 function die() {
+  reportEvent(`${settings.name || 'The player'} just died (${G.deathWhy || 'killed'}) and is respawning`, true);
   G.state = 'dead'; G.expectUnlock = true; document.exitPointerLock();
   if (G.mode === 'survival') {
     const p = G.player;
@@ -1158,6 +1161,8 @@ function restoreArea(cx, cz, r) {
   }
   return n;
 }
+// Something happened to me that Rick and Morty should react to right away (the host runs them).
+function reportEvent(text, urgent) { if (net.online && net.role !== 'host') net.sendCustom({ t: 'rmev', text, urgent: !!urgent }); else agents.gameEvent(text, urgent); }
 function journeyStepDone(s, next) {
   const o = { title: s.title, next: next ? next.title : '' };
   if (net.online && net.role !== 'host') net.sendCustom({ t: 'jstep', ...o }); else agents.stepDone(settings.name || 'The player', 'me', o.title, o.next);
@@ -2579,7 +2584,7 @@ function npcHurt(m) {
 const bubbles = [], tmpB = new THREE.Vector3();
 // Rick and Morty's eyes: a real picture of the world from a spot (their head, or a vantage point over a build),
 // sent to Claude as an image. Rendered into a small offscreen target, so the player's screen never flickers.
-const EYE_W = 480, EYE_H = 288, eyeRT = new THREE.WebGLRenderTarget(EYE_W, EYE_H), eyeCam = new THREE.PerspectiveCamera(75, EYE_W / EYE_H, 0.1, 300);
+const EYE_W = 640, EYE_H = 384, eyeRT = new THREE.WebGLRenderTarget(EYE_W, EYE_H), eyeCam = new THREE.PerspectiveCamera(75, EYE_W / EYE_H, 0.1, 300);
 const eyeCan = document.createElement('canvas'); eyeCan.width = EYE_W; eyeCan.height = EYE_H; const eyeCtx = eyeCan.getContext('2d'), eyePx = new Uint8Array(EYE_W * EYE_H * 4);
 function agentView(from, at, hide) {
   try {
@@ -2590,7 +2595,7 @@ function agentView(from, at, hide) {
     const img = eyeCtx.createImageData(EYE_W, EYE_H), row = EYE_W * 4;
     for (let y = 0; y < EYE_H; y++) img.data.set(eyePx.subarray((EYE_H - 1 - y) * row, (EYE_H - y) * row), y * row); // GL rows run bottom-up
     eyeCtx.putImageData(img, 0, 0);
-    return eyeCan.toDataURL('image/jpeg', 0.6).split(',')[1];
+    return eyeCan.toDataURL('image/jpeg', 0.72).split(',')[1];
   } catch (e) { console.warn('agent view', e); return null; }
 }
 function say(m, text) {
