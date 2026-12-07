@@ -5,6 +5,7 @@ import { ALIEN_COLORS, PINKY_COLORS, PINKY_MOANS, PINKY_BREAK, PINKY_POUT } from
 import { B, SOLID, BLOCKS, IS_LEAVES, IS_DOOR } from './blocks.js';
 import { ITEMS, EGG, isItem, IT, MEAT_OF } from './items.js';
 import { playTone, playSound } from './audio.js';
+import { PlayerModel, loadImage, processSkin } from './skin.js';
 
 const PXM = 1 / 16;
 // New types go on the END: the network snapshot sends the index.
@@ -634,6 +635,28 @@ function rmModel(who) {
     armR: { p: [-6, L + Bh - 2, 0], b: arm.map(b => [b[0], b[1] + 2, b[2], b[3], b[4], b[5], b[6]]) },
   };
 }
+// Rick and Morty wear the top-voted skins from the Skindex: Rick is "rickrolled" by thiccsnail, Morty is
+// "socks on blocky morty" by cucumberdude. Until a skin loads (or if it fails) they keep the box models above.
+const RM_SKINS = { rick: 'rick-sanchez-15728560.png', morty: 'morty-smith-24320390.png' };
+const rmSkin = {};
+for (const [k, f] of Object.entries(RM_SKINS)) loadImage('skins/' + f).then(im => { rmSkin[k] = processSkin(im); }).catch(() => {});
+// our part, the skin's part, where the skin part sits inside ours, and our joint at full (Rick) size
+const RM_PARTS = [['head', 'head', [0, 0, 0], [0, 24, 0]], ['body', 'body', [0, 12, 0], [0, 12, 0]], ['armL', 'leftArm', [-1, 0, 0], [6, 22, 0]],
+  ['armR', 'rightArm', [1, 0, 0], [-6, 22, 0]], ['legL', 'leftLeg', [-0.1, 0, 0], [2, 12, 0]], ['legR', 'rightLeg', [0.1, 0, 0], [-2, 12, 0]]];
+function dressRM(m) {
+  const sk = rmSkin[m.rm];
+  if (m.skinned || !sk) return;
+  m.skinned = true;
+  const pm = new PlayerModel(sk.canvas, sk.slim), S = pm.parts;
+  for (const [mine, theirs, off, joint] of RM_PARTS) {
+    const part = m.parts[mine], sp = S[theirs]; if (!part || !sp) continue;
+    for (const c of [...part.children]) if (c.isMesh) part.remove(c);
+    part.position.set(...joint); part.userData.rest = part.position.clone();
+    sp.position.set(...off); sp.userData.rest = sp.position.clone(); part.add(sp);
+  }
+  m.skinMats = [pm.mats.base, pm.mats.over];
+  if (m.rm === 'morty') m.skinScale = 0.84; // a full-size skin, shrunk to Morty's height
+}
 function buildModel(type, woolIdx, look) {
   const wool = look || (WOOL_COLORS[woolIdx || 0] || WOOL_COLORS[0])[0];
   const d = look && look.rm ? rmModel(look.rm) : look && look.pinky ? pinkyModel(look) : defs(type, wool, woolIdx || 0);
@@ -708,14 +731,15 @@ export class Mob {
     if (this.info.hostile) { this.state = 'prowl'; this.atkCD = 0; }
     this.applyLook();
   }
-  get scale() { return this.baby ? 0.55 : 1; }
+  get scale() { return (this.baby ? 0.55 : 1) * (this.skinScale || 1); }
   get w() { return this.info.w * this.scale; }
   get h() { return this.info.h * this.scale; }
   applyLook() {
     if (this.parts.wool) this.parts.wool.visible = !this.sheared;
     if (this.parts.head) this.parts.head.scale.setScalar(this.baby ? 1.45 : 1);
   }
-  dispose() { this.root.traverse(o => { if (o.isMesh) { /* geometry is cached/shared */ } }); this.mat.dispose(); }
+  dispose() { this.root.traverse(o => { if (o.isMesh) { /* geometry is cached/shared */ } }); this.mat.dispose();
+    if (this.skinMats) { this.root.traverse(o => { if (o.isMesh && this.skinMats.includes(o.material)) o.geometry.dispose(); }); this.skinMats[0].map.dispose(); for (const sm of this.skinMats) sm.dispose(); } }
 
   // ---------- physics ----------
   collides(world, x, y, z) {
@@ -2308,6 +2332,8 @@ export class MobManager {
     if (st2.burn && Math.random() < dt * 20) this.ctx.fx().emit({ x: m.pos.x + (Math.random() - 0.5) * m.w, y: m.pos.y + Math.random() * m.h, z: m.pos.z + (Math.random() - 0.5) * m.w, vx: 0, vy: 1.5, vz: 0, life: 0.4, color: Math.random() < 0.5 ? [1, 0.5, 0.1] : [1, 0.85, 0.3], grav: -1, drag: 1, glow: true });
     if (st2.stun && Math.random() < dt * 6) this.ctx.fx().emit({ x: m.pos.x + Math.cos(m.age * 6) * 0.4, y: m.pos.y + m.h + 0.2, z: m.pos.z + Math.sin(m.age * 6) * 0.4, vx: 0, vy: 0, vz: 0, life: 0.3, color: [1, 1, 0.4], grav: 0, drag: 0, glow: true });
     if (m.deadT >= 0) { m.root.rotation.z = Math.min(1, m.deadT * 2.5) * Math.PI / 2; m.mat.emissive.setRGB(0.5, 0, 0); }
+    if (m.rm && !m.skinned) dressRM(m);
+    if (m.skinMats) for (const sm of m.skinMats) sm.emissive.copy(m.mat.emissive);
   }
 
   // Wolves, bears and goats: howling, rearing up to roar, swiping, ramming.
