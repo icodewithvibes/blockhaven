@@ -836,10 +836,11 @@ export class MobManager {
 
   // ----- natural spawning (authority only) -----
   naturalSpawn(dt) {
-    this.spawnT -= dt; if (this.spawnT > 0) return;
+    this.spawnT -= dt; this.npcT = (this.npcT ?? 0) - dt; if (this.spawnT > 0 && this.npcT > 0) return;
     const world = this.ctx.world(); const pl = this.ctx.players().map(q => q.pos || q);
     if (!world || !pl.length) return;
-    this.spawnNpcs(world, pl);
+    if (this.npcT <= 0) this.npcT = this.spawnNpcs(world, pl) ? 0.25 : 1; // villagers show up within a second of you arriving
+    if (this.spawnT > 0) return;
     if (this.ctx.hostiles && this.ctx.hostiles()) this.spawnHostile(world, pl);
     if (this.ctx.noAnimals && this.ctx.noAnimals()) { this.spawnT = 2; return; }
     let near = 0;
@@ -889,10 +890,16 @@ export class MobManager {
 
   // Villagers live in villages (always the same people, same names); one alien hangs out by his crashed saucer.
   spawnNpcs(world, pl) {
-    if (!this.ctx.npcSpots) return;
+    if (!this.ctx.npcSpots) return false;
     const have = new Set(); for (const m of this.mobs.values()) if (m.vid) have.add(m.vid);
+    let gen = 3;
     for (const sp of this.ctx.npcSpots(pl)) {
-      if (have.has(sp.vid) || !world.isLoaded(sp.x, sp.z)) continue;
+      if (have.has(sp.vid)) continue;
+      if (!world.isLoaded(sp.x, sp.z)) {
+        // A friend far from the leader: load the ground around their village here so its people can live on it.
+        if (gen > 0 && world.generate) { const cx = Math.floor(sp.x / 16), cz = Math.floor(sp.z / 16); for (let dz = -1; dz <= 1 && gen > 0; dz++) for (let dx = -1; dx <= 1 && gen > 0; dx++) if (!world.isLoaded((cx + dx) * 16, (cz + dz) * 16)) { world.generate(cx + dx, cz + dz); gen--; } }
+        if (!world.isLoaded(sp.x, sp.z)) continue;
+      }
       let y = sp.y ?? 79, sx = sp.x, sz = sp.z;
       if (sp.y === undefined) {
         // Stand them on the ground, never on a roof, eave or fence: look at their spot and the blocks around it
@@ -909,6 +916,7 @@ export class MobManager {
       this.spawn(sp.type, sx + 0.5, y + 1.05, sz + 0.5, sp);
       have.add(sp.vid);
     }
+    return gen < 3; // still loading a village: come back quickly
   }
   spawnHostile(world, pl) {
     let n = 0; for (const m of this.mobs.values()) if (m.info.hostile) n++;
@@ -2830,15 +2838,16 @@ export class MobManager {
   stateCode(m) { return m.deadT >= 0 ? 5 : m.state === 'chase' || m.state === 'charge' || m.state === 'attack' || m.state === 'butt' || m.state === 'fight' ? 10 : m.state === 'graze' ? 2 : m.state === 'flee' ? 3 : m.love > 0 ? 4 : m.state === 'sleep' || m.state === 'sit' || m.state === 'gaze' ? 6 : m.state === 'root' || m.state === 'scratch' ? 7 : m.state === 'freeze' || m.state === 'hide' || m.state === 'still' ? 8 : m.state === 'dust' ? 9 : m.state === 'work' ? 11 : m.state === 'chat' ? 12 : m.state === 'hang' ? 13 : m.state === 'swing' ? 14 : m.state === 'climb' ? 15 : m.state === 'peek' ? 16 : m.state === 'roar' ? 17 : m.state === 'howl' ? 18 : m.state === 'ram' ? 19 : m.state === 'wave' ? 20 : m.state === 'perch' ? 21 : m.state === 'snap' ? 22 : m.state === 'dig' ? 23 : m.state === 'cower' || m.state === 'alarm' ? 24 : 0; }
   snapshot() {
     const out = [];
-    for (const m of this.mobs.values()) if (!m.local) out.push([m.id, MOB_TYPES.indexOf(m.type), +m.pos.x.toFixed(2), +m.pos.y.toFixed(2), +m.pos.z.toFixed(2), +m.yaw.toFixed(2), this.stateCode(m), (m.baby ? 1 : 0) | (m.sheared ? 2 : 0) | (m.hurtT > 0 ? 4 : 0) | (m.status.freeze ? 8 : 0) | (m.status.web ? 16 : 0) | (m.status.burn ? 32 : 0) | (m.status.stun ? 64 : 0) | (m.tumbleT > 0.1 ? 128 : 0), m.woolIdx, m.rider || 0, m.rm === 'rick' ? 1 : m.rm === 'morty' ? 2 : 0]);
+    for (const m of this.mobs.values()) if (!m.local) out.push([m.id, MOB_TYPES.indexOf(m.type), +m.pos.x.toFixed(2), +m.pos.y.toFixed(2), +m.pos.z.toFixed(2), +m.yaw.toFixed(2), this.stateCode(m), (m.baby ? 1 : 0) | (m.sheared ? 2 : 0) | (m.hurtT > 0 ? 4 : 0) | (m.status.freeze ? 8 : 0) | (m.status.web ? 16 : 0) | (m.status.burn ? 32 : 0) | (m.status.stun ? 64 : 0) | (m.tumbleT > 0.1 ? 128 : 0), m.woolIdx, m.rider || 0, m.rm === 'rick' ? 1 : m.rm === 'morty' ? 2 : 0, m.info.npc && !m.rm && m.vid ? m.vid : 0]); // who they are, so friends can talk to the same villager
     return out;
   }
   applySnapshot(list, myId) {
     const seen = new Set();
-    for (const [id, ti, x, y, z, yaw, st, fl, wool, rider, rmv] of list) {
+    for (const [id, ti, x, y, z, yaw, st, fl, wool, rider, rmv, nv] of list) {
       seen.add(id);
       let m = this.mobs.get(id);
-      if (!m) { m = this.add(new Mob(MOB_TYPES[ti], x, y, z, { id, woolIdx: wool, baby: !!(fl & 1), sheared: !!(fl & 2), yaw, ...(rmv ? { vid: rmv === 1 ? 'rick' : 'morty' } : {}) })); }
+      if (!m) { m = this.add(new Mob(MOB_TYPES[ti], x, y, z, { id, woolIdx: wool, baby: !!(fl & 1), sheared: !!(fl & 2), yaw, ...(rmv ? { vid: rmv === 1 ? 'rick' : 'morty' } : nv ? { vid: nv } : {}) })); m.copy = true; }
+      else if (nv && !m.vid) m.vid = nv;
       if (m.riderLocal) continue;
       m.target.set(x, y, z);
       if (Math.abs(wrap(yaw - m.yaw)) > 0.01 && m.speedVis < 0.3) m.yaw += wrap(yaw - m.yaw) * 0.5;

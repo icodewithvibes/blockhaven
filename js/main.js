@@ -535,7 +535,7 @@ function setLead(on) {
   for (const a of ran) agents.handoff(a, a.w);
   // Taking over: villagers and aliens copied from snapshots don't know who they are (no name or id), so drop them
   // and the world puts the real ones back right away. Copies of Rick and Morty go too unless you now run them.
-  if (on) for (const m of [...mobs.mobs.values()]) if ((m.info.npc && (!m.vid || m.vid === 'alien')) || (m.rm && !agents.runs(m.rm))) mobs.remove(m);
+  if (on) for (const m of [...mobs.mobs.values()]) if ((m.info.npc && !m.rm && (m.copy || !m.vid || m.vid === 'alien')) || (m.rm && !agents.runs(m.rm))) mobs.remove(m);
 }
 // Leader → everyone in the same world (a client's goes through the host, which passes it on).
 function leadSend(m) { if (!net.online || !G.lead) return; m.wd = G.dim; if (net.role === 'host') net.broadcast({ ...m, from: 'host' }); else net.sendCustom(m); }
