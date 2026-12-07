@@ -298,9 +298,11 @@ export function generatePlanet(world, cx, cz) {
   const ox = cx * CS, oz = cz * CS, s = world.seed, moon = world.dim === 'moon';
   const top = moon ? B.MOON_DUST : B.MARS_SAND, rock = moon ? B.MOON_ROCK : B.MARS_ROCK;
   for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
-    const wx = ox + x, wz = oz + z, h = planetHeight(world, wx, wz);
+    const wx = ox + x, wz = oz + z, h = planetHeight(world, wx, wz), patch = world.n3.n2(wx / 70, wz / 70);
+    // Lumen has dark rocky "seas"; Cindral has red-sand drifts and mesas striped in coloured rock.
+    const skin = moon ? (patch > 0.35 ? B.MOON_ROCK : top) : patch > 0.3 ? B.RED_SAND : top, mesa = !moon && h >= 39;
     for (let y = 0; y <= h; y++) {
-      let id = y === 0 ? B.BEDROCK : y >= h - (moon ? 1 : 2) ? top : rock;
+      let id = y === 0 ? B.BEDROCK : y >= h - (moon ? 1 : mesa ? 0 : 2) ? skin : mesa && y > 35 ? band(y) : rock;
       if (id === rock) {
         const r = hash3(wx, y, wz, s);
         if (r < 0.006) id = B.CRYSTAL; else if (r < 0.016) id = B.IRON; else if (r < 0.02) id = moon ? B.DIAMOND_ORE : B.GOLD_ORE; else if (r < 0.03 && !moon) id = B.COAL;
@@ -314,6 +316,7 @@ export function generatePlanet(world, cx, cz) {
       else if (r > 0.9993) { data[((h + 1) * CS + z) * CS + x] = B.ALIEN_METAL; }
     }
   }
+  (moon ? detailMoon : detailRubra)(world, cx, cz, data);
   stampBase(world, cx, cz, data);
   return data;
 }
@@ -351,8 +354,13 @@ function generateAmora(world, cx, cz, data) {
   for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
     const wx = ox + x, wz = oz + z, h = planetHeight(world, wx, wz), beach = h <= AMORA_SEA + 1;
     for (let y = 0; y <= Math.max(h, AMORA_SEA); y++) {
-      const id = y === 0 ? B.BEDROCK : y > h ? B.WATER : y === h ? (beach ? B.SAND : B.LUSH_GRASS) : y > h - 3 ? (beach ? B.SAND : B.DIRT) : B.STONE;
+      const id = y === 0 ? B.BEDROCK : y > h ? B.WATER : y === h ? (beach ? (h < AMORA_SEA - 2 && hash3(wx, 73, wz, s) < 0.3 ? B.GRAVEL : B.SAND) : B.LUSH_GRASS) : y > h - 3 ? (beach ? B.SAND : B.DIRT) : B.STONE;
       data[(y * CS + z) * CS + x] = id;
+    }
+    // coral gardens on the sea floor
+    if (h < AMORA_SEA - 2 && hash3(wx, 74, wz, s) < 0.14) {
+      const c = [B.WOOL_RED, B.WOOL_YELLOW, B.TERRA_ORANGE, B.WOOL_WHITE, B.WOOL_BLUE][Math.floor(hash3(wx, 75, wz, s) * 5)], n = 1 + Math.floor(hash3(wx, 76, wz, s) * 3);
+      for (let i = 1; i <= n && h + i < AMORA_SEA - 1; i++) data[((h + i) * CS + z) * CS + x] = c;
     }
     const r = hash3(wx, 70, wz, s), d = Math.hypot(wx, wz);
     if (!beach && d > 16 && h + 1 < H) {
@@ -360,6 +368,7 @@ function generateAmora(world, cx, cz, data) {
       if (id) data[((h + 1) * CS + z) * CS + x] = id;
     }
   }
+  detailAmora(world, cx, cz, data);
   stampAmora(world, cx, cz, data);
   return data;
 }
@@ -408,7 +417,8 @@ function generateRick(world, cx, cz, data) {
   for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
     const wx = ox + x, wz = oz + z, h = planetHeight(world, wx, wz), patch = world.n2.n2(wx / 18, wz / 18);
     for (let y = 0; y <= h; y++) {
-      let id = y === 0 ? B.BEDROCK : y === h ? (patch > 0.2 ? B.STONE : B.GRAVEL) : y > h - 3 ? B.GRAVEL : B.STONE;
+      const oil = world.n3.n2(wx / 22, wz / 22);
+      let id = y === 0 ? B.BEDROCK : y === h ? (oil > 0.5 ? B.WOOL_BLACK : oil < -0.5 ? B.TERRA_BROWN : patch > 0.2 ? B.STONE : B.GRAVEL) : y > h - 3 ? B.GRAVEL : B.STONE;
       if (id === B.STONE && y < h - 2) { const r = hash3(wx, y, wz, s); if (r < 0.012) id = B.IRON; else if (r < 0.02) id = B.COAL; else if (r < 0.023) id = B.CRYSTAL; }
       data[(y * CS + z) * CS + x] = id;
     }
@@ -418,6 +428,7 @@ function generateRick(world, cx, cz, data) {
       else if (r > 0.996) { const n = 1 + Math.floor(hash3(wx, 71, wz, s) * 3); for (let i = 1; i <= n; i++) data[((h + i) * CS + z) * CS + x] = i === n ? B.ALIEN_METAL : B.IRON; } // scrap pile
     }
   }
+  detailRick(world, cx, cz, data);
   stampGarage(world, cx, cz, data);
   return data;
 }
@@ -471,7 +482,7 @@ function generateGlacia(world, cx, cz, data) {
   for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
     const wx = ox + x, wz = oz + z, h = planetHeight(world, wx, wz), lake = h <= 31 && world.n2.n2(wx / 80, wz / 80) < -0.36;
     for (let y = 0; y <= h; y++) {
-      let id = y === 0 ? B.BEDROCK : y === h ? (lake ? B.ICE : B.SNOW_BLOCK) : y > h - 3 ? (lake ? B.PACKED_ICE : B.SNOW_BLOCK) : y > h - 6 ? B.PACKED_ICE : B.STONE;
+      let id = y === 0 ? B.BEDROCK : y === h ? (lake ? B.ICE : world.n3.n2(wx / 45, wz / 45) > 0.45 ? B.PACKED_ICE : h >= 41 && hash3(wx, 77, wz, s) < 0.5 ? B.STONE : B.SNOW_BLOCK) : y > h - 3 ? (lake ? B.PACKED_ICE : B.SNOW_BLOCK) : y > h - 6 ? B.PACKED_ICE : B.STONE;
       if (id === B.STONE) { const r = hash3(wx, y, wz, s); if (r < 0.005) id = B.DIAMOND_ORE; else if (r < 0.015) id = B.IRON; else if (r < 0.02) id = B.CRYSTAL; }
       data[(y * CS + z) * CS + x] = id;
     }
@@ -480,6 +491,7 @@ function generateGlacia(world, cx, cz, data) {
     if (r < 0.004) { const n = 4 + Math.floor(hash3(wx, 71, wz, s) * 10); for (let i = 1; i <= n; i++) put1(data, x, h + i, z, i >= n - 1 ? B.ICE : B.PACKED_ICE); } // ice spike
     else if (r > 0.9975) put1(data, x, h + 1, z, B.CRYSTAL);
   }
+  detailGlacia(world, cx, cz, data);
   stampBase(world, cx, cz, data);
   return data;
 }
@@ -497,7 +509,7 @@ function generateVerdant(world, cx, cz, data) {
   for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
     const wx = ox + x, wz = oz + z, h = planetHeight(world, wx, wz), swamp = world.n2.n2(wx / 40, wz / 40) > 0.25;
     for (let y = 0; y <= h; y++) {
-      let id = y === 0 ? B.BEDROCK : y === h ? (swamp ? B.SWAMP_GRASS : B.LUSH_GRASS) : y > h - 4 ? B.DIRT : B.STONE;
+      let id = y === 0 ? B.BEDROCK : y === h ? (world.n3.n2(wx / 30, wz / 30) > 0.55 ? B.MOSSY_COBBLE : swamp ? B.SWAMP_GRASS : B.LUSH_GRASS) : y > h - 4 ? B.DIRT : B.STONE;
       if (id === B.STONE) { const r = hash3(wx, y, wz, s); if (r < 0.012) id = B.COAL; else if (r < 0.02) id = B.IRON; else if (r < 0.024) id = B.GOLD_ORE; else if (r < 0.03) id = B.MOSSY_COBBLE; }
       data[(y * CS + z) * CS + x] = id;
     }
@@ -519,6 +531,7 @@ function generateVerdant(world, cx, cz, data) {
         if (dome) put(m.x + dx, top, m.z + dz, B.GLOW); else put(m.x + dx, top - 1, m.z + dz, d > m.r - 0.6 ? m.cap : 0);
       }
     }
+  detailVerdant(world, cx, cz, data);
   stampBase(world, cx, cz, data);
   return data;
 }
@@ -532,7 +545,7 @@ function generateEmber(world, cx, cz, data) {
     const wx = ox + x, wz = oz + z, h = planetHeight(world, wx, wz), vd = Math.hypot(wx - 90, wz + 70);
     const glass = world.n2.n2(wx / 24, wz / 24) > 0.35, crater = vd < 6;
     for (let y = 0; y <= Math.max(h, POOL_Y); y++) {
-      let id = y === 0 ? B.BEDROCK : y > h ? B.GLOW : y === h ? (crater ? B.GLOW : vd < 48 ? B.TERRA_RED : glass ? B.OBSIDIAN : B.TERRA_BROWN) : y > h - 3 ? B.COBBLE : B.STONE;
+      let id = y === 0 ? B.BEDROCK : y > h ? B.GLOW : y === h ? (crater ? B.GLOW : vd < 48 ? B.TERRA_RED : glass ? B.OBSIDIAN : world.n3.n2(wx / 34, wz / 34) > 0.4 ? B.GRAVEL : B.TERRA_BROWN) : y > h - 3 ? B.COBBLE : B.STONE;
       if (id === B.STONE) { const r = hash3(wx, y, wz, s); if (r < 0.015) id = B.COAL; else if (r < 0.022) id = B.GOLD_ORE; else if (r < 0.025) id = B.DIAMOND_ORE; else if (r < 0.04) id = B.OBSIDIAN; }
       data[(y * CS + z) * CS + x] = id;
     }
@@ -541,6 +554,7 @@ function generateEmber(world, cx, cz, data) {
     if (r < 0.012) put1(data, x, h + 1, z, B.DEAD_BUSH);
     else if (r > 0.997) { const n = 2 + Math.floor(hash3(wx, 71, wz, s) * 5); for (let i = 1; i <= n; i++) put1(data, x, h + i, z, B.OBSIDIAN); }
   }
+  detailEmber(world, cx, cz, data);
   stampBase(world, cx, cz, data);
   return data;
 }
@@ -578,7 +592,9 @@ function generateNimbara(world, cx, cz, data) {
       if (id === B.STONE) { const r = hash3(wx, y, wz, s); if (r < 0.02) id = B.CRYSTAL; else if (r < 0.035) id = B.IRON; }
       data[(y * CS + z) * CS + x] = id;
     }
-    if (c.bot > CLOUD_Y + 3 && hash3(wx, 72, wz, s) < 0.08) put1(data, x, c.bot - 1, z, B.CRYSTAL); // crystals hang underneath
+    const hang = hash3(wx, 72, wz, s);
+    if (c.bot > CLOUD_Y + 3 && hang < 0.08) put1(data, x, c.bot - 1, z, B.CRYSTAL); // crystals hang underneath
+    else if (c.bot > CLOUD_Y + 6 && hang > 0.94) for (let k = 1; k <= 1 + Math.floor((hang - 0.94) * 80); k++) put1(data, x, c.bot - k, z, B.JUNGLE_LEAVES); // and vines
     if (Math.hypot(wx, wz) < 14) continue;
     const r = hash3(wx, 70, wz, s);
     if (r > 0.993 && x > 0 && x < CS - 1 && z > 0 && z < CS - 1) { // a little birch, kept inside the chunk
@@ -586,8 +602,381 @@ function generateNimbara(world, cx, cz, data) {
       for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) { put1(data, x + dx, c.top + 4, z + dz, dx || dz ? B.BIRCH_LEAVES : B.BIRCH_LOG); put1(data, x + dx, c.top + 5, z + dz, B.BIRCH_LEAVES); }
     } else { const id = r < 0.06 ? B.TALL_GRASS : r < 0.075 ? B.FLOWER_BLUE : r < 0.085 ? B.FLOWER_WHITE : 0; if (id) put1(data, x, c.top + 1, z, id); }
   }
+  detailNimbara(world, cx, cz, data);
   stampBase(world, cx, cz, data);
   return data;
+}
+// ---------- surface detail: caves, landmarks, plants and ruins ----------
+// Big things cross chunk borders, so each kind is scattered on a grid of cells (at most one per cell, placed from
+// the seed) and every chunk draws the parts of the nearby ones that fall inside it. Nothing is built near the
+// landing base at (0,0).
+function scatter(world, cx, cz, cell, salt, margin, chance, fn) {
+  const ox = cx * CS, oz = cz * CS, s = world.seed;
+  for (let gz = Math.floor((oz - margin) / cell); gz <= Math.floor((oz + CS + margin) / cell); gz++)
+    for (let gx = Math.floor((ox - margin) / cell); gx <= Math.floor((ox + CS + margin) / cell); gx++) {
+      if (hash3(gx, salt, gz, s) > chance) continue;
+      const x = Math.floor((gx + 0.15 + hash3(gx, salt + 1, gz, s) * 0.7) * cell), z = Math.floor((gz + 0.15 + hash3(gx, salt + 2, gz, s) * 0.7) * cell);
+      if (Math.hypot(x, z) < 30 + margin) continue;
+      if (x < ox - margin || x >= ox + CS + margin || z < oz - margin || z >= oz + CS + margin) continue;
+      fn(x, z, k => hash3(gx, salt + 3 + k, gz, s));
+    }
+}
+// An ellipsoid; pick is a block id or (dx,dy,dz,d) => id (undefined leaves the block alone).
+function blob(put, x, y, z, rx, ry, rz, pick) {
+  const fx = typeof pick === 'function';
+  for (let dy = -Math.ceil(ry); dy <= Math.ceil(ry); dy++) for (let dz = -Math.ceil(rz); dz <= Math.ceil(rz); dz++) for (let dx = -Math.ceil(rx); dx <= Math.ceil(rx); dx++) {
+    const d = Math.sqrt((dx / rx) ** 2 + (dy / ry) ** 2 + (dz / rz) ** 2); if (d > 1) continue;
+    const id = fx ? pick(dx, dy, dz, d) : pick; if (id !== undefined) put(x + dx, Math.round(y) + dy, z + dz, id);
+  }
+}
+// A rock arch two blocks thick, its feet planted on the ground; pick(y) gives the block for each height.
+function arch(world, put, x, z, along, L, Hh, pick) {
+  const g0 = planetHeight(world, x, z);
+  for (let t = -L; t <= L; t++) {
+    const px = along ? x + t : x, pz = along ? z : z + t;
+    const top = g0 + Math.round(Hh * Math.sqrt(Math.max(0, 1 - (t / (L + 0.5)) ** 2)));
+    const lo = Math.abs(t) >= L - 1 ? planetHeight(world, px, pz) - 1 : top - 2;
+    for (let w = 0; w <= 1; w++) for (let y = lo; y <= top; y++) put(along ? px : px + w, y, along ? pz + w : pz, pick(y));
+  }
+}
+// Winding tunnels under the ground (the same tube noise Earth uses). Some break the surface as cave mouths;
+// on Emberwake the deepest ones run with magma.
+function carveCaves(world, cx, cz, data, magma) {
+  const ox = cx * CS, oz = cz * CS;
+  for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
+    const wx = ox + x, wz = oz + z; if (Math.abs(wx) < 34 && Math.abs(wz) < 34) continue;
+    const h = planetHeight(world, wx, wz), top = world.n3.n2(wx / 60, wz / 60) > 0.45 ? h + 2 : h - 3;
+    for (let y = 4; y < Math.min(top, H - 1); y++) {
+      const i = (y * CS + z) * CS + x; if (!data[i] || data[i] === B.BEDROCK) continue;
+      if (world.isCave(wx, y + 4, wz)) data[i] = magma && y < 11 ? B.GLOW : 0;
+    }
+  }
+}
+const BANDS = [B.TERRA_ORANGE, B.TERRA_RED, B.TERRA_YELLOW, B.TERRA_RED, B.TERRA_WHITE, B.TERRA_ORANGE, B.TERRA_BROWN];
+const band = y => BANDS[((y % BANDS.length) + BANDS.length) % BANDS.length];
+
+function detailMoon(world, cx, cz, data) {
+  const put = chunkPut(cx, cz, data), s = world.seed;
+  carveCaves(world, cx, cz, data);
+  // boulders and rubble
+  scatter(world, cx, cz, 15, 200, 3, 0.6, (x, z, r) => {
+    const g = planetHeight(world, x, z), R = 1 + r(0) * 1.6;
+    blob(put, x, g + R * 0.4, z, R, R * 0.8, R * 1.15, B.MOON_ROCK);
+    for (let i = 0; i < 3; i++) put(x + Math.round((r(i + 1) - 0.5) * 7), planetHeight(world, x + Math.round((r(i + 1) - 0.5) * 7), z + Math.round((r(i + 4) - 0.5) * 7)) + 1, z + Math.round((r(i + 4) - 0.5) * 7), B.MOON_ROCK);
+  });
+  // cracked geodes: half-buried rock shells lined with crystal, a glowing heart in the floor
+  scatter(world, cx, cz, 64, 210, 7, 0.55, (x, z, r) => {
+    const g = planetHeight(world, x, z), R = 4 + Math.floor(r(0) * 3), cy = g - 1;
+    blob(put, x, cy, z, R, R, R, (dx, dy, dz, d) => {
+      const broken = dy > 1 && hash3(x + dx, cy + dy, z + dz, s) > 0.5;
+      if (d > 1 - 1 / R) return broken ? 0 : B.MOON_ROCK;
+      if (d > 1 - 2 / R) return broken ? 0 : B.CRYSTAL;
+      return 0;
+    });
+    put(x, cy - R + 2, z, B.GLOW);
+    for (let i = 0; i < 5; i++) { const a = r(i + 1) * 6.28, k = 1 + Math.floor(r(i + 7) * 2), px = x + Math.round(Math.cos(a) * (R - 2.5)), pz = z + Math.round(Math.sin(a) * (R - 2.5)); for (let j = 0; j < k; j++) put(px, cy - R + 3 + j, pz, B.CRYSTAL); }
+  });
+  // an old lander that came down hard: a scorched pad, three legs (the fourth snapped off), hatch window, antenna
+  scatter(world, cx, cz, 150, 220, 7, 0.65, (x, z, r) => {
+    const g = planetHeight(world, x, z);
+    blob(put, x, g, z, 5, 0.6, 5, (dx, dy, dz) => dy === 0 && hash3(x + dx, 9, z + dz, s) < 0.6 ? B.OBSIDIAN : undefined);
+    for (const [dx, dz] of [[-3, -3], [3, -3], [-3, 3]]) for (let y = 1; y <= 3; y++) put(x + dx, g + y, z + dz, B.FENCE);
+    put(x + 3, g + 1, z + 3, B.FENCE); put(x + 4, g + 1, z + 4, B.ALIEN_METAL);
+    blob(put, x, g + 4.5, z, 2.6, 1.8, 2.6, (dx, dy, dz) => dy === 0 && (Math.abs(dx) === 2 || Math.abs(dz) === 2) ? B.GLASS : dy === -1 && !dx && !dz ? B.GLOW : B.ALIEN_METAL);
+    for (let y = 7; y <= 9; y++) put(x, g + y, z, B.FENCE); put(x, g + 10, z, B.LANTERN);
+    put(x + 1, g + 7, z, B.ALIEN_METAL); put(x + 2, g + 8, z, B.ALIEN_METAL);
+  });
+  // beacon pylons left by whoever lived here first
+  scatter(world, cx, cz, 96, 230, 2, 0.5, (x, z, r) => {
+    const g = planetHeight(world, x, z), n = 6 + Math.floor(r(0) * 5);
+    for (let y = 1; y <= n; y++) put(x, g + y, z, y % 3 === 0 ? B.GLOW : B.ALIEN_METAL);
+    put(x, g + n + 1, z, B.CRYSTAL); put(x, g + n + 2, z, B.CRYSTAL);
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { put(x + dx, g + 1, z + dz, B.MOON_ROCK); put(x + dx, g + n, z + dz, B.ALIEN_METAL); }
+  });
+}
+
+function detailRubra(world, cx, cz, data) {
+  const put = chunkPut(cx, cz, data), s = world.seed;
+  carveCaves(world, cx, cz, data);
+  // hoodoos: thin banded pillars with a hard rock cap
+  scatter(world, cx, cz, 20, 240, 3, 0.55, (x, z, r) => {
+    const g = planetHeight(world, x, z); if (g > 40) return;
+    const n = 5 + Math.floor(r(0) * 9), wide = r(1) > 0.55;
+    for (let y = 1; y <= n; y++) for (let w = 0; w < (wide && y < n - 2 ? 4 : 1); w++) put(x + (w & 1), g + y, z + (w >> 1), band(g + y));
+    blob(put, x, g + n + 1, z, 1.6, 0.9, 1.6, B.MARS_ROCK);
+  });
+  // great stone arches
+  scatter(world, cx, cz, 110, 250, 16, 0.55, (x, z, r) => arch(world, put, x, z, r(0) > 0.5, 8 + Math.floor(r(1) * 6), 7 + Math.floor(r(2) * 6), band));
+  // a ruined outpost: crumbling brick walls, a fallen glass dome, a mast that still blinks
+  scatter(world, cx, cz, 130, 260, 8, 0.6, (x, z, r) => {
+    const g = planetHeight(world, x, z);
+    for (let dz = -5; dz <= 5; dz++) for (let dx = -5; dx <= 5; dx++) {
+      put(x + dx, g, z + dz, hash3(x + dx, 3, z + dz, s) < 0.25 ? B.MARS_SAND : B.STONE_BRICK);
+      for (let y = 1; y <= 6; y++) put(x + dx, g + y, z + dz, 0);
+      if (Math.abs(dx) === 5 || Math.abs(dz) === 5) {
+        const hh = Math.floor(hash3(x + dx, 4, z + dz, s) * 4.5) - (dx === 0 || dz === 0 ? 9 : 0);
+        for (let y = 1; y <= hh; y++) put(x + dx, g + y, z + dz, hash3(x + dx, g + y, z + dz, s) < 0.4 ? B.CRACKED_BRICK : B.STONE_BRICK);
+      } else if (Math.hypot(dx, dz) < 3.5 && hash3(x + dx, 5, z + dz, s) < 0.18) put(x + dx, g + 1, z + dz, B.GLASS);
+    }
+    for (let y = 1; y <= 9; y++) put(x + 3, g + y, z + 3, y === 9 ? B.GLOW : B.FENCE);
+    put(x + 2, g + 8, z + 3, B.ALIEN_METAL); put(x + 4, g + 8, z + 3, B.ALIEN_METAL);
+    put(x - 3, g + 1, z - 3, B.ALIEN_METAL); put(x - 3, g + 2, z - 3, B.LANTERN); put(x - 2, g + 1, z - 3, B.CRAFTING_TABLE);
+  });
+  // wind-cut boulders
+  scatter(world, cx, cz, 17, 270, 3, 0.45, (x, z, r) => { const g = planetHeight(world, x, z), R = 1 + r(0) * 1.5; blob(put, x, g + 0.5, z, R * 1.4, R * 0.8, R, B.MARS_ROCK); });
+}
+
+function detailAmora(world, cx, cz, data) {
+  const put = chunkPut(cx, cz, data), s = world.seed, land = g => g > AMORA_SEA + 1, ox = cx * CS, oz = cz * CS;
+  // blossom arches over the island paths
+  scatter(world, cx, cz, 26, 300, 5, 0.6, (x, z, r) => {
+    const g = planetHeight(world, x, z); if (!land(g)) return;
+    arch(world, put, x, z, r(0) > 0.5, 3, 4, () => B.JUNGLE_LEAVES);
+    blob(put, x, g + 4, z, 3.2, 1.4, 1.6, (dx, dy, dz) => hash3(x + dx, g + dy, z + dz, s) < 0.3 ? B.WOOL_RED : hash3(x + dx, g + dy + 9, z + dz, s) < 0.15 ? B.WOOL_WHITE : undefined);
+    for (let t = -2; t <= 2; t++) put(r(0) > 0.5 ? x + t : x, g + 1, r(0) > 0.5 ? z : z + t, 0);
+  });
+  // round sandstone huts with red cone roofs and a lantern by the door
+  scatter(world, cx, cz, 38, 310, 6, 0.6, (x, z, r) => {
+    const g = planetHeight(world, x, z); if (!land(g) || !land(planetHeight(world, x + 4, z + 4)) || !land(planetHeight(world, x - 4, z - 4))) return;
+    const door = Math.floor(r(0) * 4), [ddx, ddz] = [[1, 0], [-1, 0], [0, 1], [0, -1]][door];
+    for (let dz = -4; dz <= 4; dz++) for (let dx = -4; dx <= 4; dx++) {
+      const d = Math.hypot(dx, dz); if (d > 3.6) continue;
+      for (let y = g - 2; y <= g; y++) put(x + dx, y, z + dz, y === g ? (d < 2.6 ? B.PLANKS : B.SANDSTONE) : B.SANDSTONE);
+      const inDoor = ddx ? Math.sign(dx) === ddx && dz === 0 : Math.sign(dz) === ddz && dx === 0;
+      for (let y = 1; y <= 3; y++) put(x + dx, g + y, z + dz, d > 2.6 && !(inDoor && y < 3) ? (y === 2 && (dx + dz) % 3 === 0 && !inDoor ? B.WINDOW : B.SANDSTONE) : 0);
+      for (let k = 0; k < 4; k++) if (d <= 3.6 - k) put(x + dx, g + 4 + k, z + dz, d > 2.6 - k || k === 3 ? B.ROOF_RED : 0);
+    }
+    put(x, g + 3, z, B.LANTERN); put(x - ddz, g + 1, z + ddx, B.WOOL_RED); put(x - ddz * 2, g + 1, z + ddx * 2, B.WOOL_RED);
+    put(x + ddx * 4 + ddz, g + 1, z + ddz * 4 + ddx, B.FENCE); put(x + ddx * 4 + ddz, g + 2, z + ddz * 4 + ddx, B.LANTERN);
+  });
+  // sea stacks with a tuft of jungle on top
+  scatter(world, cx, cz, 32, 320, 3, 0.55, (x, z, r) => {
+    const g = planetHeight(world, x, z); if (g > AMORA_SEA - 3) return;
+    const top = AMORA_SEA + 2 + Math.floor(r(0) * 6);
+    for (let y = g; y <= top; y++) for (let w = 0; w < 4; w++) put(x + (w & 1), y, z + (w >> 1), y === top ? B.LUSH_GRASS : y > top - 2 ? B.DIRT : B.SANDSTONE);
+    blob(put, x, top + 1.5, z, 1.8, 1.2, 1.8, (dx, dy, dz) => dy >= 0 ? B.JUNGLE_LEAVES : undefined); put(x + 1, top + 1, z + 1, B.FLOWER_RED);
+  });
+  // lantern-lit paths running from the plaza out to the beaches
+  for (const [ax, az] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (let t = 16; t <= 70; t++) {
+    const px = ax * t, pz = az * t; if (px < ox - 2 || px > ox + CS + 1 || pz < oz - 2 || pz > oz + CS + 1) continue;
+    const g = planetHeight(world, px, pz); if (!land(g)) break;
+    for (let w = -1; w <= 1; w++) { put(px + az * w, g, pz + ax * w, B.PATH); put(px + az * w, g + 1, pz + ax * w, 0); }
+    if (t % 6 === 0) { const sx = px + az * 2, sz = pz + ax * 2; put(sx, g + 1, sz, B.FENCE); put(sx, g + 2, sz, B.LANTERN); }
+  }
+}
+
+function detailRick(world, cx, cz, data) {
+  const put = chunkPut(cx, cz, data), s = world.seed;
+  carveCaves(world, cx, cz, data);
+  const JUNK = [B.ALIEN_METAL, B.COBBLE, B.PLANKS, B.WOOL_BLACK, B.FURNACE, B.STONE, B.TERRA_BROWN, B.ALIEN_METAL, B.WINDOW];
+  // crashed ship hulks, half sunk in the gravel, rusted and torn open
+  scatter(world, cx, cz, 72, 330, 14, 0.6, (x, z, r) => {
+    const g = planetHeight(world, x, z), L = 8 + Math.floor(r(0) * 5), along = r(1) > 0.5;
+    const P = (a, w, y, id) => put(along ? x + a : x + w, y, along ? z + w : z + a, id);
+    for (let a = -L; a <= L; a++) for (let w = -4; w <= 4; w++) for (let dy = -3; dy <= 4; dy++) {
+      const d = Math.sqrt((a / L) ** 2 + (w / 3.4) ** 2 + (dy / 3.2) ** 2); if (d > 1) continue;
+      const shell = d > 1 - 1.2 / 3.2, torn = dy > 0 && hash3(x + a, dy, z + w, s) < 0.28;
+      P(a, w, g + dy, shell && !torn ? (Math.abs(a) < L - 2 && dy === 1 && Math.abs(w) >= 2 && a % 3 === 0 ? B.WINDOW : hash3(x + a, dy + 50, z + w, s) < 0.25 ? B.TERRA_BROWN : B.ALIEN_METAL) : 0);
+    }
+    for (const w of [-1, 1]) { P(-L - 1, w, g, B.GLOW); P(-L, w, g, B.STONE); }
+    for (let y = 1; y <= 4; y++) P(-L + 2, 0, g + 3 + y, y === 4 ? B.GLOW : B.ALIEN_METAL);
+    for (let i = 0; i < 6; i++) { const a = Math.round((r(i + 2) - 0.5) * L * 3), w = Math.round((r(i + 9) - 0.5) * 14); P(a, w, planetHeight(world, along ? x + a : x + w, along ? z + w : z + a) + 1, JUNK[i % 3]); }
+  });
+  // junk towers
+  scatter(world, cx, cz, 24, 340, 3, 0.6, (x, z, r) => {
+    const g = planetHeight(world, x, z), n = 5 + Math.floor(r(0) * 10);
+    for (let y = 1; y <= n; y++) for (let w = 0; w < 4; w++) {
+      const id = JUNK[Math.floor(hash3(x + (w & 1), g + y, z + (w >> 1), s) * JUNK.length)];
+      if (y < n || w === 0) put(x + (w & 1), g + y, z + (w >> 1), id);
+    }
+    for (let i = 0; i < 3; i++) { const y = g + 2 + Math.floor(r(i + 1) * (n - 2)), side = Math.floor(r(i + 4) * 4); put(x + [2, -1, 0, 1][side], y, z + [0, 1, 2, -1][side], JUNK[i + 2]); }
+  });
+  // radio masts with blinking tips
+  scatter(world, cx, cz, 120, 350, 4, 0.6, (x, z) => {
+    const g = planetHeight(world, x, z);
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) put(x + dx, g + 1, z + dz, B.COBBLE);
+    for (let y = 2; y <= 19; y++) put(x, g + y, z, B.FENCE);
+    for (const y of [7, 12, 17]) for (let k = -2; k <= 2; k++) if (k) { put(x + k, g + y, z, B.ALIEN_METAL); }
+    put(x, g + 20, z, B.GLOW); put(x - 2, g + 18, z, B.LANTERN); put(x + 2, g + 18, z, B.LANTERN);
+  });
+  // tyre piles
+  scatter(world, cx, cz, 19, 360, 4, 0.45, (x, z, r) => {
+    const n = 1 + Math.floor(r(0) * 3);
+    for (let k = 0; k < 2; k++) { const px = x + k * 3, pz = z + k, g = planetHeight(world, px, pz); for (let y = 1; y <= (k ? 1 : n); y++) for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) put(px + dx, g + y, pz + dz, dx || dz ? B.WOOL_BLACK : 0); }
+  });
+}
+
+function detailGlacia(world, cx, cz, data) {
+  const put = chunkPut(cx, cz, data), s = world.seed, lake = (x, z) => planetHeight(world, x, z) <= 31;
+  carveCaves(world, cx, cz, data);
+  // frosted spruces
+  scatter(world, cx, cz, 12, 400, 4, 0.55, (x, z, r) => {
+    if (lake(x, z)) return;
+    const g = planetHeight(world, x, z), n = 5 + Math.floor(r(0) * 4);
+    for (let y = 1; y <= n; y++) put(x, g + y, z, B.SPRUCE_LOG);
+    for (let k = 0; k <= n - 2; k++) {
+      const y = g + 3 + k, R = Math.max(0.6, (n - 2 - k) * 0.55 + (k % 2) * 0.6);
+      for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) if ((dx || dz) && Math.hypot(dx, dz) <= R) put(x + dx, y, z + dz, hash3(x + dx, y, z + dz, s) < 0.35 ? B.SNOW_BLOCK : B.SPRUCE_LEAVES);
+    }
+    put(x, g + n + 1, z, B.SPRUCE_LEAVES); put(x, g + n + 2, z, B.SNOW_BLOCK);
+  });
+  // tall ice spires
+  scatter(world, cx, cz, 44, 410, 5, 0.5, (x, z, r) => {
+    if (lake(x, z)) return;
+    const g = planetHeight(world, x, z), R = 1.6 + r(0) * 1.8, n = 12 + Math.floor(r(1) * 14), lx = (r(2) - 0.5) * 0.25, lz = (r(3) - 0.5) * 0.25;
+    for (let y = 0; y <= n; y++) {
+      const rad = R * (1 - y / n) ** 0.8 + 0.3, ox2 = Math.round(lx * y), oz2 = Math.round(lz * y);
+      for (let dz = -4; dz <= 4; dz++) for (let dx = -4; dx <= 4; dx++) { const d = Math.hypot(dx, dz); if (d <= rad) put(x + dx + ox2, g + y, z + dz + oz2, d > rad - 0.8 && hash3(x + dx, y, z + dz, s) < 0.5 ? B.ICE : B.PACKED_ICE); }
+    }
+  });
+  // ice arches
+  scatter(world, cx, cz, 110, 420, 15, 0.5, (x, z, r) => { if (!lake(x, z)) arch(world, put, x, z, r(0) > 0.5, 7 + Math.floor(r(1) * 6), 6 + Math.floor(r(2) * 5), y => (y & 3) === 0 ? B.ICE : B.PACKED_ICE); });
+  // a broken snow-block shelter with a lamp still lit inside
+  scatter(world, cx, cz, 120, 430, 7, 0.6, (x, z, r) => {
+    if (lake(x, z)) return;
+    const g = planetHeight(world, x, z);
+    blob(put, x, g, z, 4.5, 4.2, 4.5, (dx, dy, dz, d) => dy < 0 ? undefined : d > 0.78 ? (dy > 2 && hash3(x + dx, g + dy, z + dz, s) < 0.35 ? 0 : B.SNOW_BLOCK) : 0);
+    for (let t = 3; t <= 6; t++) for (let y = 1; y <= 3; y++) for (let w = -1; w <= 1; w++) put(x + t, g + y, z + w, (w === 0 && y < 3) || t > 5 ? 0 : B.SNOW_BLOCK);
+    for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) put(x + dx, g, z + dz, B.WOOL_BLUE);
+    put(x, g + 1, z - 2, B.LANTERN); put(x - 2, g + 1, z, B.WOOL_WHITE);
+  });
+  // crystal clusters
+  scatter(world, cx, cz, 28, 440, 3, 0.5, (x, z, r) => {
+    if (lake(x, z)) return;
+    const g = planetHeight(world, x, z), n = 2 + Math.floor(r(0) * 3);
+    for (let y = 1; y <= n; y++) put(x, g + y, z, B.CRYSTAL);
+    for (const [dx, dz, k] of [[1, 1, 0], [-1, 1, 1], [1, -1, 2], [-1, -1, 3]]) for (let y = 1; y <= 1 + Math.floor(r(k + 1) * 2); y++) put(x + dx * (y > 1 ? 2 : 1), g + y, z + dz * (y > 1 ? 2 : 1), B.CRYSTAL);
+  });
+}
+
+function detailVerdant(world, cx, cz, data) {
+  const put = chunkPut(cx, cz, data), s = world.seed;
+  carveCaves(world, cx, cz, data);
+  // still ponds in the hollows
+  scatter(world, cx, cz, 46, 500, 8, 0.5, (x, z, r) => {
+    const R = 4 + r(0) * 3; let g = planetHeight(world, x, z);
+    for (let i = 0; i < 8; i++) g = Math.min(g, planetHeight(world, x + Math.round(Math.cos(i * 0.785) * (R + 1)), z + Math.round(Math.sin(i * 0.785) * (R + 1))));
+    for (let dz = -8; dz <= 8; dz++) for (let dx = -8; dx <= 8; dx++) {
+      const d = Math.hypot(dx, dz) / (R * (1 + 0.15 * world.n1.n2((x + dx) / 5, (z + dz) / 5))); if (d >= 1) continue;
+      const h = planetHeight(world, x + dx, z + dz);
+      for (let y = g + 1; y <= h + 1; y++) put(x + dx, y, z + dz, 0);
+      put(x + dx, g, z + dz, B.WATER); if (d < 0.7) put(x + dx, g - 1, z + dz, B.WATER); put(x + dx, d < 0.7 ? g - 2 : g - 1, z + dz, B.DIRT);
+    }
+  });
+  // jungle giants with hanging vines and root buttresses
+  scatter(world, cx, cz, 11, 510, 5, 0.55, (x, z, r) => {
+    const g = planetHeight(world, x, z); if (world.n2.n2(x / 40, z / 40) > 0.25 && r(5) < 0.5) return;
+    const n = 7 + Math.floor(r(0) * 7), big = r(1) > 0.7;
+    for (let y = 1; y <= n; y++) for (let w = 0; w < (big ? 4 : 1); w++) put(x + (w & 1), g + y, z + (w >> 1), B.JUNGLE_LOG);
+    for (const [dx, dz] of [[-1, 0], [big ? 2 : 1, 0], [0, -1], [0, big ? 2 : 1]]) put(x + dx, g + 1, z + dz, B.JUNGLE_LOG);
+    const R = big ? 4.2 : 3;
+    blob(put, x + (big ? 0.5 : 0), g + n + 1, z + (big ? 0.5 : 0), R, 1.8, R, B.JUNGLE_LEAVES);
+    for (let i = 0; i < 6; i++) {
+      const a = r(i + 2) * 6.28, px = x + Math.round(Math.cos(a) * (R - 0.6)), pz = z + Math.round(Math.sin(a) * (R - 0.6)), L = 2 + Math.floor(r(i + 8) * 5);
+      for (let k = 1; k <= L; k++) put(px, g + n + 1 - k, pz, B.JUNGLE_LEAVES);
+    }
+  });
+  // mossy boulders with ferns on top
+  scatter(world, cx, cz, 23, 520, 3, 0.5, (x, z, r) => {
+    const g = planetHeight(world, x, z), R = 1.3 + r(0) * 1.4;
+    blob(put, x, g + R * 0.4, z, R * 1.2, R * 0.9, R, (dx, dy) => dy >= 0 ? B.MOSSY_COBBLE : B.COBBLE);
+    put(x, g + Math.round(R * 0.4 + R * 0.9) + 1, z, B.FERN);
+  });
+  // overgrown shrine ruins: a ring of broken pillars, a fallen one, a carved floor with a glow at its heart
+  scatter(world, cx, cz, 100, 530, 9, 0.6, (x, z, r) => {
+    const g = planetHeight(world, x, z);
+    for (let dz = -7; dz <= 7; dz++) for (let dx = -7; dx <= 7; dx++) { const d = Math.hypot(dx, dz); if (d > 7.5) continue; put(x + dx, g, z + dz, d < 2 ? B.CHISELED : hash3(x + dx, 6, z + dz, s) < 0.5 ? B.MOSSY_BRICK : B.LUSH_GRASS); for (let y = 1; y <= 9; y++) put(x + dx, g + y, z + dz, 0); }
+    put(x, g + 1, z, B.CHISELED); put(x, g + 2, z, B.GLOW);
+    for (let i = 0; i < 8; i++) {
+      const a = i / 8 * 6.28, px = x + Math.round(Math.cos(a) * 6), pz = z + Math.round(Math.sin(a) * 6), n = 2 + Math.floor(r(i) * 6);
+      for (let y = 1; y <= n; y++) put(px, g + y, pz, [B.MOSSY_BRICK, B.STONE_BRICK, B.CRACKED_BRICK][Math.floor(hash3(px, g + y, pz, s) * 3)]);
+      if (n >= 6) { put(px, g + n + 1, pz, B.CHISELED); put(px, g + n + 2, pz, B.JUNGLE_LEAVES); }
+    }
+    const a = r(9) * 6.28; for (let t = 2; t <= 6; t++) put(x + Math.round(Math.cos(a) * t + 2), g + 1, z + Math.round(Math.sin(a) * t - 3), B.MOSSY_BRICK);
+  });
+}
+
+function detailEmber(world, cx, cz, data) {
+  const put = chunkPut(cx, cz, data), s = world.seed, dry = (x, z) => planetHeight(world, x, z) >= POOL_Y + 1 && Math.hypot(x - 90, z + 70) > 50;
+  carveCaves(world, cx, cz, data, true);
+  // fields of dark stone columns
+  scatter(world, cx, cz, 22, 600, 5, 0.5, (x, z, r) => {
+    if (!dry(x, z)) return;
+    for (let i = 0; i < 12; i++) {
+      const px = x + Math.round((r(i) - 0.5) * 7), pz = z + Math.round((r(i + 20) - 0.5) * 7), g = planetHeight(world, px, pz), n = 2 + Math.floor(r(i + 40) * 7);
+      if (g < POOL_Y) continue;
+      for (let y = 1; y <= n; y++) put(px, g + y, pz, y === n ? B.OBSIDIAN : B.COBBLE);
+    }
+  });
+  // fire vents: little cones with magma rising up their throats
+  scatter(world, cx, cz, 26, 610, 4, 0.55, (x, z, r) => {
+    if (!dry(x, z)) return;
+    const g = planetHeight(world, x, z), n = 3 + Math.floor(r(0) * 3);
+    for (let y = 1; y <= n; y++) { const R = (n - y + 1) * 0.9; for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) { const d = Math.hypot(dx, dz); if (d <= R) put(x + dx, g + y, z + dz, d < 0.5 ? B.GLOW : hash3(x + dx, y, z + dz, s) < 0.3 ? B.OBSIDIAN : B.TERRA_BROWN); } }
+    put(x, g + n, z, 0); put(x, g + n - 1, z, B.GLOW);
+  });
+  // burnt trees
+  scatter(world, cx, cz, 15, 620, 4, 0.5, (x, z, r) => {
+    if (!dry(x, z)) return;
+    const g = planetHeight(world, x, z), n = 4 + Math.floor(r(0) * 4);
+    for (let y = 1; y <= n; y++) put(x, g + y, z, B.WOOL_BLACK);
+    for (let i = 0; i < 3; i++) { const [dx, dz] = [[1, 0], [-1, 0], [0, 1], [0, -1]][Math.floor(r(i + 1) * 4)], y = g + n - 1 - i; put(x + dx, y, z + dz, B.WOOL_BLACK); put(x + dx * 2, y + 1, z + dz * 2, B.WOOL_BLACK); }
+  });
+  // an abandoned forge: brick floor, broken walls, furnaces, an obsidian anvil and a glowing trough, a tall chimney
+  scatter(world, cx, cz, 140, 630, 8, 0.6, (x, z, r) => {
+    if (!dry(x, z)) return;
+    const g = planetHeight(world, x, z);
+    for (let dz = -4; dz <= 4; dz++) for (let dx = -4; dx <= 4; dx++) {
+      put(x + dx, g, z + dz, B.STONE_BRICK); for (let y = 1; y <= 6; y++) put(x + dx, g + y, z + dz, 0);
+      if (Math.abs(dx) === 4 || Math.abs(dz) === 4) { const hh = dz === 4 && Math.abs(dx) <= 1 ? 0 : 1 + Math.floor(hash3(x + dx, 7, z + dz, s) * 4); for (let y = 1; y <= hh; y++) put(x + dx, g + y, z + dz, hash3(x + dx, y, z + dz, s) < 0.4 ? B.CRACKED_BRICK : B.STONE_BRICK); }
+    }
+    put(x - 3, g + 1, z - 3, B.FURNACE); put(x - 2, g + 1, z - 3, B.FURNACE); put(x + 1, g + 1, z, B.OBSIDIAN);
+    for (let t = -2; t <= 2; t++) put(x + 3, g, z + t, B.GLOW);
+    for (let y = 1; y <= 11; y++) for (let w = 0; w < 4; w++) put(x - 3 + (w & 1), g + 1 + y, z - 3 + (w >> 1), y > 10 ? 0 : B.STONE_BRICK);
+    put(x - 3, g + 11, z - 3, B.GLOW);
+  });
+}
+
+// Nimbara's islands get a big cloud-willow each, vines under them, waterfalls off the edge, and the sky between
+// them holds drifting crystal rocks and cloud puffs you can stand on. One island carries an old sky shrine.
+function detailNimbara(world, cx, cz, data) {
+  const put = chunkPut(cx, cz, data), s = world.seed, ox = cx * CS, oz = cz * CS;
+  const shrine = world._shrine || (world._shrine = [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1]].find(([i, j]) => isleList(world, i, j)) || [9, 9]);
+  for (let gz = Math.floor((oz - 30) / ISLE_CELL); gz <= Math.floor((oz + CS + 30) / ISLE_CELL); gz++)
+    for (let gx = Math.floor((ox - 30) / ISLE_CELL); gx <= Math.floor((ox + CS + 30) / ISLE_CELL); gx++) {
+      const I = isleList(world, gx, gz); if (!I || (gx === 0 && gz === 0)) continue;
+      const x = Math.round(I.x), z = Math.round(I.z), top = isleTop(world, x, z); if (top === null) continue;
+      if (gx === shrine[0] && gz === shrine[1]) {
+        for (let dz = -5; dz <= 5; dz++) for (let dx = -5; dx <= 5; dx++) { const d = Math.hypot(dx, dz); if (d > 5.4) continue; put(x + dx, top, z + dz, d < 1.5 ? B.CHISELED : B.STONE_BRICK); for (let y = 1; y <= 8; y++) put(x + dx, top + y, z + dz, 0); }
+        for (let i = 0; i < 6; i++) { const a = i / 6 * 6.28, px = x + Math.round(Math.cos(a) * 4), pz = z + Math.round(Math.sin(a) * 4); for (let y = 1; y <= 5; y++) put(px, top + y, pz, y === 5 ? B.CHISELED : B.STONE_BRICK); put(px, top + 6, pz, B.LANTERN); }
+        put(x, top + 1, z, B.CHISELED); put(x, top + 2, z, B.GLOW); put(x, top + 3, z, B.CRYSTAL); put(x, top + 4, z, B.CRYSTAL);
+      } else if (I.R > 8) {
+        const n = 7 + Math.floor(hash3(gx, 700, gz, s) * 4);
+        for (let y = 1; y <= n; y++) put(x, top + y, z, B.SPRUCE_LOG);
+        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { put(x + dx * 2, top + n - 1, z + dz * 2, B.SPRUCE_LOG); put(x + dx, top + n - 1, z + dz, B.SPRUCE_LOG); }
+        blob(put, x, top + n + 1, z, 4.6, 2.2, 4.6, B.BIRCH_LEAVES);
+        for (let i = 0; i < 10; i++) { const a = i / 10 * 6.28, px = x + Math.round(Math.cos(a) * 4), pz = z + Math.round(Math.sin(a) * 4), L = 2 + Math.floor(hash3(gx * 9 + i, 701, gz, s) * 4); for (let k = 1; k <= L; k++) put(px, top + n + 1 - k, pz, B.BIRCH_LEAVES); }
+      }
+      // a waterfall pouring off one edge
+      if (hash3(gx, 702, gz, s) < 0.6) {
+        const a = hash3(gx, 703, gz, s) * 6.28, ca = Math.cos(a), sa = Math.sin(a);
+        let t = 2; while (t < I.R * 1.6 && isleCol(world, Math.round(x + ca * t), Math.round(z + sa * t))) t++;
+        const ex = Math.round(x + ca * t), ez = Math.round(z + sa * t);
+        for (let k = Math.floor(t * 0.5); k < t; k++) { const px = Math.round(x + ca * k), pz = Math.round(z + sa * k), c = isleCol(world, px, pz); if (c) { put(px, c.top, pz, B.WATER); put(px, c.top + 1, pz, 0); } }
+        for (let y = CLOUD_Y + 1; y <= I.top + 1; y++) put(ex, y, ez, B.WATER);
+      }
+    }
+  // drifting crystal rocks
+  scatter(world, cx, cz, 30, 710, 3, 0.45, (x, z, r) => {
+    const y = 44 + Math.floor(r(0) * 22), c = isleCol(world, x, z); if (c && c.top > y - 10) return;
+    blob(put, x, y, z, 2, 1.4, 2, (dx, dy, dz, d) => dy < 0 && d > 0.6 ? B.STONE : d < 0.4 ? B.GLOW : dy >= 0 ? B.LUSH_GRASS : B.STONE);
+    for (let k = 1; k <= 2 + Math.floor(r(1) * 2); k++) put(x, y - 1 - k, z, B.CRYSTAL); put(x + 1, y - 2, z, B.CRYSTAL); put(x, y - 2, z - 1, B.CRYSTAL);
+  });
+  // cloud puffs
+  scatter(world, cx, cz, 34, 720, 7, 0.55, (x, z, r) => {
+    const y = 52 + Math.floor(r(0) * 16), rx = 3 + r(1) * 3.5;
+    blob(put, x, y, z, rx, 1.5, rx * 0.7, B.WOOL_WHITE); blob(put, x + Math.round(rx * 0.5), y + 1, z, rx * 0.5, 1.2, rx * 0.45, B.WOOL_WHITE);
+  });
 }
 export function planetSpawn() { return { x: 0.5, y: 36, z: 13.5 }; }
 
@@ -796,6 +1185,35 @@ const PLANET_FS = `uniform sampler2D map; uniform vec3 sunDir; uniform vec3 atmo
     vec3 col = c * (0.14 + 1.0 * l) + atmo * rim * (0.25 + l);
     gl_FragColor = vec4(col, 1.0); }`;
 
+// What hangs in the air on each world, drifting round the camera: v is the wind (blocks/s), sway a wobble,
+// soft ones are big hazy puffs, glow ones shine. Plus each sky's own sight (see skyDecor).
+const WEATHER = {
+  moon: { n: 240, col: [0xc8c8d4, 0x9a9aa8], size: 0.12, op: 0.5, v: [0.3, 0.06, 0.2], sway: 0.3 },
+  rubra: { n: 700, col: [0xe0905a, 0xc86a40, 0xf0b080], size: 0.14, op: 0.6, v: [11, 0.4, 4], sway: 1.2 },
+  amora: { n: 240, col: [0xff8ac8, 0xffc0e0, 0xffffff], size: 0.24, op: 0.95, v: [0.8, -0.9, 0.3], sway: 1.6 },
+  rick: { n: 120, col: [0x8a8070, 0x6a6458], size: 10, op: 0.1, v: [1.2, 0.1, 0.5], sway: 0.4, soft: true },
+  glacia: { n: 900, col: [0xffffff, 0xd8ecff], size: 0.16, op: 0.95, v: [0.8, -3.2, 0.4], sway: 0.9 },
+  verdant: { n: 320, col: [0xc8ff70, 0x80ffb0, 0xfff090], size: 0.16, op: 0.95, v: [0.2, 0.5, 0.1], sway: 0.8, glow: true },
+  ember: { n: 520, col: [0xff7a20, 0xffb040, 0xff5010, 0x706860], size: 0.17, op: 1, v: [0.6, 2.8, 0.3], sway: 0.9, glow: true },
+  velorum: { n: 110, col: [0xffffff, 0xf0e0ff], size: 14, op: 0.15, v: [1.6, 0.05, 0.6], sway: 0.3, soft: true },
+};
+let softTex = null;
+function softDot() {
+  if (softTex) return softTex;
+  const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d'), gr = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.45, 'rgba(255,255,255,0.7)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 32, 32); return (softTex = new THREE.CanvasTexture(c));
+}
+function auroraTex() {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 64; const g = c.getContext('2d');
+  for (let x = 0; x < 128; x++) {
+    const k = 0.55 + 0.45 * Math.sin(x * 0.31) * Math.sin(x * 0.07 + 1), gr = g.createLinearGradient(0, 0, 0, 64);
+    gr.addColorStop(0, 'rgba(120,80,255,0)'); gr.addColorStop(0.35, `rgba(90,200,255,${0.35 * k})`); gr.addColorStop(0.8, `rgba(80,255,160,${0.8 * k})`); gr.addColorStop(1, 'rgba(80,255,160,0)');
+    g.fillStyle = gr; g.fillRect(x, 0, 1, 64);
+  }
+  return new THREE.CanvasTexture(c);
+}
+
 export class SpaceView {
   constructor(scene) {
     this.scene = scene; this.t = 0;
@@ -827,6 +1245,62 @@ export class SpaceView {
     const ring = new THREE.Mesh(new THREE.RingGeometry(1.3, 2.1, 64), new THREE.MeshBasicMaterial({ color: 0xc8b0ff, transparent: true, opacity: 0.45, side: THREE.DoubleSide, fog: false }));
     ring.rotation.x = Math.PI / 2.4; this.planets.velorum.add(ring);
     this.tmp = new THREE.Vector3();
+    this.wxDim = null; this.wx = null; this.decor = {};
+  }
+  // Weather particles for the world you're standing on, rebuilt when you change worlds.
+  weather(dt, cam, dim) {
+    if (dim !== this.wxDim) {
+      if (this.wx) { this.scene.remove(this.wx); this.wx.geometry.dispose(); this.wx.material.dispose(); this.wx = null; }
+      this.wxDim = dim; const W = WEATHER[dim];
+      if (W) {
+        const pos = new Float32Array(W.n * 3), col = new Float32Array(W.n * 3), c = new THREE.Color();
+        for (let i = 0; i < W.n; i++) { for (let k = 0; k < 3; k++) pos[i * 3 + k] = [cam.x, cam.y, cam.z][k] + (Math.random() - 0.5) * 50; c.setHex(W.col[i % W.col.length]); col.set([c.r, c.g, c.b], i * 3); }
+        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+        this.wx = new THREE.Points(g, new THREE.PointsMaterial({ size: W.size, map: softDot(), vertexColors: true, transparent: true, opacity: W.op, depthWrite: false, blending: W.glow ? THREE.AdditiveBlending : THREE.NormalBlending }));
+        this.wx.frustumCulled = false; this.scene.add(this.wx);
+      }
+    }
+    if (!this.wx) return;
+    const W = WEATHER[dim], a = this.wx.geometry.attributes.position, arr = a.array, t = this.t, C = [cam.x, cam.y, cam.z];
+    for (let i = 0, j = 0; i < arr.length; i += 3, j++) {
+      const sw = Math.sin(t * 1.3 + j * 1.7) * W.sway, spd = 0.6 + (j % 7) * 0.12;
+      arr[i] += (W.v[0] * spd + sw) * dt; arr[i + 1] += W.v[1] * spd * dt; arr[i + 2] += (W.v[2] * spd + Math.cos(t * 1.1 + j) * W.sway) * dt;
+      for (let k = 0; k < 3; k++) { const d = arr[i + k] - C[k]; if (d > 25) arr[i + k] -= 50; else if (d < -25) arr[i + k] += 50; }
+    }
+    a.needsUpdate = true;
+  }
+  // One sight in each sky: Frostmere's aurora, Nimbara's ring, Junkhalo's halo of junk, Cindral's two little moons.
+  skyDecor(cam, dim, far) {
+    const D = Math.min(1900, far * 0.8);
+    for (const [k, o] of Object.entries(this.decor)) o.visible = k === dim;
+    let o = this.decor[dim];
+    if (!o && ['glacia', 'velorum', 'rick', 'rubra'].includes(dim)) {
+      o = this.decor[dim] = new THREE.Group(); this.scene.add(o);
+      if (dim === 'glacia') {
+        const tex = auroraTex();
+        for (let i = 0; i < 3; i++) { const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 48, 1), new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); m.frustumCulled = false; m.userData.i = i; o.add(m); }
+      } else if (dim === 'velorum') {
+        for (const [a, b, op] of [[1, 1.07, 0.42], [1.09, 1.12, 0.25], [1.14, 1.22, 0.18]]) { const m = new THREE.Mesh(new THREE.RingGeometry(a, b, 160), new THREE.MeshBasicMaterial({ color: 0xf0e4ff, transparent: true, opacity: op, side: THREE.DoubleSide, depthWrite: false, fog: false })); m.frustumCulled = false; o.add(m); }
+        o.rotation.set(1.05, 0.4, 0);
+      } else if (dim === 'rick') {
+        const N = 2400, p = new Float32Array(N * 3), c = new Float32Array(N * 3);
+        for (let i = 0; i < N; i++) { const a = Math.random() * Math.PI * 2, r = 1 + (Math.random() - 0.5) * 0.09, y = (Math.random() - 0.5) * 0.03; p.set([Math.cos(a) * r, y, Math.sin(a) * r], i * 3); const b = 0.45 + Math.random() * 0.5; c.set(Math.random() < 0.08 ? [1, 0.8, 0.5] : [b, b * 0.92, b * 0.82], i * 3); }
+        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+        const m = new THREE.Points(g, new THREE.PointsMaterial({ size: 2.2, sizeAttenuation: false, vertexColors: true, fog: false, transparent: true, depthWrite: false })); m.frustumCulled = false; o.add(m);
+        o.rotation.set(1.2, 0.3, 0.2);
+      } else {
+        for (const [r, c, x, y, z] of [[1, 0xd8a070, -0.5, 0.45, -0.75], [0.6, 0xb8a8a0, 0.7, 0.3, -0.6]]) { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), new THREE.MeshBasicMaterial({ color: c, fog: false })); m.userData.dir = new THREE.Vector3(x, y, z).normalize(); m.userData.r = r; m.frustumCulled = false; o.add(m); }
+      }
+    }
+    if (!o) return;
+    if (dim === 'glacia') o.children.forEach(m => {
+      const i = m.userData.i, p = m.geometry.attributes.position;
+      m.position.set(cam.x - 200 + i * 160, cam.y + 260 + i * 30, cam.z - D * 0.55 + i * 140); m.rotation.set(-0.25, i * 0.5 - 0.4, 0);
+      for (let v = 0; v < p.count; v++) { const u = (v % 49) / 48, top = v < 49; p.setXYZ(v, (u - 0.5) * 900, top ? 70 : -70, Math.sin(u * 9 + this.t * 0.35 + i * 2) * 70 + Math.sin(u * 23 - this.t * 0.6) * 15 + (top ? 25 : 0)); }
+      p.needsUpdate = true; m.material.opacity = 0.4 + 0.2 * Math.sin(this.t * 0.5 + i);
+    });
+    else if (dim === 'velorum' || dim === 'rick') { o.position.copy(cam); o.scale.setScalar(D); o.rotation.y += 0.00002; }
+    else o.children.forEach(m => { m.position.copy(cam).addScaledVector(m.userData.dir, D); m.scale.setScalar(D * 0.035 * m.userData.r); });
   }
   // dim: 'earth' | 'space' | 'moon' | 'rubra'. alt: 0..1 how far up the Earth sky the player is.
   update(dt, camera, dim, o = {}) {
@@ -835,6 +1309,7 @@ export class SpaceView {
     const starK = inSpace || onPlanet ? 1 : 0; this.stars.scale.setScalar(Math.min(1, camera.far * 0.95 / 9000));
     this.stars.visible = starK > 0.01; this.stars.position.copy(cam); this.starMat.opacity = starK;
     this.dust.visible = inSpace;
+    this.weather(dt, cam, onPlanet ? dim : null); this.skyDecor(cam, onPlanet ? dim : null, camera.far);
     if (inSpace) { const a = this.dust.geometry.attributes.position, arr = a.array; for (let i = 0; i < arr.length; i += 3) for (let k = 0; k < 3; k++) { const c = k === 0 ? cam.x : k === 1 ? cam.y : cam.z; let v = arr[i + k]; if (v - c > 60) v -= 120; else if (v - c < -60) v += 120; arr[i + k] = v; } a.needsUpdate = true; }
     for (const [k, m] of Object.entries(this.planets)) {
       m.material.uniforms.spin.value = this.t * (k === 'earth' ? 0.002 : 0.0006);

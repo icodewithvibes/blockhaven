@@ -1,6 +1,6 @@
 // Wild aliens: every world beyond Earth has its own species, each with its own look, habits and way of
 // attacking. They live only here (not in the MobManager): main.js routes hits on them through powerCtx
-// (m.xeno), the way it does for UFO crews. Meshes are plain coloured boxes, built once per creature.
+// (m.xeno), the way it does for UFO crews. Models are jointed and animated (see BUILD and ANIM).
 import * as THREE from '../vendor/three.module.min.js';
 import { B } from './blocks.js';
 import { IT } from './items.js';
@@ -18,106 +18,371 @@ export const SPECIES = {
   velorum: { name: 'Skyray', n: 6, hp: 12, w: 2.2, h: 0.5, about: 'Manta-winged gliders that circle high over the islands and dive at you. Step aside at the last moment.', drops: [[B.CRYSTAL, 1, 0.5], [IT.STRING, 2, 0.5]] },
 };
 
+// ---------- building blocks for the models ----------
+// Parts are boxes, balls, cylinders and cones. Each joint's parts are merged into one mesh per look (plain,
+// glowing, see-through), so a detailed creature still costs only a handful of draw calls. Parts that animate on
+// their own are { solo: true } and stay separate meshes.
 const GEO = new THREE.BoxGeometry(1, 1, 1), MATS = new Map();
+const SHAPES = { box: GEO.toNonIndexed(), sph: new THREE.SphereGeometry(0.5, 10, 7).toNonIndexed(), cyl: new THREE.CylinderGeometry(0.5, 0.5, 1, 8).toNonIndexed(), cone: new THREE.ConeGeometry(0.5, 1, 8).toNonIndexed() };
 function mat(c, e = 0, op = 1) {
   const k = c + '|' + e + '|' + op;
   if (!MATS.has(k)) MATS.set(k, new THREE.MeshLambertMaterial({ color: c, emissive: e ? c : 0x000000, emissiveIntensity: e, transparent: op < 1, opacity: op, depthWrite: op >= 1 }));
   return MATS.get(k);
 }
-function box(par, w, h, d, c, x, y, z, o = {}) {
-  const m = new THREE.Mesh(GEO, mat(c, o.e || 0, o.op || 1)); m.scale.set(w, h, d); m.position.set(x, y, z);
-  if (o.rx) m.rotation.x = o.rx; if (o.ry) m.rotation.y = o.ry; if (o.rz) m.rotation.z = o.rz;
-  par.add(m); return m;
+function glowMat(c) { const k = 'glow|' + c; if (!MATS.has(k)) MATS.set(k, new THREE.MeshBasicMaterial({ color: c })); return MATS.get(k); }
+const KMATS = new Map();
+function kindMat(kind) {
+  if (!KMATS.has(kind)) KMATS.set(kind, kind === 'g' ? new THREE.MeshBasicMaterial({ vertexColors: true })
+    : kind === 'p' ? new THREE.MeshLambertMaterial({ vertexColors: true })
+    : new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: +kind.slice(1), depthWrite: false }));
+  return KMATS.get(kind);
 }
+function box(par, w, h, d, c, x, y, z, o = {}) {
+  const g = o.g || 'box';
+  if (o.solo) {
+    const m = new THREE.Mesh(SHAPES[g], o.e ? glowMat(c) : mat(c, 0, o.op || 1)); m.scale.set(w, h, d); m.position.set(x, y, z);
+    m.rotation.set(o.rx || 0, o.ry || 0, o.rz || 0); par.add(m); return m;
+  }
+  (par.userData.parts || (par.userData.parts = [])).push({ g, w, h, d, c, x, y, z, rx: o.rx || 0, ry: o.ry || 0, rz: o.rz || 0, kind: o.e ? 'g' : o.op ? 't' + o.op : 'p' });
+  return null;
+}
+const ball = (par, w, h, d, c, x, y, z, o = {}) => box(par, w, h, d, c, x, y, z, { ...o, g: 'sph' });
 function piv(par, x, y, z) { const g = new THREE.Group(); g.position.set(x, y, z); par.add(g); return g; }
+const _M = new THREE.Matrix4(), _N = new THREE.Matrix3(), _Q = new THREE.Quaternion(), _E = new THREE.Euler(), _S = new THREE.Vector3(), _V = new THREE.Vector3(), _C = new THREE.Color();
+function bake(root) {
+  const nodes = []; root.traverse(o => { if (o.userData.parts) nodes.push(o); });
+  for (const node of nodes) {
+    const by = {}; for (const p of node.userData.parts) (by[p.kind] || (by[p.kind] = [])).push(p);
+    for (const [kind, parts] of Object.entries(by)) {
+      let n = 0; for (const p of parts) n += SHAPES[p.g].attributes.position.count;
+      const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3); let o = 0;
+      for (const p of parts) {
+        const G = SHAPES[p.g], gp = G.attributes.position, gn = G.attributes.normal;
+        _M.compose(_V.set(p.x, p.y, p.z), _Q.setFromEuler(_E.set(p.rx, p.ry, p.rz)), _S.set(p.w, p.h, p.d)); _N.getNormalMatrix(_M); _C.setHex(p.c);
+        for (let i = 0; i < gp.count; i++, o++) {
+          _V.fromBufferAttribute(gp, i).applyMatrix4(_M); pos[o * 3] = _V.x; pos[o * 3 + 1] = _V.y; pos[o * 3 + 2] = _V.z;
+          _V.fromBufferAttribute(gn, i).applyMatrix3(_N).normalize(); nor[o * 3] = _V.x; nor[o * 3 + 1] = _V.y; nor[o * 3 + 2] = _V.z;
+          col[o * 3] = _C.r; col[o * 3 + 1] = _C.g; col[o * 3 + 2] = _C.b;
+        }
+      }
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      geo.userData.baked = true; node.add(new THREE.Mesh(geo, kindMat(kind)));
+    }
+    delete node.userData.parts;
+  }
+}
 const rnd = (a, b) => a + Math.random() * (b - a);
 const pick = a => a[Math.floor(Math.random() * a.length)];
 const wrapA = a => Math.atan2(Math.sin(a), Math.cos(a));
 const ease = t => t * t * (3 - 2 * t);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const PI = Math.PI;
 
-// ---------- the models (all face +z) ----------
+// ---------- the models (all face +z, feet at y=0). P.lids are eyelids: the tick blinks them. ----------
 const BUILD = {
-  moon(g, P) { // Dusthopper: a grey dumpling with one huge eye, big hind feet, stubby arms and a glowing feeler
-    P.body = piv(g, 0, 0.55, 0);
-    box(P.body, 0.86, 0.72, 0.8, 0x9a9aa4, 0, 0, 0); box(P.body, 0.7, 0.16, 0.66, 0xb8b8c2, 0, 0.42, 0);
-    box(P.body, 0.5, 0.46, 0.08, 0xf4f4f0, 0, 0.06, 0.41); P.pupil = box(P.body, 0.2, 0.2, 0.05, 0x101018, 0, 0.06, 0.46);
-    box(P.body, 0.54, 0.08, 0.1, 0x6a6a74, 0, 0.32, 0.41);
-    const f = piv(P.body, 0, 0.42, -0.1); box(f, 0.05, 0.4, 0.05, 0x6a6a74, 0, 0.2, 0, { rx: -0.3 }); box(f, 0.12, 0.12, 0.12, 0x9affe0, 0, 0.42, -0.12, { e: 0.9 }); P.feeler = f;
-    P.legL = piv(g, -0.3, 0.3, -0.05); box(P.legL, 0.24, 0.32, 0.5, 0x84848e, 0, -0.14, 0.08);
-    P.legR = piv(g, 0.3, 0.3, -0.05); box(P.legR, 0.24, 0.32, 0.5, 0x84848e, 0, -0.14, 0.08);
-    for (const s of [-1, 1]) box(P.body, 0.1, 0.24, 0.1, 0x84848e, s * 0.36, -0.18, 0.34);
-  },
-  rubra(g, P) { // Rustback: three plated segments, six legs, a curled segmented tail with a glowing stinger
-    P.body = piv(g, 0, 0.38, 0);
-    box(P.body, 0.7, 0.32, 0.5, 0x8a3a1a, 0, 0, 0.42); box(P.body, 0.8, 0.36, 0.5, 0x9a4420, 0, 0.02, -0.04); box(P.body, 0.66, 0.3, 0.44, 0x8a3a1a, 0, 0, -0.48);
-    for (const z of [0.42, -0.04, -0.48]) box(P.body, 0.5, 0.06, 0.4, 0xc06030, 0, 0.19, z);
-    for (const s of [-1, 1]) { box(P.body, 0.12, 0.12, 0.06, 0xffd040, s * 0.18, 0.08, 0.68, { e: 0.8 }); box(P.body, 0.12, 0.08, 0.36, 0x6a2a10, s * 0.3, -0.06, 0.78, { ry: s * 0.4 }); }
-    P.legs = [];
-    for (const z of [0.36, -0.04, -0.44]) for (const s of [-1, 1]) { const l = piv(P.body, s * 0.38, -0.04, z); box(l, 0.42, 0.08, 0.08, 0x5a2410, s * 0.2, 0, 0, { rz: s * -0.5 }); l.side = s; P.legs.push(l); }
-    P.tail = []; let par = piv(P.body, 0, 0.12, -0.7);
-    for (let i = 0; i < 4; i++) { box(par, 0.22 - i * 0.03, 0.2, 0.32, i % 2 ? 0x9a4420 : 0x8a3a1a, 0, 0.12, -0.1); par.rotation.x = -0.55; P.tail.push(par); par = piv(par, 0, 0.18, -0.22); }
-    P.sting = box(par, 0.12, 0.3, 0.12, 0xffb020, 0, 0.12, 0.08, { e: 1, rx: 0.6 });
-  },
-  amora(g, P) { // Bloomjelly: a see-through petal bell over a glowing heart, petals that open and close, swaying tendrils
-    P.body = piv(g, 0, 0.95, 0);
-    box(P.body, 0.62, 0.42, 0.62, 0xffa8dc, 0, 0.05, 0, { op: 0.6 }); P.core = box(P.body, 0.26, 0.26, 0.26, 0xff4aa8, 0, 0.0, 0, { e: 1 });
-    P.petals = [];
-    for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2, p = piv(P.body, Math.sin(a) * 0.26, 0.2, Math.cos(a) * 0.26); p.rotation.y = a; box(p, 0.34, 0.06, 0.4, i % 2 ? 0xff7ac8 : 0xffd0ea, 0, 0, 0.2); p.rotation.x = -0.5; P.petals.push(p); }
-    P.tend = [];
-    for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2 + 0.3, t = piv(P.body, Math.sin(a) * 0.2, -0.18, Math.cos(a) * 0.2); box(t, 0.05, 0.6 + (i % 3) * 0.15, 0.05, 0xffc0e8, 0, -0.3, 0, { e: 0.3, op: 0.8 }); P.tend.push(t); }
-  },
-  rick(g, P) { // Scrapmite: a dented box on one fat wheel, mismatched panels, a red lens, claw arms and a sparking antenna
-    P.wheel = piv(g, 0, 0.18, 0); box(P.wheel, 0.18, 0.36, 0.36, 0x2a2a2e, 0, 0, 0); box(P.wheel, 0.2, 0.12, 0.12, 0x8a8a90, 0, 0, 0);
-    P.body = piv(g, 0, 0.52, 0);
-    box(P.body, 0.5, 0.36, 0.44, 0x7a7a80, 0, 0, 0); box(P.body, 0.26, 0.2, 0.05, 0xa8582a, -0.1, 0.04, -0.23); box(P.body, 0.18, 0.3, 0.05, 0x5a6a5a, 0.24, 0, 0.1, { ry: Math.PI / 2 });
-    box(P.body, 0.22, 0.22, 0.06, 0x2a2a2e, 0, 0.04, 0.23); P.lens = box(P.body, 0.12, 0.12, 0.05, 0xff3020, 0, 0.04, 0.27, { e: 1 });
+  moon(g, P) { // Dusthopper: a pitted grey dumpling with one huge teal eye, frog legs with long flat feet, little hands, two glowing feelers
+    const SK = 0x9a9aa4, DK = 0x74747e, LT = 0xc8c8d0;
+    P.body = piv(g, 0, 0.64, 0);
+    ball(P.body, 0.92, 0.8, 0.86, SK, 0, 0, 0); ball(P.body, 0.6, 0.48, 0.3, LT, 0, -0.14, 0.3);
+    for (const [x, y, z, s] of [[0.22, 0.36, -0.1, 0.16], [-0.26, 0.28, 0.05, 0.12], [0.05, 0.38, -0.28, 0.1], [-0.36, 0.05, -0.22, 0.14], [0.38, -0.05, -0.15, 0.1]]) ball(P.body, s, 0.06, s, DK, x, y, z);
+    ball(P.body, 0.5, 0.5, 0.2, 0xf4f4ee, 0, 0.1, 0.36);
+    P.eye = piv(P.body, 0, 0.1, 0.45); ball(P.eye, 0.27, 0.27, 0.06, 0x3ad0b8, 0, 0, 0, { e: 1 }); ball(P.eye, 0.13, 0.13, 0.05, 0x080810, 0, 0, 0.025); box(P.eye, 0.05, 0.05, 0.02, 0xffffff, 0.05, 0.05, 0.055);
+    P.lids = [piv(P.body, 0, 0.36, 0.37)]; ball(P.lids[0], 0.54, 0.52, 0.24, SK, 0, -0.26, 0.01);
+    box(P.body, 0.56, 0.07, 0.12, DK, 0, 0.38, 0.38, { rx: 0.2 }); box(P.body, 0.2, 0.04, 0.04, 0x302830, 0, -0.2, 0.44);
+    for (const s of [-1, 1]) ball(P.body, 0.12, 0.08, 0.06, 0xb0a0b8, s * 0.3, -0.12, 0.38);
+    P.feelers = [];
+    for (const s of [-1, 1]) {
+      const f = piv(P.body, s * 0.16, 0.36, -0.05); f.rotation.z = -s * 0.35; box(f, 0.05, 0.36, 0.05, DK, 0, 0.18, 0);
+      const f2 = piv(f, 0, 0.34, 0); box(f2, 0.04, 0.26, 0.04, DK, 0, 0.13, 0); ball(f2, 0.13, 0.13, 0.13, 0x9affe0, 0, 0.3, 0, { e: 1 }); P.feelers.push([f, f2]);
+    }
     P.arms = [];
-    for (const s of [-1, 1]) { const a = piv(P.body, s * 0.3, -0.02, 0.06); box(a, 0.06, 0.06, 0.3, 0x5a5a60, 0, 0, 0.14); box(a, 0.12, 0.05, 0.08, 0x8a8a90, s * -0.03, 0, 0.3); a.side = s; P.arms.push(a); }
-    const an = piv(P.body, 0.12, 0.18, -0.08); box(an, 0.03, 0.32, 0.03, 0x9a9aa0, 0, 0.16, 0); P.spark = box(an, 0.1, 0.1, 0.1, 0x80d8ff, 0, 0.34, 0, { e: 1 }); P.ant = an;
+    for (const s of [-1, 1]) { const a = piv(P.body, s * 0.42, -0.06, 0.18); box(a, 0.1, 0.26, 0.1, SK, 0, -0.11, 0); for (const k of [-1, 0, 1]) box(a, 0.035, 0.08, 0.035, DK, k * 0.035, -0.27, 0.02); P.arms.push(a); }
+    P.legs = [];
+    for (const s of [-1, 1]) {
+      const hip = piv(g, s * 0.3, 0.44, -0.08); box(hip, 0.28, 0.36, 0.32, SK, 0, -0.12, 0);
+      const knee = piv(hip, 0, -0.27, 0.05); box(knee, 0.17, 0.22, 0.17, DK, 0, -0.08, 0); box(knee, 0.3, 0.08, 0.5, DK, 0, -0.16, 0.12);
+      for (const k of [-1, 0, 1]) box(knee, 0.07, 0.06, 0.12, LT, k * 0.1, -0.17, 0.4);
+      P.legs.push([hip, knee]);
+    }
   },
-  glacia(g, P) { // Glimmerhorn: a crystal body high up on three thin stilt legs, a head with one long glowing horn, orbiting shards
+  rubra(g, P) { // Rustback: a plated crawler with four glowing eyes, mandibles, whip feelers, six jointed legs and a barbed curling tail
+    const SH = 0x9a4420, SH2 = 0x8a3a1a, HI = 0xc06030, DK = 0x3a1608, LG = 0x5a2410;
+    P.body = piv(g, 0, 0.42, 0);
+    ball(P.body, 0.56, 0.3, 0.42, SH2, 0, 0, 0.5); box(P.body, 0.44, 0.08, 0.28, HI, 0, 0.13, 0.46);
+    for (const [x, y, s] of [[-0.09, 0.1, 0.1], [0.09, 0.1, 0.1], [-0.2, 0.05, 0.06], [0.2, 0.05, 0.06]]) ball(P.body, s, s, s, 0xffd040, x, y, 0.69, { e: 1 });
+    P.mand = []; P.feel = [];
+    for (const s of [-1, 1]) {
+      const md = piv(P.body, s * 0.13, -0.07, 0.66); box(md, 0.07, 0.07, 0.24, DK, 0, 0, 0.1, { ry: -s * 0.3 }); box(md, 0.06, 0.06, 0.12, DK, -s * 0.07, 0, 0.22, { ry: -s * 1.1 }); md.side = s; P.mand.push(md);
+      const f = piv(P.body, s * 0.16, 0.12, 0.64); f.rotation.set(-0.5, s * 0.5, 0); box(f, 0.03, 0.03, 0.6, LG, 0, 0, 0.3); ball(f, 0.06, 0.06, 0.06, 0xffb020, 0, 0, 0.6, { e: 1 }); f.side = s; P.feel.push(f);
+    }
+    for (const [z, w, hh] of [[0.12, 0.84, 0.38], [-0.26, 0.8, 0.36], [-0.6, 0.66, 0.3]]) {
+      ball(P.body, w, hh, 0.46, SH, 0, 0.02, z); box(P.body, w * 0.7, 0.07, 0.32, HI, 0, hh * 0.48, z);
+      box(P.body, 0.06, 0.18, 0.06, DK, 0, hh * 0.5 + 0.08, z, { rx: -0.4 });
+      for (const s of [-1, 1]) box(P.body, 0.05, 0.12, 0.05, DK, s * w * 0.36, hh * 0.42, z, { rz: -s * 0.6 });
+    }
+    P.legs = [];
+    [0.3, -0.06, -0.4].forEach((z, row) => [-1, 1].forEach(s => {
+      const hip = piv(P.body, s * 0.36, -0.02, z), base = s * (row - 1) * 0.35; hip.rotation.y = base;
+      box(hip, 0.36, 0.09, 0.09, LG, s * 0.16, 0.07, 0, { rz: s * 0.4 });
+      const kn = piv(hip, s * 0.33, 0.14, 0); ball(kn, 0.1, 0.1, 0.1, SH, 0, 0, 0); box(kn, 0.07, 0.58, 0.07, LG, s * 0.075, -0.28, 0, { rz: s * 0.26 }); box(kn, 0.05, 0.1, 0.05, DK, s * 0.15, -0.55, 0);
+      P.legs.push({ hip, base, s, tri: (row + (s > 0 ? 1 : 0)) % 2 });
+    }));
+    P.tail = []; let par = piv(P.body, 0, 0.1, -0.82);
+    for (let i = 0; i < 5; i++) {
+      ball(par, 0.26 - i * 0.03, 0.22 - i * 0.02, 0.3, i % 2 ? SH : SH2, 0, 0, -0.12); box(par, 0.05, 0.12, 0.05, DK, 0, 0.12 - i * 0.01, -0.12, { rx: -0.5 });
+      par.rotation.x = 0.55; P.tail.push(par); par = piv(par, 0, 0, -0.26);
+    }
+    P.sting = piv(par, 0, 0, -0.04); ball(P.sting, 0.2, 0.2, 0.26, 0xffb020, 0, 0, -0.1, { e: 1 }); box(P.sting, 0.07, 0.22, 0.07, 0xfff0c0, 0, 0, -0.3, { g: 'cone', rx: -PI / 2 });
+  },
+  amora(g, P) { // Bloomjelly: a see-through bell with a sleepy face and a beating glowing heart, two rings of petals, pollen lights, trailing tendrils
+    P.body = piv(g, 0, 0.95, 0);
+    P.bell = piv(P.body, 0, 0, 0);
+    ball(P.bell, 0.76, 0.58, 0.76, 0xffa8dc, 0, 0.12, 0, { op: 0.55 }); ball(P.bell, 0.5, 0.3, 0.5, 0xffd0ea, 0, 0.32, 0, { op: 0.55 });
+    P.lids = [];
+    for (const s of [-1, 1]) {
+      ball(P.bell, 0.1, 0.12, 0.06, 0x3a1030, s * 0.13, 0.14, 0.35); ball(P.bell, 0.03, 0.03, 0.02, 0xffffff, s * 0.13 + 0.02, 0.17, 0.38); ball(P.bell, 0.1, 0.05, 0.04, 0xff6ab0, s * 0.22, 0.04, 0.33);
+      const l = piv(P.bell, s * 0.13, 0.21, 0.36); ball(l, 0.12, 0.14, 0.07, 0xffb8e2, 0, -0.07, 0); P.lids.push(l);
+    }
+    box(P.bell, 0.08, 0.03, 0.03, 0x3a1030, 0, 0.02, 0.37);
+    P.core = piv(P.body, 0, 0.08, 0);
+    for (const s of [-1, 1]) ball(P.core, 0.14, 0.14, 0.12, 0xff3a98, s * 0.055, 0.04, 0, { e: 1 });
+    box(P.core, 0.13, 0.13, 0.1, 0xff3a98, 0, -0.03, 0, { e: 1, rz: PI / 4 });
+    P.petals = [];
+    for (const [n, r, y, len, c1, c2, off, base] of [[6, 0.3, 0.3, 0.46, 0xff7ac8, 0xffe0f0, 0, -0.35], [5, 0.17, 0.42, 0.32, 0xffd0ea, 0xff9ad8, 0.6, -0.95]]) for (let i = 0; i < n; i++) {
+      const a = i / n * PI * 2 + off, p = piv(n === 6 ? P.body : P.inner || (P.inner = piv(P.body, 0, 0, 0)), Math.sin(a) * r, y, Math.cos(a) * r); p.rotation.y = a;
+      const q = n === 6 ? piv(p, 0, 0, 0) : p; if (n !== 6) q.rotation.x = base; box(q, len * 0.7, 0.05, len, c1, 0, 0, len / 2); box(q, len * 0.45, 0.06, len * 0.4, c2, 0, 0.01, len * 0.85); box(q, 0.03, 0.065, len * 0.8, 0xffffff, 0, 0.012, len * 0.45);
+      if (n === 6) { q.base = base; P.petals.push(q); }
+    }
+    P.orbit = piv(P.body, 0, 0.15, 0);
+    for (let i = 0; i < 4; i++) { const a = i / 4 * PI * 2; ball(P.orbit, 0.08, 0.08, 0.08, i % 2 ? 0xfff0a0 : 0xffc0f0, Math.cos(a) * 0.62, (i % 2) * 0.14 - 0.07, Math.sin(a) * 0.62, { e: 1 }); }
+    P.tend = [];
+    for (let i = 0; i < 6; i++) {
+      const a = i / 6 * PI * 2 + 0.3, chain = []; let par = piv(P.body, Math.sin(a) * 0.22, -0.14, Math.cos(a) * 0.22);
+      for (let k = 0; k < 2; k++) { const L = 0.34 - k * 0.06; box(par, 0.045 - k * 0.01, L, 0.045 - k * 0.01, 0xffc0e8, 0, -L / 2, 0); chain.push(par); if (k < 1) par = piv(par, 0, -L, 0); else ball(par, 0.08, 0.08, 0.08, 0xffe0f4, 0, -L, 0); }
+      P.tend.push(chain);
+    }
+  },
+  rick(g, P) { // Scrapmite: a junk robot on twin treads, patched panels and a warning stripe, a periscope head with a red lens and shutter, pincer arms, exhaust, sparking antenna
+    const MT = 0x7a7a80, DK = 0x2a2a2e, ST = 0x5a5a60;
+    P.wheels = [];
+    for (const s of [-1, 1]) {
+      const tr = piv(g, s * 0.25, 0.13, 0); box(tr, 0.14, 0.24, 0.62, 0x26262a, 0, 0, 0); box(tr, 0.15, 0.05, 0.5, 0x3a3a40, 0, 0.13, 0);
+      for (let k = 0; k < 6; k++) box(tr, 0.16, 0.03, 0.04, 0x1a1a1c, 0, -0.125, -0.25 + k * 0.1);
+      for (const z of [-0.21, 0, 0.21]) { const w = piv(tr, s * 0.05, 0, z); box(w, 0.17, 0.04, 0.17, 0x9a9aa0, 0, 0, 0, { g: 'cyl', rz: PI / 2 }); box(w, 0.05, 0.03, 0.14, 0x5a5a60, 0, 0, 0); P.wheels.push(w); }
+    }
+    P.body = piv(g, 0, 0.37, 0);
+    box(P.body, 0.46, 0.26, 0.5, MT, 0, 0.05, 0); box(P.body, 0.22, 0.16, 0.04, 0xa8582a, -0.1, 0.07, -0.26); box(P.body, 0.04, 0.18, 0.2, 0x5a6a5a, 0.24, 0.05, 0.08);
+    for (let i = 0; i < 5; i++) box(P.body, 0.07, 0.05, 0.02, i % 2 ? 0xffd020 : 0x202020, -0.14 + i * 0.07, -0.05, 0.255, { rz: 0.5 });
+    for (const [x, y] of [[-0.19, 0.15], [0.19, 0.15], [-0.19, -0.05], [0.19, -0.05]]) box(P.body, 0.03, 0.03, 0.02, 0x404048, x, y, 0.255);
+    box(P.body, 0.07, 0.24, 0.07, 0x4a4a50, 0.14, 0.26, -0.2, { g: 'cyl' }); box(P.body, 0.09, 0.03, 0.09, 0x2a2a2e, 0.14, 0.38, -0.2, { g: 'cyl' });
+    P.exhaust = piv(P.body, 0.14, 0.42, -0.2);
+    P.neck = piv(P.body, 0, 0.18, 0.04); box(P.neck, 0.08, 0.2, 0.08, ST, 0, 0.1, 0, { g: 'cyl' }); box(P.neck, 0.12, 0.04, 0.12, DK, 0, 0.02, 0, { g: 'cyl' });
+    P.head = piv(P.neck, 0, 0.2, 0);
+    box(P.head, 0.34, 0.22, 0.26, 0x8a8a90, 0, 0.06, 0); box(P.head, 0.36, 0.05, 0.28, 0xa8582a, 0, 0.19, 0, { rz: 0.06 });
+    box(P.head, 0.21, 0.08, 0.21, DK, 0, 0.05, 0.14, { g: 'cyl', rx: PI / 2 }); box(P.head, 0.05, 0.05, 0.02, 0x200000, 0, 0.05, 0.19);
+    P.lens = box(P.head, 0.13, 0.04, 0.13, 0xff3020, 0, 0.05, 0.18, { g: 'cyl', rx: PI / 2, solo: true, e: 1 });
+    box(P.head, 0.04, 0.04, 0.04, 0x60ff60, -0.15, 0.13, 0.1, { e: 1 }); box(P.head, 0.06, 0.1, 0.06, ST, 0.18, 0.04, 0);
+    P.lids = [piv(P.head, 0, 0.165, 0.2)]; box(P.lids[0], 0.22, 0.13, 0.025, ST, 0, -0.065, 0);
+    P.ant = piv(P.head, 0.1, 0.2, -0.06); box(P.ant, 0.025, 0.3, 0.025, 0x9a9aa0, 0, 0.15, 0); box(P.ant, 0.08, 0.02, 0.02, 0x9a9aa0, 0, 0.22, 0);
+    P.spark = box(P.ant, 0.08, 0.08, 0.08, 0x80d8ff, 0, 0.32, 0, { e: 1, solo: true, g: 'sph' });
+    P.arms = [];
+    for (const s of [-1, 1]) {
+      const sh = piv(P.body, s * 0.27, 0.08, 0.06); ball(sh, 0.09, 0.09, 0.09, DK, 0, 0, 0); box(sh, 0.06, 0.06, 0.2, ST, 0, 0, 0.1);
+      const el = piv(sh, 0, 0, 0.2); box(el, 0.05, 0.05, 0.18, 0x6a6a70, 0, 0, 0.09);
+      const c1 = piv(el, 0, 0.02, 0.18), c2 = piv(el, 0, -0.02, 0.18);
+      box(c1, 0.035, 0.03, 0.11, 0x9a9aa0, 0, 0, 0.05, { rx: 0.2 }); box(c2, 0.035, 0.03, 0.11, 0x9a9aa0, 0, 0, 0.05, { rx: -0.2 });
+      P.arms.push({ sh, el, c1, c2, s });
+    }
+  },
+  glacia(g, P) { // Glimmerhorn: a cut-gem body on three knee-jointed stilt legs, icicles beneath, a long neck, a crested head with slit eyes and one glowing horn
+    const LEG = 0x8ab8d8, PALE = 0xd8f4ff;
     P.body = piv(g, 0, 2.0, 0);
-    box(P.body, 0.52, 0.62, 0.52, 0xbfe8ff, 0, 0, 0, { op: 0.75, ry: Math.PI / 4 }); box(P.body, 0.22, 0.4, 0.22, 0x5ac8ff, 0, 0, 0, { e: 0.8 });
-    P.head = piv(P.body, 0, 0.44, 0.1); box(P.head, 0.36, 0.26, 0.42, 0xd8f4ff, 0, 0, 0); box(P.head, 0.3, 0.06, 0.05, 0x2a5aa0, 0, 0.02, 0.22);
-    P.horn = box(P.head, 0.1, 0.1, 0.7, 0x9ae8ff, 0, 0.1, 0.5, { e: 0.6, rx: -0.35 });
+    box(P.body, 0.56, 0.56, 0.56, 0xbfe8ff, 0, 0, 0, { op: 0.7, rx: PI / 4, rz: PI / 4 }); box(P.body, 0.4, 0.4, 0.4, 0x9ad8ff, 0, -0.04, 0, { op: 0.5, ry: PI / 4 });
+    P.core = box(P.body, 0.22, 0.22, 0.22, 0x5ac8ff, 0, 0, 0, { e: 1, solo: true, g: 'sph' });
+    for (let i = 0; i < 6; i++) { const a = i / 6 * PI * 2; box(P.body, 0.07, 0.18 + (i % 3) * 0.1, 0.07, PALE, Math.sin(a) * 0.2, -0.42 - (i % 3) * 0.05, Math.cos(a) * 0.2, { g: 'cone', rx: PI }); }
     P.legs = [];
-    for (let i = 0; i < 3; i++) { const a = i / 3 * Math.PI * 2, l = piv(P.body, Math.sin(a) * 0.2, -0.25, Math.cos(a) * 0.2); l.rotation.y = a; box(l, 0.08, 1.9, 0.08, 0x8ab8d8, 0, -0.9, 0.22, { rx: 0.22 }); P.legs.push(l); }
+    for (let i = 0; i < 3; i++) {
+      const a = i / 3 * PI * 2 + PI / 3, L = piv(P.body, Math.sin(a) * 0.22, -0.3, Math.cos(a) * 0.22); L.rotation.y = a;
+      const th = piv(L, 0, 0, 0); ball(th, 0.14, 0.14, 0.14, 0x9ae8ff, 0, 0, 0, { e: 1 }); box(th, 0.1, 0.94, 0.1, LEG, 0, -0.42, 0.17, { rx: 0.38 });
+      const kn = piv(th, 0, -0.85, 0.34); ball(kn, 0.13, 0.13, 0.13, 0x9ae8ff, 0, 0, 0, { e: 1 }); box(kn, 0.08, 0.78, 0.08, 0xa8d0f0, 0, -0.39, 0); box(kn, 0.13, 0.16, 0.13, 0xcff4ff, 0, -0.82, 0, { g: 'cone', rx: PI });
+      P.legs.push({ th, kn });
+    }
+    P.neck = piv(P.body, 0, 0.3, 0.1); box(P.neck, 0.12, 0.38, 0.12, LEG, 0, 0.17, 0.05, { rx: 0.25 });
+    P.head = piv(P.neck, 0, 0.34, 0.1);
+    box(P.head, 0.32, 0.24, 0.46, PALE, 0, 0, 0.06); box(P.head, 0.22, 0.14, 0.2, 0xc0e4f8, 0, -0.04, 0.36); box(P.head, 0.18, 0.04, 0.16, 0x2a5aa0, 0, -0.1, 0.36);
+    P.lids = [];
+    for (const s of [-1, 1]) { box(P.head, 0.04, 0.05, 0.14, 0x40b0ff, s * 0.165, 0.04, 0.18, { e: 1 }); const l = piv(P.head, s * 0.17, 0.075, 0.18); box(l, 0.03, 0.06, 0.15, PALE, 0, -0.03, 0); P.lids.push(l); }
+    P.crest = piv(P.head, 0, 0.12, -0.02);
+    for (let k = 0; k < 3; k++) box(P.crest, 0.04, 0.32 - k * 0.06, 0.18, 0xbff0ff, 0, 0.14, -0.06 - k * 0.13, { rx: -0.55, op: 0.8 });
+    P.hornBase = piv(P.head, 0, 0.1, 0.3); P.hornBase.rotation.x = -0.35;
+    box(P.hornBase, 0.12, 0.6, 0.12, 0x9ae8ff, 0, 0, 0.3, { g: 'cone', rx: PI / 2 });
+    P.horn = box(P.hornBase, 0.12, 0.12, 0.12, 0xcff8ff, 0, 0, 0.62, { e: 1, solo: true, g: 'sph' });
     P.shards = piv(P.body, 0, 0, 0);
-    for (let i = 0; i < 4; i++) { const a = i / 4 * Math.PI * 2; box(P.shards, 0.08, 0.22, 0.08, 0xcff4ff, Math.sin(a) * 0.62, 0.1 * (i % 2), Math.cos(a) * 0.62, { e: 0.5 }); }
+    for (let i = 0; i < 5; i++) { const a = i / 5 * PI * 2; box(P.shards, 0.08, 0.22, 0.08, 0xcff4ff, Math.sin(a) * 0.64, 0.12 * (i % 2), Math.cos(a) * 0.64, { e: 1, rx: PI / 4, ry: PI / 4 }); }
   },
-  verdant(g, P) { // Lurkcap: a big spotted mushroom... with eyes under the cap and stubby legs it keeps folded away
+  verdant(g, P) { // Lurkcap: a warty mushroom with glowing gills... which has eye stalks, a toothy mouth, root arms and stubby rooty legs tucked away
+    const ST = 0xeee0c0, RT = 0xd8c8a0, RT2 = 0xb8a880;
     P.legs = [];
-    for (const s of [-1, 1]) { const l = piv(g, s * 0.2, 0.35, 0); box(l, 0.18, 0.4, 0.18, 0xd8c8a0, 0, -0.18, 0); box(l, 0.24, 0.08, 0.3, 0xb8a880, 0, -0.38, 0.04); l.side = s; P.legs.push(l); }
+    for (const s of [-1, 1]) { const l = piv(g, s * 0.2, 0.36, 0); box(l, 0.17, 0.36, 0.17, RT, 0, -0.17, 0, { g: 'cyl' }); for (const k of [-1, 0, 1]) box(l, 0.06, 0.06, 0.18, RT2, k * 0.07, -0.33, 0.08, { ry: k * 0.4 }); l.side = s; P.legs.push(l); }
     P.body = piv(g, 0, 0.3, 0);
-    box(P.body, 0.42, 0.7, 0.42, 0xeee0c0, 0, 0.35, 0);
-    P.cap = piv(P.body, 0, 0.78, 0);
-    box(P.cap, 1.1, 0.34, 1.1, 0xd83a2a, 0, 0.1, 0); box(P.cap, 0.8, 0.16, 0.8, 0xd83a2a, 0, 0.32, 0); box(P.cap, 1.0, 0.06, 1.0, 0xffe8b0, 0, -0.08, 0, { e: 0.35 });
-    for (const [x, z] of [[0.3, 0.2], [-0.25, -0.3], [-0.1, 0.35], [0.35, -0.2]]) box(P.cap, 0.16, 0.06, 0.16, 0xfff8f0, x, 0.28, z);
-    P.eyes = piv(P.body, 0, 0.6, 0.22);
-    for (const s of [-1, 1]) { box(P.eyes, 0.14, 0.14, 0.04, 0xffffa0, s * 0.11, 0, 0, { e: 1 }); box(P.eyes, 0.06, 0.06, 0.02, 0x101010, s * 0.11, 0, 0.03); }
+    box(P.body, 0.46, 0.72, 0.46, ST, 0, 0.36, 0, { g: 'cyl' }); box(P.body, 0.62, 0.05, 0.62, 0xf8f0d8, 0, 0.52, 0, { g: 'cyl' }); box(P.body, 0.56, 0.08, 0.56, 0xf0e4c8, 0, 0.47, 0, { g: 'cyl' });
+    box(P.body, 0.26, 0.13, 0.03, 0x301010, 0, 0.27, 0.225);
+    for (let k = 0; k < 4; k++) box(P.body, 0.035, 0.05, 0.02, 0xfff8e0, -0.08 + k * 0.055, 0.31, 0.24);
+    P.jaw = piv(P.body, 0, 0.21, 0.22); box(P.jaw, 0.28, 0.06, 0.05, 0xe0d0b0, 0, 0, 0); for (let k = 0; k < 3; k++) box(P.jaw, 0.035, 0.05, 0.02, 0xfff8e0, -0.06 + k * 0.06, 0.04, 0.01);
+    P.cap = piv(P.body, 0, 0.8, 0);
+    ball(P.cap, 1.2, 0.62, 1.2, 0xd83a2a, 0, 0.08, 0); box(P.cap, 0.94, 0.04, 0.94, 0xf0d8a0, 0, -0.12, 0, { g: 'cyl' });
+    for (let i = 0; i < 16; i++) { const a = i / 16 * PI * 2; box(P.cap, 0.02, 0.06, 0.36, 0xffe080, Math.sin(a) * 0.26, -0.15, Math.cos(a) * 0.26, { ry: a, e: 1 }); }
+    for (const [a, el, s] of [[0.3, 0.9, 0.18], [2.1, 0.7, 0.15], [3.6, 1.0, 0.16], [4.9, 0.6, 0.14], [1.2, 0.35, 0.12], [5.6, 0.3, 0.13], [2.9, 0.3, 0.12]]) ball(P.cap, s, 0.07, s, 0xfff8f0, Math.sin(a) * Math.cos(el) * 0.58, 0.08 + Math.sin(el) * 0.3, Math.cos(a) * Math.cos(el) * 0.58);
+    P.stalks = []; P.lids = [];
+    for (const s of [-1, 1]) {
+      const st = piv(P.body, s * 0.13, 0.62, 0.16); st.rotation.set(1.25, 0, -s * 0.45); box(st, 0.06, 0.4, 0.06, ST, 0, 0.2, 0, { g: 'cyl' });
+      ball(st, 0.15, 0.15, 0.15, 0xffffa0, 0, 0.43, 0, { e: 1 }); ball(st, 0.07, 0.03, 0.06, 0x101010, 0, 0.5, 0.02);
+      const l = piv(st, 0, 0.43, -0.08); ball(l, 0.16, 0.16, 0.16, ST, 0, 0, 0.08); P.lids.push(l); st.side = s; P.stalks.push(st);
+    }
+    P.arms = [];
+    for (const s of [-1, 1]) { const a = piv(P.body, s * 0.25, 0.52, 0.02); box(a, 0.08, 0.38, 0.08, RT, 0, -0.17, 0, { rz: s * 0.15 }); for (const k of [-1, 0, 1]) box(a, 0.03, 0.14, 0.03, RT2, s * 0.03 + k * 0.03, -0.4, k * 0.03, { rz: k * 0.35 }); a.side = s; P.arms.push(a); }
   },
-  ember(g, P) { // Magmaw: a long dark salamander with glowing cracks, four splayed legs, a wide hinged jaw and a fat tail
-    P.body = piv(g, 0, 0.32, 0);
-    box(P.body, 0.6, 0.32, 0.6, 0x3a1a12, 0, 0, 0.3); box(P.body, 0.66, 0.36, 0.6, 0x45201a, 0, 0.02, -0.25);
-    for (const [x, z] of [[0.15, 0.4], [-0.2, 0.1], [0.1, -0.3], [-0.12, -0.45]]) box(P.body, 0.2, 0.04, 0.12, 0xff7a1a, x, 0.2, z, { e: 1 });
-    P.head = piv(P.body, 0, 0.04, 0.6);
-    box(P.head, 0.56, 0.2, 0.44, 0x45201a, 0, 0.06, 0.2); for (const s of [-1, 1]) box(P.head, 0.1, 0.1, 0.06, 0xffd040, s * 0.18, 0.14, 0.38, { e: 1 });
-    P.jaw = piv(P.head, 0, -0.04, 0.0); box(P.jaw, 0.5, 0.1, 0.42, 0x2a100a, 0, -0.04, 0.2); box(P.jaw, 0.4, 0.04, 0.3, 0xff5a10, 0, 0.02, 0.22, { e: 1 });
+  ember(g, P) { // Magmaw: a salamander of cooled rock with glowing cracks and dorsal spines, horned frills, a toothy glowing maw, four splayed legs and a flame-tipped tail
+    const SK = 0x3a1a12, SK2 = 0x45201a, DK = 0x2a100a, GL = 0xff7a1a, HN = 0x5a2a1a;
+    P.body = piv(g, 0, 0.34, 0);
+    P.chest = piv(P.body, 0, 0, 0.2); ball(P.chest, 0.62, 0.36, 0.6, SK2, 0, 0, 0); box(P.chest, 0.38, 0.03, 0.4, 0xff5a10, 0, -0.17, 0, { e: 1 });
+    P.hips = piv(P.body, 0, 0, -0.22); ball(P.hips, 0.64, 0.36, 0.6, SK, 0, 0.02, -0.04);
+    for (const [seg, zs] of [[P.chest, [0.12, -0.12]], [P.hips, [0.06, -0.18]]]) for (const z of zs) {
+      box(seg, 0.06, 0.2, 0.12, GL, 0, 0.22, z, { e: 1, rx: -0.4 });
+      for (const s of [-1, 1]) box(seg, 0.18, 0.03, 0.05, GL, s * 0.16, 0.16, z + 0.05, { e: 1, ry: s * 0.6, rz: s * 0.4 });
+    }
+    P.head = piv(P.chest, 0, 0.05, 0.3);
+    box(P.head, 0.56, 0.2, 0.46, SK2, 0, 0.06, 0.22); box(P.head, 0.44, 0.14, 0.22, SK2, 0, 0.04, 0.52); box(P.head, 0.5, 0.06, 0.1, DK, 0, 0.18, 0.32);
+    for (const s of [-1, 1]) {
+      ball(P.head, 0.11, 0.11, 0.08, 0xffd040, s * 0.19, 0.17, 0.38, { e: 1 }); box(P.head, 0.03, 0.06, 0.02, 0x200800, s * 0.19, 0.17, 0.42);
+      for (let k = 0; k < 3; k++) box(P.head, 0.07, 0.28 - k * 0.05, 0.07, HN, s * (0.25 + k * 0.03), 0.12 + k * 0.03, 0.12 - k * 0.12, { g: 'cone', rx: -1.07, rz: -s * 0.5 });
+    }
+    for (let k = 0; k < 6; k++) box(P.head, 0.035, 0.06, 0.035, 0xfff0d0, -0.18 + k * 0.072, -0.05, 0.6, { g: 'cone', rx: PI });
+    P.jaw = piv(P.head, 0, -0.04, 0.06); box(P.jaw, 0.5, 0.1, 0.52, DK, 0, -0.04, 0.27); box(P.jaw, 0.38, 0.03, 0.38, 0xff5a10, 0, 0.02, 0.26, { e: 1 });
+    for (let k = 0; k < 5; k++) box(P.jaw, 0.035, 0.06, 0.035, 0xfff0d0, -0.15 + k * 0.075, 0.04, 0.5, { g: 'cone' });
+    P.throat = box(P.head, 0.3, 0.1, 0.24, GL, 0, -0.1, 0.14, { e: 1, solo: true });
     P.legs = [];
-    for (const z of [0.36, -0.3]) for (const s of [-1, 1]) { const l = piv(P.body, s * 0.34, -0.06, z); box(l, 0.36, 0.1, 0.12, 0x2a100a, s * 0.16, -0.06, 0, { rz: s * 0.4 }); l.side = s; P.legs.push(l); }
-    P.tail = []; let par = piv(P.body, 0, 0, -0.55);
-    for (let i = 0; i < 3; i++) { box(par, 0.34 - i * 0.08, 0.24 - i * 0.05, 0.4, i === 2 ? 0xff7a1a : 0x3a1a12, 0, 0, -0.2, { e: i === 2 ? 0.8 : 0 }); P.tail.push(par); par = piv(par, 0, 0, -0.38); }
+    for (const [seg, z, front] of [[P.chest, 0.05, 1], [P.hips, -0.06, 0]]) for (const s of [-1, 1]) {
+      const hip = piv(seg, s * 0.32, -0.04, z); box(hip, 0.32, 0.12, 0.14, DK, s * 0.15, 0.04, 0, { rz: s * 0.35 });
+      const kn = piv(hip, s * 0.3, 0.1, 0); box(kn, 0.1, 0.36, 0.1, DK, s * 0.02, -0.18, 0);
+      for (const k of [-1, 0, 1]) box(kn, 0.04, 0.04, 0.14, HN, s * 0.02 + k * 0.05, -0.34, 0.06, { ry: k * 0.4 });
+      P.legs.push({ hip, s, ph: (front ? 0 : PI) + (s > 0 ? PI : 0) });
+    }
+    P.tail = []; let par = piv(P.hips, 0, 0, -0.32);
+    for (let i = 0; i < 4; i++) { ball(par, 0.36 - i * 0.07, 0.26 - i * 0.05, 0.44, i === 3 ? GL : SK, 0, 0, -0.18, { e: i === 3 ? 1 : 0 }); if (i < 3) box(par, 0.05, 0.12, 0.08, GL, 0, 0.13 - i * 0.02, -0.18, { e: 1, rx: -0.4 }); P.tail.push(par); par = piv(par, 0, 0, -0.36); }
+    box(par, 0.16, 0.32, 0.16, 0xffc040, 0, 0.02, 0.02, { g: 'cone', rx: -PI / 2, e: 1 });
   },
-  velorum(g, P) { // Skyray: a flat glider with wide flapping wings, two curled head lobes, glowing spots and a long whip tail
-    P.body = piv(g, 0, 0.2, 0);
-    box(P.body, 0.7, 0.16, 1.0, 0x4a3a8a, 0, 0, 0); box(P.body, 0.5, 0.06, 0.8, 0x8a7ad8, 0, 0.1, 0);
-    for (const s of [-1, 1]) box(P.body, 0.1, 0.1, 0.3, 0x3a2a6a, s * 0.24, 0, 0.6, { ry: s * -0.3 });
+  velorum(g, P) { // Skyray: a manta glider with jointed wings that ripple, curling head lobes, glowing side eyes and gills, a dorsal light stripe and a two-part spined tail
+    const C1 = 0x4a3a8a, C2 = 0x8a7ad8, C3 = 0x3a2a6a, W = 0x5a4aa8, GL = 0x9affff;
+    P.body = piv(g, 0, 0.25, 0);
+    ball(P.body, 0.8, 0.22, 1.2, C1, 0, 0, 0); ball(P.body, 0.5, 0.12, 0.9, C2, 0, 0.08, 0.05);
+    for (let k = 0; k < 4; k++) box(P.body, 0.06, 0.03, 0.14, GL, 0, 0.14, 0.3 - k * 0.22, { e: 1 });
+    for (const s of [-1, 1]) {
+      for (let k = 0; k < 4; k++) box(P.body, 0.12, 0.02, 0.03, GL, s * 0.18, -0.1, 0.26 - k * 0.07, { e: 1 });
+      ball(P.body, 0.11, 0.11, 0.11, 0xffe070, s * 0.3, 0.04, 0.42, { e: 1 }); ball(P.body, 0.04, 0.06, 0.04, 0x100820, s * 0.35, 0.04, 0.44);
+    }
+    P.lobes = [];
+    for (const s of [-1, 1]) { const lb = piv(P.body, s * 0.22, 0, 0.55); lb.rotation.y = -s * 0.25; box(lb, 0.1, 0.06, 0.3, C3, 0, 0, 0.14); const tip = piv(lb, 0, 0, 0.28); box(tip, 0.08, 0.05, 0.18, C3, 0, 0, 0.07); P.lobes.push({ lb, tip, s }); }
     P.wings = [];
     for (const s of [-1, 1]) {
-      const w = piv(P.body, s * 0.34, 0, 0); box(w, 0.8, 0.08, 0.8, 0x5a4aa8, s * 0.4, 0, -0.05); box(w, 0.5, 0.06, 0.5, 0x4a3a8a, s * 0.95, 0, -0.2);
-      box(w, 0.14, 0.04, 0.14, 0x9affff, s * 0.5, -0.06, 0.05, { e: 1 }); w.side = s; P.wings.push(w);
+      const inner = piv(P.body, s * 0.36, 0, 0.05); box(inner, 0.76, 0.07, 0.95, W, s * 0.36, 0, -0.08); box(inner, 0.6, 0.075, 0.24, C3, s * 0.4, 0, -0.5);
+      box(inner, 0.12, 0.08, 0.12, GL, s * 0.3, 0, 0.1, { e: 1 }); box(inner, 0.08, 0.08, 0.08, GL, s * 0.55, 0, -0.2, { e: 1 });
+      const outer = piv(inner, s * 0.74, 0, 0); box(outer, 0.66, 0.05, 0.6, W, s * 0.31, 0, -0.2); box(outer, 0.3, 0.05, 0.3, C3, s * 0.7, 0, -0.42, { ry: s * 0.4 });
+      box(outer, 0.13, 0.06, 0.13, GL, s * 0.3, 0, -0.14, { e: 1 });
+      P.wings.push({ inner, outer, s });
     }
-    P.tail = piv(P.body, 0, 0, -0.5); box(P.tail, 0.05, 0.05, 1.3, 0x3a2a6a, 0, 0, -0.65); box(P.tail, 0.1, 0.1, 0.1, 0x9affff, 0, 0, -1.3, { e: 1 });
+    P.tail = piv(P.body, 0, 0, -0.6); box(P.tail, 0.08, 0.06, 0.7, C3, 0, 0, -0.35);
+    for (const s of [-1, 1]) box(P.tail, 0.03, 0.03, 0.14, C2, s * 0.06, 0.02, -0.5, { ry: s * 0.6 });
+    P.tail2 = piv(P.tail, 0, 0, -0.7); box(P.tail2, 0.05, 0.05, 0.7, C3, 0, 0, -0.35); ball(P.tail2, 0.1, 0.1, 0.14, GL, 0, 0, -0.72, { e: 1 });
+  },
+};
+
+// The tick runs these each frame (this = the Xenos); m.spd is how fast it's moving (blocks/s), m.anim its clock.
+const ANIM = {
+  moon(m, dt, p) {
+    const P = m.P, air = !m.onGround, up = m.vel.y > 0, k = Math.min(1, dt * 12), br = Math.sin(m.anim * 2.5);
+    P.legs.forEach(([hip, knee]) => { hip.rotation.x += ((air ? (up ? 1.0 : -0.55) : -m.squash * 0.4) - hip.rotation.x) * k; knee.rotation.x += ((air ? (up ? -0.25 : 0.7) : 0.2 + m.squash * 0.6) - knee.rotation.x) * k; });
+    P.body.position.y = 0.64 + (air ? 0.04 : br * 0.02 - m.squash * 0.12); P.body.scale.set(1 - br * 0.015, 1 + br * 0.03, 1);
+    P.arms.forEach((a, i) => { a.rotation.x += ((m.state === 'slam' && air ? -2.5 : air ? -0.8 : Math.sin(m.anim * 2 + i) * 0.12) - a.rotation.x) * k; a.rotation.z = (i ? -1 : 1) * (air ? 0.4 : 0.1); });
+    P.feelers.forEach(([f, f2], i) => { f.rotation.x = Math.sin(m.anim * 3 + i) * 0.25 + (air ? (up ? 0.7 : -0.3) : 0); f2.rotation.x = Math.sin(m.anim * 3 + i + 1) * 0.35 + (air ? 0.3 : 0); });
+    const look = wrapA(Math.atan2(p.pos.x - m.pos.x, p.pos.z - m.pos.z) - m.yaw);
+    P.eye.position.x = clamp(Math.sin(look) * 0.2, -0.11, 0.11); P.eye.position.y = 0.1 + clamp((p.pos.y + 1.4 - m.pos.y - 0.7) * 0.03, -0.06, 0.06);
+  },
+  rubra(m, dt) {
+    const P = m.P, sp = Math.min(1, m.spd / 3), sting = m.state === 'sting' ? Math.sin(clamp(1 - m.t / 0.35, 0, 1) * PI) : 0, buried = m.state === 'buried';
+    m.gait = (m.gait || 0) + dt * (2 + m.spd * 4.5);
+    P.legs.forEach(L => { const ph = m.gait + (L.tri ? PI : 0); L.hip.rotation.y = L.base + Math.sin(ph) * 0.45 * sp; L.hip.rotation.z = L.s * Math.max(0, Math.cos(ph)) * 0.4 * sp; });
+    P.tail.forEach((t, i) => { t.rotation.x = 0.55 + sting * 0.3 + Math.sin(m.anim * (buried ? 6 : 2) + i * 0.8) * (buried ? 0.12 : 0.06); t.rotation.y = Math.sin(m.anim * 1.3 + i) * 0.05; });
+    P.sting.scale.setScalar(1 + sting * 0.3 + (buried ? Math.sin(m.anim * 8) * 0.1 : 0));
+    const busy = m.state === 'chase' || m.state === 'sting';
+    P.mand.forEach(md => { md.rotation.y = md.side * ((busy ? 0.25 : 0.1) + Math.sin(m.anim * (busy ? 14 : 4)) * (busy ? 0.2 : 0.05)); });
+    P.feel.forEach(f => { f.rotation.x = -0.5 + Math.sin(m.anim * 3 + f.side) * 0.2; f.rotation.y = f.side * (0.5 + Math.sin(m.anim * 2.2 + f.side) * 0.15); });
+    P.body.position.y = 0.42 + Math.abs(Math.sin(m.gait)) * 0.03 * sp;
+  },
+  amora(m, dt) {
+    const P = m.P, flee = m.state === 'flee'; m.swim = (m.swim || 0) + dt * (flee ? 4.5 : 2.2);
+    const pulse = Math.sin(m.swim), sp = Math.min(1, m.spd / 2);
+    P.bell.scale.set(1 - pulse * 0.08, 1 + pulse * 0.1, 1 - pulse * 0.08);
+    P.petals.forEach(q => { q.rotation.x = q.base + pulse * 0.35; });
+    P.tend.forEach((chain, i) => chain.forEach((s, k) => { s.rotation.x = Math.sin(m.swim - k * 0.9 + i) * 0.25 * (1 + k * 0.4) + (k === 0 ? sp * 0.45 : 0); s.rotation.z = Math.cos(m.anim * 1.6 + i + k) * 0.15; }));
+    const beat = (m.anim * (flee ? 2.4 : 1.3)) % 1; P.core.scale.setScalar(1 + (beat < 0.1 ? 0.28 : beat > 0.2 && beat < 0.3 ? 0.18 : 0));
+    P.orbit.rotation.y += dt * (flee ? 5 : 1.4); if (P.inner) { P.inner.rotation.y -= dt * 0.4; P.inner.scale.set(1 + pulse * 0.1, 1, 1 + pulse * 0.1); } P.orbit.position.y = 0.15 + Math.sin(m.anim * 1.7) * 0.05;
+    P.body.position.y = 0.95 + pulse * 0.05; P.body.rotation.x = sp * 0.25;
+  },
+  rick(m, dt, p) {
+    const P = m.P, zap = m.state === 'zap' ? clamp(1 - m.t / 0.35, 0, 1) : 0, k = Math.min(1, dt * 10);
+    P.wheels.forEach(w => { w.rotation.x += m.spd * dt / 0.085; });
+    P.body.position.y = 0.37 + Math.abs(Math.sin(m.anim * 22)) * 0.012 * Math.min(1, m.spd); P.body.rotation.z = Math.sin(m.anim * 9) * 0.03;
+    const engaged = m.state === 'circle' || m.state === 'zap' || m.angry > 0;
+    const look = engaged ? clamp(wrapA(Math.atan2(p.pos.x - m.pos.x, p.pos.z - m.pos.z) - m.yaw), -1.3, 1.3) : Math.sin(m.anim * 1.1) * 0.8;
+    P.head.rotation.y += (look - P.head.rotation.y) * k; P.head.rotation.x = -zap * 0.25 + (engaged ? 0 : Math.sin(m.anim * 0.7) * 0.1);
+    P.neck.position.y = 0.18 + zap * 0.06;
+    P.arms.forEach(a => { a.sh.rotation.x += ((zap ? -0.9 : Math.sin(m.anim * 6 + a.s) * 0.25) - a.sh.rotation.x) * k; a.el.rotation.x = zap ? -0.4 : 0.2; const open = zap ? 0.6 : Math.max(0, Math.sin(m.anim * 4 + a.s)) * 0.3; a.c1.rotation.x = -open; a.c2.rotation.x = open; });
+    P.spark.scale.setScalar(zap ? 0.08 + Math.random() * 0.14 : 0.08 + Math.sin(m.anim * 5) * 0.015); P.ant.rotation.z = Math.sin(m.anim * 7) * 0.15;
+    P.lens.scale.set(0.13 * (1 + zap * 0.5), 0.04, 0.13 * (1 + zap * 0.5));
+    if (Math.random() < dt * (1.5 + m.spd)) { const e = P.exhaust.getWorldPosition(_V); this.ctx.fx.emit({ x: e.x, y: e.y, z: e.z, vx: rnd(-0.3, 0.3), vy: rnd(0.8, 1.5), vz: rnd(-0.3, 0.3), life: 0.8, color: [0.35, 0.35, 0.38], grav: 0, drag: 1.5, glow: false, size: 0.1 }); }
+  },
+  glacia(m, dt, p) {
+    const P = m.P, ch = m.state === 'charge' ? clamp(1 - m.t / 0.6, 0, 1) : 0, sp = Math.min(1, m.spd / 1.8);
+    m.gait = (m.gait || 0) + dt * (1 + m.spd * 2.4);
+    P.legs.forEach((L, i) => { const ph = m.gait + i * 2.094; L.th.rotation.x = Math.sin(ph) * 0.32 * sp + Math.sin(m.anim * 1.5 + i) * 0.03; L.kn.rotation.x = -Math.max(0, Math.cos(ph)) * 0.55 * sp; });
+    P.body.position.y = 2.0 + Math.sin(m.gait * 2) * 0.04 * sp + Math.sin(m.anim * 1.6) * 0.03; P.body.rotation.z = Math.sin(m.gait) * 0.05 * sp;
+    const look = clamp(wrapA(Math.atan2(p.pos.x - m.pos.x, p.pos.z - m.pos.z) - m.yaw), -0.8, 0.8);
+    P.neck.rotation.y = look * 0.5; P.head.rotation.y = look * 0.4; P.head.rotation.z = Math.sin(m.anim * 0.7) * 0.15 * (1 - ch); P.head.rotation.x = -ch * 0.25;
+    P.crest.rotation.x = -ch * 0.6; P.horn.scale.setScalar(0.12 * (1 + ch * 1.6 + (ch ? Math.random() * 0.3 : 0)));
+    P.core.scale.setScalar(0.22 * (1 + Math.sin(m.anim * 3) * 0.12 + ch * 0.4));
+    P.shards.rotation.y += dt * (1.2 + ch * 12); P.shards.position.y = Math.sin(m.anim * 2) * 0.06;
+  },
+  verdant(m, dt) {
+    const P = m.P, up = m.state === 'disguised' ? 0 : m.state === 'reveal' ? ease(clamp(1 - m.t / 0.6, 0, 1)) : 1, hunt = m.state === 'hunt', wk = Math.min(1, m.spd / 1.5);
+    m.spit = Math.max(0, (m.spit || 0) - dt); const sp = m.spit > 0 ? Math.sin(m.spit / 0.5 * PI) : 0;
+    P.legs.forEach(l => { l.scale.y = Math.max(0.01, up); l.rotation.x = hunt ? Math.sin(m.anim * 8 + l.side * 1.6) * 0.5 * wk : 0; });
+    P.arms.forEach(a => { a.scale.setScalar(Math.max(0.01, up)); a.rotation.x = hunt ? -Math.sin(m.anim * 8 + a.side * 1.6) * 0.4 * wk - sp * 0.8 : 0; a.rotation.z = a.side * (0.2 + sp * 0.4); });
+    P.stalks.forEach(st => { st.scale.setScalar(Math.max(0.01, up)); st.rotation.z = -st.side * (0.45 + Math.sin(m.anim * 2.3 + st.side) * 0.15); st.rotation.x = 1.25 + Math.sin(m.anim * 1.7 + st.side * 2) * 0.12; });
+    P.body.position.y = 0.3 * up - (1 - up) * 0.08; P.body.rotation.z = hunt ? Math.sin(m.anim * 8) * 0.07 * wk : 0;
+    P.jaw.position.y = 0.21 - sp * 0.09 - (hunt ? Math.max(0, Math.sin(m.anim * 3)) * 0.02 : 0);
+    const br = m.state === 'disguised' ? Math.sin(m.anim * 0.9) * 0.015 : 0;
+    P.cap.scale.set(1 + sp * 0.12 + br, 1 - sp * 0.18 - br, 1 + sp * 0.12 + br); P.cap.rotation.z = hunt ? Math.sin(m.anim * 8) * 0.05 * wk : 0;
+  },
+  ember(m, dt) {
+    const P = m.P, rear = m.state === 'rear' ? ease(clamp(1 - m.t / 0.7, 0, 1)) : 0, sp = Math.min(1, m.spd / 1.5);
+    m.bite = Math.max(0, (m.bite || 0) - dt); m.gait = (m.gait || 0) + dt * (1.5 + m.spd * 5);
+    P.body.rotation.x = -rear * 0.6; P.head.rotation.x = -rear * 0.3 + (m.bite > 0 ? 0.2 : 0);
+    P.jaw.rotation.x = rear * 0.7 + (m.bite > 0 ? 0.9 : Math.max(0, Math.sin(m.anim * 0.8)) * 0.08);
+    const wave = Math.sin(m.gait) * (0.08 + 0.14 * sp); P.chest.rotation.y = wave; P.hips.rotation.y = -wave; P.head.rotation.y = -wave * 0.8;
+    P.tail.forEach((t, i) => { t.rotation.y = Math.sin(m.anim * 3 - i * 0.9) * 0.25 + Math.sin(m.gait - i) * 0.2 * sp; });
+    P.legs.forEach(L => { const ph = m.gait + L.ph; L.hip.rotation.y = Math.sin(ph) * 0.5 * sp; L.hip.rotation.z = L.s * Math.max(0, Math.cos(ph)) * 0.35 * sp; });
+    P.throat.scale.set(0.3, 0.1 * (1 + rear * 1.4 + Math.sin(m.anim * 3) * 0.15), 0.24);
+    P.chest.scale.y = 1 + Math.sin(m.anim * 2) * 0.03;
+  },
+  velorum(m, dt) {
+    const P = m.P, dive = m.state === 'dive', climb = m.state === 'climb', k = Math.min(1, dt * 6);
+    m.flap = (m.flap || 0) + dt * (dive ? 0.6 : climb ? 6 : 3.2);
+    const amp = dive ? 0.06 : climb ? 0.7 : 0.45;
+    P.wings.forEach(w => { w.inner.rotation.z = w.s * Math.sin(m.flap) * amp; w.outer.rotation.z = w.s * Math.sin(m.flap - 0.9) * amp * 1.3; w.inner.rotation.y += ((dive ? w.s * 0.55 : 0) - w.inner.rotation.y) * k; });
+    P.lobes.forEach(L => { L.tip.rotation.y = -L.s * (0.6 + Math.sin(m.anim * 2 + L.s) * 0.3); L.lb.rotation.x = Math.sin(m.anim * 2.4) * 0.1; });
+    P.tail.rotation.y = Math.sin(m.anim * 2) * 0.3; P.tail2.rotation.y = Math.sin(m.anim * 2 - 1) * 0.45; P.tail.rotation.x = dive ? 0.2 : -Math.sin(m.flap) * 0.08;
+    P.body.rotation.x = dive ? 0.5 : climb ? -0.4 : 0; P.body.rotation.z = -Math.sin(m.ang || 0) * 0.15;
   },
 };
 
@@ -126,8 +391,9 @@ export class Xenos {
     this.scene = scene; this.ctx = ctx; this.list = []; this.shots = []; this.clouds = []; this.dim = null; this.spawnT = 0;
     this.venom = null; this.slowT = 0; this.lastPos = new THREE.Vector3(); this.tmp = new THREE.Vector3(); this.tmp2 = new THREE.Vector3();
   }
+  drop(m) { this.scene.remove(m.group); m.group.traverse(o => { if (o.geometry && o.geometry.userData.baked) o.geometry.dispose(); }); }
   clear() {
-    for (const m of this.list) this.scene.remove(m.group);
+    for (const m of this.list) this.drop(m);
     for (const s of this.shots) this.scene.remove(s.mesh);
     this.list = []; this.shots = []; this.clouds = []; this.venom = null; this.slowT = 0;
   }
@@ -149,11 +415,11 @@ export class Xenos {
       if (dim === 'velorum') { if (y < 30) y = 36; y += rnd(9, 15); }
       else if (dim === 'ember') y = POOL_Y + 0.8;
       else if (dim === 'amora' && y <= 33) continue; // not out at sea
-      const g = new THREE.Group(), parts = {}; BUILD[dim](g, parts);
+      const g = new THREE.Group(), parts = {}; BUILD[dim](g, parts); bake(g);
       if (dim === 'rick') g.scale.setScalar(rnd(0.85, 1.15));
       const m = { xeno: true, dim, name: S.name, type: 'xeno', info: { hp: S.hp, hostile: true, name: S.name, w: S.w, h: S.h }, hp: S.hp, maxHp: S.hp, h: S.h,
         pos: new THREE.Vector3(x, y, z), vel: new THREE.Vector3(), knock: new THREE.Vector3(), yaw: Math.random() * 6.28, deadT: -1, state: 'idle', t: rnd(0.5, 2), atk: rnd(1, 3),
-        group: g, P: parts, anim: Math.random() * 10, squash: 0, angry: 0, home: new THREE.Vector3(x, y, z), onGround: true };
+        group: g, P: parts, anim: Math.random() * 10, spd: 0, blinkT: rnd(1, 4), squash: 0, angry: 0, home: new THREE.Vector3(x, y, z), onGround: true };
       if (dim === 'rubra') m.state = 'buried';
       if (dim === 'verdant') m.state = 'disguised';
       if (dim === 'velorum') { m.ang = Math.random() * 6.28; m.circR = rnd(7, 13); }
@@ -181,15 +447,19 @@ export class Xenos {
       const m = this.list[i], dx = p.pos.x - m.pos.x, dz = p.pos.z - m.pos.z, dist = Math.hypot(dx, dz);
       if (m.deadT >= 0) {
         m.deadT += dt; const k = Math.max(0, 1 - m.deadT / 0.6); m.group.scale.setScalar(Math.max(0.01, k)); m.group.rotation.z = (1 - k) * 1.4;
-        if (m.deadT > 0.6) { this.scene.remove(m.group); this.list.splice(i, 1); }
+        if (m.deadT > 0.6) { this.drop(m); this.list.splice(i, 1); }
         continue;
       }
-      if (dist > 96) { this.scene.remove(m.group); this.list.splice(i, 1); continue; }
+      if (dist > 96) { this.drop(m); this.list.splice(i, 1); continue; }
       m.anim += dt; m.t -= dt; m.atk -= dt; m.angry = Math.max(0, m.angry - dt); m.squash *= Math.pow(0.004, dt);
+      const ox = m.pos.x, oz = m.pos.z;
       if (playing) this['ai_' + dim](m, dt, p, dist, dx, dz);
       // knockback from your hits
       if (m.knock.lengthSq() > 0.01) { m.pos.x += m.knock.x * dt; m.pos.z += m.knock.z * dt; m.knock.multiplyScalar(Math.pow(0.02, dt)); }
-      this['anim_' + dim](m, dt, p);
+      m.spd += (Math.hypot(m.pos.x - ox, m.pos.z - oz) / Math.max(dt, 1e-3) - m.spd) * Math.min(1, dt * 8);
+      ANIM[dim].call(this, m, dt, p);
+      m.blinkT -= dt; if (m.blinkT <= 0) m.blinkT = rnd(2, 5);
+      for (const l of m.P.lids || []) l.scale.y = m.blinkT < 0.13 ? 1 : 0.12;
       m.group.position.copy(m.pos); m.group.rotation.y = m.yaw;
       const sq = m.squash; m.group.scale.set(1 + sq * 0.25, 1 - sq * 0.3, 1 + sq * 0.25);
     }
@@ -247,12 +517,6 @@ export class Xenos {
     }
     if (m.t <= 0) { m.t = rnd(1.2, 3); const a = m.pos.distanceTo(m.home) > 20 ? Math.atan2(m.home.x - m.pos.x, m.home.z - m.pos.z) : m.yaw + rnd(-1.5, 1.5); m.yaw = a; m.vel.set(Math.sin(a) * 3, rnd(6, 8), Math.cos(a) * 3); m.onGround = false; }
   }
-  anim_moon(m, dt, p) {
-    const air = !m.onGround, P = m.P;
-    P.legL.rotation.x = P.legR.rotation.x = air ? -0.9 : 0; P.body.position.y = 0.55 + (air ? 0.1 : Math.sin(m.anim * 3) * 0.02);
-    P.feeler.rotation.z = Math.sin(m.anim * 4) * 0.3;
-    const look = Math.atan2(p.pos.x - m.pos.x, p.pos.z - m.pos.z) - m.yaw; P.pupil.position.x = Math.max(-0.12, Math.min(0.12, Math.sin(look) * 0.2));
-  }
 
   // ---------- Rustback: buried ambusher with a venomous tail ----------
   ai_rubra(m, dt, p, dist, dx, dz) {
@@ -278,12 +542,6 @@ export class Xenos {
     if (dist < 1.8 && m.atk <= 0) { m.state = 'sting'; m.t = 0.35; }
     if (m.t <= 0 && dist > 10) { m.state = 'buried'; this.ctx.fx.burst(m.pos.x, gy, m.pos.z, [0.85, 0.35, 0.15], 10, 2, { grav: 8, glow: false }); }
   }
-  anim_rubra(m, dt) {
-    const P = m.P, moving = m.state === 'chase', sting = m.state === 'sting' ? 1 - Math.max(0, m.t) / 0.35 : 0;
-    P.legs.forEach((l, i) => { l.rotation.y = moving ? Math.sin(m.anim * 14 + i * 1.7) * 0.35 : 0; });
-    P.tail.forEach((t, i) => { t.rotation.x = -0.55 - (i === 0 ? sting * 0.6 : 0) + Math.sin(m.anim * (m.state === 'buried' ? 5 : 2) + i) * 0.08; });
-    P.sting.scale.set(0.12, 0.3 + sting * 0.15, 0.12);
-  }
 
   // ---------- Bloomjelly: drifts after you humming; hit it and it blasts out pollen ----------
   ai_amora(m, dt, p, dist, dx, dz) {
@@ -295,12 +553,6 @@ export class Xenos {
     else if (m.t <= 0) { m.t = rnd(2, 5); m.yaw += rnd(-1.5, 1.5); }
     else sp = dist < 3.2 ? 0 : 0.8;
     if (sp) { m.pos.x += Math.sin(m.yaw) * sp * dt; m.pos.z += Math.cos(m.yaw) * sp * dt; }
-  }
-  anim_amora(m) {
-    const P = m.P, pulse = Math.sin(m.anim * 2.2);
-    P.petals.forEach(pt => { pt.rotation.x = -0.5 + pulse * 0.3; });
-    P.tend.forEach((t, i) => { t.rotation.x = Math.sin(m.anim * 1.7 + i) * 0.25; t.rotation.z = Math.cos(m.anim * 1.3 + i) * 0.2; });
-    P.core.scale.setScalar(0.26 * (1 + pulse * 0.15));
   }
   pollen(m) {
     const p = this.ctx.player(), d = p.pos.distanceTo(m.pos);
@@ -315,7 +567,7 @@ export class Xenos {
     this.fall(m, dt);
     if (m.state === 'zap') {
       if (m.t <= 0) {
-        const from = m.group.localToWorld(this.tmp.set(0.12, 1.05, -0.08)), to = this.tmp2.set(p.pos.x + rnd(-0.3, 0.3), p.pos.y + 1.1, p.pos.z + rnd(-0.3, 0.3));
+        const from = m.P.spark.getWorldPosition(this.tmp), to = this.tmp2.set(p.pos.x + rnd(-0.3, 0.3), p.pos.y + 1.1, p.pos.z + rnd(-0.3, 0.3));
         const hit = Math.random() < 0.75; if (!hit) to.x += rnd(-1.5, 1.5);
         this.ctx.fx.beam(from.clone(), to.clone(), [0.5, 0.85, 1], 0.05, 0.12); this.ctx.fx.burst(to.x, to.y, to.z, [0.6, 0.9, 1], 6, 2, { grav: 2, life: 0.25 });
         this.ctx.tone(1400, 0.05, 'square', 0.03); if (hit && dist < 7) this.hurtP(1, m, 2);
@@ -335,11 +587,6 @@ export class Xenos {
     if (m.t <= 0) { m.t = rnd(0.6, 2); m.wYaW = m.yaw + rnd(-2, 2); m.dash = Math.random() < 0.6; }
     if (m.dash) { m.yaw += wrapA(m.wYaW - m.yaw) * Math.min(1, dt * 6); this.walk(m, dt, 4.5); }
   }
-  anim_rick(m) {
-    const P = m.P; P.wheel.rotation.x += 0.3; P.body.rotation.z = Math.sin(m.anim * 9) * 0.05;
-    P.arms.forEach(a => { a.rotation.x = Math.sin(m.anim * 6 + a.side) * 0.3; });
-    const charge = m.state === 'zap'; P.spark.scale.setScalar(charge ? 0.1 + Math.random() * 0.12 : 0.1); P.ant.rotation.z = Math.sin(m.anim * 7) * 0.15;
-  }
 
   // ---------- Glimmerhorn: keeps its distance and snipes with slowing ice shards ----------
   ai_glacia(m, dt, p, dist, dx, dz) {
@@ -358,12 +605,6 @@ export class Xenos {
     }
     m.state = 'idle'; this.wander(m, dt, 1.4);
   }
-  anim_glacia(m) {
-    const P = m.P, ch = m.state === 'charge' ? 1 - Math.max(0, m.t) / 0.6 : 0;
-    P.shards.rotation.y += 0.02 + ch * 0.2; P.body.position.y = 2.0 + Math.sin(m.anim * 2) * 0.05;
-    P.legs.forEach((l, i) => { l.rotation.x = Math.sin(m.anim * 4 + i * 2.1) * 0.12; });
-    P.horn.scale.set(0.1 + ch * 0.08, 0.1 + ch * 0.08, 0.7); P.head.rotation.x = -ch * 0.2;
-  }
 
   // ---------- Lurkcap: a mushroom that isn't; spits clouds of spores ----------
   ai_verdant(m, dt, p, dist, dx, dz) {
@@ -376,14 +617,9 @@ export class Xenos {
     if (m.atk <= 0 && dist < 13) {
       const from = new THREE.Vector3(m.pos.x, m.pos.y + 1.2, m.pos.z), T = 0.9, g = 14;
       const v = new THREE.Vector3((p.pos.x - from.x) / T, (p.pos.y + 0.5 - from.y) / T + g * T / 2, (p.pos.z - from.z) / T);
-      this.shoot('spore', from, v, g); this.ctx.tone(180, 0.15, 'sawtooth', 0.04); m.squash = 0.8; m.atk = rnd(2.2, 3);
+      this.shoot('spore', from, v, g); this.ctx.tone(180, 0.15, 'sawtooth', 0.04); m.squash = 0.8; m.spit = 0.5; m.atk = rnd(2.2, 3);
     }
     if (m.t <= 0 && dist > 12) { m.state = 'disguised'; m.angry = 0; }
-  }
-  anim_verdant(m) {
-    const P = m.P, up = m.state === 'disguised' ? 0 : m.state === 'reveal' ? 1 - Math.max(0, m.t) / 0.6 : 1;
-    P.legs.forEach(l => { l.scale.y = Math.max(0.01, up); l.rotation.x = m.state === 'hunt' ? Math.sin(m.anim * 8 + l.side * 1.6) * 0.5 : 0; });
-    P.body.position.y = 0.3 * up - (1 - up) * 0.08; P.eyes.scale.setScalar(Math.max(0.01, up)); P.cap.rotation.z = m.state === 'hunt' ? Math.sin(m.anim * 8) * 0.06 : 0;
   }
 
   // ---------- Magmaw: swims in magma, rears up and lobs fireballs; bites up close ----------
@@ -413,12 +649,6 @@ export class Xenos {
     swim(inPool ? 1.4 : 0.8, m.yaw);
     if (inPool && Math.random() < dt * 3) this.ctx.fx.emit({ x: m.pos.x + rnd(-0.4, 0.4), y: POOL_Y + 1.1, z: m.pos.z + rnd(-0.4, 0.4), vx: 0, vy: rnd(1, 2.5), vz: 0, life: 0.8, color: [1, rnd(0.4, 0.7), 0.1], grav: 0, drag: 1, glow: true, size: 0.1 });
   }
-  anim_ember(m, dt) {
-    const P = m.P, rear = m.state === 'rear' ? 1 - Math.max(0, m.t) / 0.7 : 0; m.bite = Math.max(0, (m.bite || 0) - dt);
-    P.body.rotation.x = -rear * 0.6; P.head.rotation.x = -rear * 0.3; P.jaw.rotation.x = rear * 0.7 + (m.bite > 0 ? 0.8 : 0);
-    P.tail.forEach((t, i) => { t.rotation.y = Math.sin(m.anim * 4 - i) * 0.35; });
-    P.legs.forEach((l, i) => { l.rotation.y = Math.sin(m.anim * 8 + i * 1.6) * 0.3; });
-  }
 
   // ---------- Skyray: circles high up, then dives ----------
   ai_velorum(m, dt, p, dist, dx, dz) {
@@ -438,11 +668,6 @@ export class Xenos {
     m.vel.set(tx - m.pos.x, alt - m.pos.y, tz - m.pos.z).multiplyScalar(1.5); m.pos.addScaledVector(m.vel, dt); m.yaw = Math.atan2(m.vel.x, m.vel.z);
     if (dist < 22) m.home.lerp(this.tmp.set(p.pos.x, alt, p.pos.z), dt * 0.25);
     if (dist < 18 && m.atk <= 0 && p.pos.y < m.pos.y) { m.state = 'dive'; m.t = 2.6; this.ctx.tone(700, 0.3, 'sine', 0.03); }
-  }
-  anim_velorum(m) {
-    const P = m.P, f = m.state === 'dive' ? 0.15 : Math.sin(m.anim * 3.2) * 0.45;
-    P.wings.forEach(w => { w.rotation.z = w.side * f; }); P.tail.rotation.y = Math.sin(m.anim * 2) * 0.3;
-    P.body.rotation.x = m.state === 'dive' ? 0.5 : m.state === 'climb' ? -0.4 : 0; P.body.rotation.z = -Math.sin(m.ang || 0) * 0.15;
   }
 
   // ---------- projectiles and spore clouds ----------
