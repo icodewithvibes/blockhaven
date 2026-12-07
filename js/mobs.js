@@ -693,6 +693,8 @@ function buildModel(type, woolIdx, look) {
 // ---------- Mob ----------
 let NEXT_ID = 1, HERD_ID = 1;
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+const GAIT_SLOW = new Set(['turtle', 'yak', 'camel']); // never gallop
+const NO_SMOOTH = new Set(['fish', 'butterfly']); // their motion is all quick flicks
 
 export class Mob {
   constructor(type, x, y, z, o = {}) {
@@ -2193,7 +2195,12 @@ export class MobManager {
     const camD = camPos ? camPos.distanceTo(m.pos) : 0;
     m.root.visible = !camPos || camD < 48;
     if (!m.root.visible) return;
-    m.root.rotation.set(0, m.yaw, 0);
+    // Turn the body smoothly toward its heading (AI and network yaw can jump), and keep the turn rate for
+    // banking, head-leading and tail swing.
+    m._ry = m._ry === undefined || m.rider ? m.yaw : m._ry + wrap(m.yaw - m._ry) * Math.min(1, dt * 9);
+    const turnR = wrap(m._ry - (m._pry ?? m._ry)) / Math.max(dt, 1e-3); m._pry = m._ry;
+    m._turn = (m._turn || 0) + (Math.max(-5, Math.min(5, turnR)) - (m._turn || 0)) * Math.min(1, dt * 6);
+    m.root.rotation.set(0, m._ry, 0);
     // Knocked flying by a big hit: a limp tumble around its middle until it lands.
     if (m.tumbleT > 0 && m.deadT < 0) {
       m.tumbleT -= dt; m.tumA = (m.tumA || 0) + dt * (4 + 10 * Math.min(1, m.tumbleT * 1.5)) * (m.tumS || 1);
@@ -2221,9 +2228,10 @@ export class MobManager {
     let hy = 0, hp = 0;
     if (m.lookAt && m.lookAt.pos) {
       const dx = m.lookAt.pos.x - m.pos.x, dz = m.lookAt.pos.z - m.pos.z;
-      hy = Math.max(-1, Math.min(1, wrap(Math.atan2(dx, dz) - m.yaw)));
+      hy = Math.max(-1, Math.min(1, wrap(Math.atan2(dx, dz) - m._ry)));
       hp = Math.max(-0.5, Math.min(0.5, -((m.lookAt.pos.y + 1.4) - (m.pos.y + m.h)) / Math.max(1, Math.hypot(dx, dz))));
     } else if (m.state === 'idle') { hy = Math.sin(m.age * 0.7 + m.id) * 0.5; hp = Math.sin(m.age * 0.4 + m.id * 2) * 0.15; }
+    hy += Math.max(-0.45, Math.min(0.45, m._turn * 0.16)); // the head leads into turns
     const grazing = m.state === 'graze' || m.netState === 2;
     if (grazing) { hp = 0.95 + Math.sin(m.age * 14) * 0.06; hy = Math.sin(m.age * 1.3) * 0.15; }
     m.headYaw += (hy - m.headYaw) * Math.min(1, dt * 5); m.headPitch += (hp - m.headPitch) * Math.min(1, dt * 6);
@@ -2238,6 +2246,7 @@ export class MobManager {
       P.legL.rotation.x = Math.sin(s * 1.6) * 0.9 * a; P.legR.rotation.x = -Math.sin(s * 1.6) * 0.9 * a;
       P.body.rotation.z = Math.sin(s * 1.6) * 0.08 * a;                       // waddle
       P.head.position.z += Math.sin(s * 3.2) * 0.9 * a;                       // head bob
+      P.body.rotation.z += -m._turn * 0.04; P.body.rotation.x = Math.sin(s * 3.2) * 0.04 * a;
       m.peckT = Math.max(0, m.peckT - dt);
       if (m.peckT > 0) P.head.rotation.x = Math.max(0, Math.sin(m.peckT * 12)) * 1.1;
       const flap = airborne || m.state === 'flee' || m.hurtT > 0;
@@ -2305,10 +2314,25 @@ export class MobManager {
       P.legFR.rotation.x = -Math.sin(s) * legAmp; P.legBL.rotation.x = -Math.sin(s) * legAmp;
       P.body.position.y += Math.abs(Math.sin(s)) * 0.45 * a;
       P.body.rotation.z = Math.sin(s) * 0.03 * a;
-      if (P.wool) { P.wool.position.y = P.body.position.y; P.wool.rotation.z = P.body.rotation.z; }
+      // Swinging legs lift their feet, the body rocks fore and aft and banks into turns. Fleeing animals
+      // break from a trot into a gallop: front and back pairs reach together and the body bounds.
+      const c = Math.cos(s), lift = (0.6 + 0.5 * (m._gal || 0)) * a;
+      P.legFL.position.y += Math.max(0, c) * lift; P.legBR.position.y += Math.max(0, c) * lift;
+      P.legFR.position.y += Math.max(0, -c) * lift; P.legBL.position.y += Math.max(0, -c) * lift;
+      P.body.rotation.x = Math.sin(s * 2) * 0.025 * a;
+      P.body.rotation.z += -m._turn * 0.035 * Math.min(1, a + 0.3);
+      const canGal = !GAIT_SLOW.has(m.type) && m.type !== 'deer';
+      m._gal = (m._gal || 0) + ((canGal && m.speedVis > info.speed * 1.45 ? 1 : 0) - (m._gal || 0)) * Math.min(1, dt * 4);
+      if (m._gal > 0.01) {
+        const g = m._gal, gA = legAmp * 1.3, mix = (p, x) => { p.rotation.x += (x - p.rotation.x) * g; };
+        mix(P.legFL, Math.sin(s) * gA); mix(P.legFR, Math.sin(s + 0.5) * gA); mix(P.legBL, -Math.sin(s + 0.3) * gA); mix(P.legBR, -Math.sin(s + 0.8) * gA);
+        P.body.rotation.x += Math.cos(s) * 0.1 * g * a; m.inner.position.y += Math.max(0, Math.sin(s)) * 0.1 * g * a * m.scale;
+        P.head.position.y += Math.cos(s) * 0.4 * g * a;
+      }
+      if (P.wool) { P.wool.position.y = P.body.position.y; P.wool.rotation.x = P.body.rotation.x; P.wool.rotation.z = P.body.rotation.z; }
       P.head.position.y += Math.abs(Math.sin(s)) * 0.35 * a;
       m.tailT += dt * (m.state === 'love' ? 14 : 3);
-      if (P.tail) { P.tail.rotation.z = Math.sin(m.tailT) * (m.type === 'yak' ? 0.25 : 0.4); P.tail.rotation.x = m.type === 'boar' ? 0.3 : 0.1; }
+      if (P.tail) { P.tail.rotation.z = Math.sin(m.tailT) * (m.type === 'yak' ? 0.25 : 0.4) + Math.sin(s) * 0.15 * a + m._turn * 0.08; P.tail.rotation.x = (m.type === 'boar' ? 0.3 : 0.1) - 0.25 * (m._gal || 0); }
       if (P.earL) { P.earL.rotation.z = tw(m.earL) * 0.6; P.earR.rotation.z = -tw(m.earR) * 0.6; }
       if (m.rider) { P.legFL.rotation.x *= 1.3; P.legBR.rotation.x *= 1.3; P.legFR.rotation.x *= 1.3; P.legBL.rotation.x *= 1.3; }
       if (m.type === 'camel') { P.head.rotation.x += Math.sin(s) * 0.08 * a; P.body.rotation.z = Math.sin(s) * 0.06 * a; } // pacing sway
@@ -2366,7 +2390,7 @@ export class MobManager {
     if (st2.burn && Math.random() < dt * 20) this.ctx.fx().emit({ x: m.pos.x + (Math.random() - 0.5) * m.w, y: m.pos.y + Math.random() * m.h, z: m.pos.z + (Math.random() - 0.5) * m.w, vx: 0, vy: 1.5, vz: 0, life: 0.4, color: Math.random() < 0.5 ? [1, 0.5, 0.1] : [1, 0.85, 0.3], grav: -1, drag: 1, glow: true });
     if (st2.stun && Math.random() < dt * 6) this.ctx.fx().emit({ x: m.pos.x + Math.cos(m.age * 6) * 0.4, y: m.pos.y + m.h + 0.2, z: m.pos.z + Math.sin(m.age * 6) * 0.4, vx: 0, vy: 0, vz: 0, life: 0.3, color: [1, 1, 0.4], grav: 0, drag: 0, glow: true });
     if (m.deadT >= 0) { m.root.rotation.z = Math.min(1, m.deadT * 2.5) * Math.PI / 2; m.mat.emissive.setRGB(0.5, 0, 0); }
-    if (info.humanoid && m.deadT < 0) this.followThrough(m, P, dt);
+    if (m.deadT < 0 && !NO_SMOOTH.has(m.type)) this.followThrough(m, P, dt, info.humanoid ? 20 : 16);
     if (m.joints && m.joints.legL) this.bendJoints(m, P, dt);
     if (m.rm && !m.skinned) dressRM(m);
     if (m.skinMats) for (const sm of m.skinMats) sm.emissive.copy(m.mat.emissive);
@@ -2408,9 +2432,10 @@ export class MobManager {
   }
 
   // Humanoid limbs settle into each new pose over ~60 ms instead of snapping (state changes, emotes, fights).
-  followThrough(m, P, dt) {
-    const k = 1 - Math.exp(-Math.min(dt, 0.1) * 20), sm = m._sm || (m._sm = new Map());
+  followThrough(m, P, dt, rate = 20) {
+    const k = 1 - Math.exp(-Math.min(dt, 0.1) * rate), sm = m._sm || (m._sm = new Map());
     for (const [n, p] of Object.entries(P)) {
+      if (n.startsWith('wing')) continue; // wingbeats are meant to be fast
       const r = p.rotation, q = sm.get(n);
       if (!q) { sm.set(n, [r.x, r.y, r.z]); continue; }
       if (Math.abs(r.x - q[0]) > 2.6 || Math.abs(r.y - q[1]) > 2.6 || Math.abs(r.z - q[2]) > 2.6) { q[0] = r.x; q[1] = r.y; q[2] = r.z; continue; }
