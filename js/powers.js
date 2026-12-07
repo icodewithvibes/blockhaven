@@ -978,7 +978,7 @@ export class Powers {
     this.castT = 0.4; playTone(900, 0.12, 'sawtooth', 0.05);
   }
   webShot() {
-    this.shoot('web', { speed: 40, grav: 2, dmg: 1, knock: 1, status: 'web', statusT: 6, col: [1, 1, 1], onBlock: (hit) => { const c = this.ctx, w = c.world(); const x = hit.x + hit.nx, y = hit.y + hit.ny, z = hit.z + hit.nz; if (!w.getBlock(x, y, z)) c.setBlock(x, y, z, B.WEB); const pt = V3(hit.x + 0.5 + hit.nx * 0.5, hit.y + 0.5 + hit.ny * 0.5, hit.z + 0.5 + hit.nz * 0.5); this.vis('splat', [pt.x, pt.y, pt.z, hit.nx, hit.ny, hit.nz, 8, 0.7]); } });
+    this.shoot('web', { speed: 44, grav: 2, dmg: 2, knock: 1.5, status: 'web', statusT: 6, col: [1, 1, 1], onBlock: (hit) => { const c = this.ctx, w = c.world(); const x = hit.x + hit.nx, y = hit.y + hit.ny, z = hit.z + hit.nz; if (!w.getBlock(x, y, z)) c.setBlock(x, y, z, B.WEB); const pt = V3(hit.x + 0.5 + hit.nx * 0.5, hit.y + 0.5 + hit.ny * 0.5, hit.z + 0.5 + hit.nz * 0.5); this.vis('splat', [pt.x, pt.y, pt.z, hit.nx, hit.ny, hit.nz, 8, 0.7]); } });
     const h = this.ctx.handPos(), a = this.aim(40); this.vis('web', [h.x, h.y, h.z, a.point.x, a.point.y, a.point.z, 0.22, 0.12]);
     this.castT = 0.25;
     playTone(1700, 0.04, 'triangle', 0.05); playTone(1300, 0.05, 'triangle', 0.04);
@@ -1201,7 +1201,7 @@ export class Powers {
     const fl = c.fp && c.fp() ? mouth.clone().addScaledVector(d, 1.5) : mouth;
     for (let i = 0; i < 3; i++) { const s = 6 + Math.random() * 5; c.fx.emit({ x: fl.x, y: fl.y, z: fl.z, vx: d.x * s + rnd(2), vy: d.y * s + rnd(2), vz: d.z * s + rnd(2), life: 1.1, color: [0.88, 0.94, 1], grav: 1.5, drag: 1.2, glow: fl !== mouth }); }
     this.visQ.push(['burst', e.x + d.x * 3, e.y + d.y * 3, e.z + d.z * 3, [[0.85, 0.95, 1], [1, 1, 1]], 8, 4, { grav: 0, life: 0.6 }]);
-    this.cone(11, 0.42, m => { c.statusMob(m, 'freeze', 4); c.hitMob(m, 0.8, 3.5, [e.x, e.y, e.z]); });
+    this.cone(11, 0.42, m => { c.statusMob(m, 'freeze', 4); c.hitMob(m, 1.3, 3.5, [e.x, e.y, e.z]); });
     // Frost everything the gale touches: a spread of rays through the cone.
     const up = V3(0, 1, 0), side = V3().crossVectors(d, up).normalize(), vup = V3().crossVectors(side, d).normalize();
     for (let i = 0; i < 4; i++) {
@@ -1227,7 +1227,7 @@ export class Powers {
     const end = mh && (!hit || mh.dist < hit.t) ? c.eye().addScaledVector(d, mh.dist) : hit ? V3(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5) : c.eye().addScaledVector(d, 30);
     this.vis('burst', [end.x, end.y, end.z, [0.85, 0.95, 1], 4, 3, { grav: 4, life: 0.5 }]);
     if (Math.random() < 0.5) playTone(1800 + Math.random() * 600, 0.05, 'sine', 0.03);
-    if (mh && (!hit || mh.dist < hit.t)) { c.statusMob(mh.mob, 'freeze', 5); c.hitMob(mh.mob, 0.7, 0.5, [o.x, o.y, o.z]); return; }
+    if (mh && (!hit || mh.dist < hit.t)) { c.statusMob(mh.mob, 'freeze', 5); c.hitMob(mh.mob, 1.5, 0.5, [o.x, o.y, o.z]); return; }
     if (!hit) return;
     this.frostBlock(hit.x, hit.y, hit.z, 1);
     if (hit.id === B.WATER) { for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) if (w.getBlock(hit.x + dx, hit.y, hit.z + dz) === B.WATER && w.getBlock(hit.x + dx, hit.y + 1, hit.z + dz) !== B.WATER) c.setBlock(hit.x + dx, hit.y, hit.z + dz, B.ICE); }
@@ -1247,11 +1247,11 @@ export class Powers {
     this.vis('burst', [a.point.x, a.point.y, a.point.z, [[0.5, 0.8, 1], [0.9, 0.97, 1]], 8, 4, { glow: false, grav: 9, life: 0.6 }]);
     this.fire.douse(a.point.x, a.point.y, a.point.z, 2.5);
     if (a.hit) { const h = a.hit, w = c.world(), up = w.getBlock(h.x, h.y + 1, h.z); if (TYPE[up] === PLANT && up !== B.WEB && Math.random() < 0.3) c.setBlock(h.x, h.y + 1, h.z, 0); }
-    if (a.mob) c.hitMob(a.mob, 1.2, 11, [o.x, o.y, o.z]);
+    if (a.mob) c.hitMob(a.mob, 2.2, 11, [o.x, o.y, o.z]);
     if (Math.random() < 0.3) playSound('sand', 'hit');
   }
 
-  lasso() { const c = this.ctx; this.shoot('rope', { speed: 34, dmg: 1, knock: 0, status: 'stun', statusT: 3, col: [1, 0.85, 0.3], pull: () => c.player().pos.clone(), life: 1 }); playTone(900, 0.15, 'triangle', 0.05); }
+  lasso() { const c = this.ctx; this.shoot('rope', { speed: 38, dmg: 3, knock: 0, status: 'stun', statusT: 3.5, col: [1, 0.85, 0.3], pull: () => c.player().pos.clone(), life: 1 }); playTone(900, 0.15, 'triangle', 0.05); }
   groundStrike() {
     const c = this.ctx, p = c.player();
     if (!p.onGround) { p.vel.set(p.vel.x * 0.3, -45, p.vel.z * 0.3); p.flying = false; this.leaping = true; this.leapKind = 'amazon'; p.ballistic = true; p.keepBallistic = true; return; }
@@ -1369,7 +1369,7 @@ export class Powers {
     const c = this.ctx, e = c.eye(), d = c.dir();
     for (let i = 0; i < 40; i++) { const s = 18 + Math.random() * 10; c.fx.emit({ x: e.x + rnd(0.8), y: e.y + rnd(0.8), z: e.z + rnd(0.8), vx: d.x * s + rnd(3), vy: d.y * s + rnd(3), vz: d.z * s + rnd(3), life: 0.6, color: [0.85, 0.9, 1], grav: 0, drag: 1, glow: false }); }
     this.visQ.push(['burst', e.x + d.x * 4, e.y, e.z + d.z * 4, [0.85, 0.9, 1], 30, 10, { glow: false, grav: 0, life: 0.5 }]);
-    this.cone(16, 0.6, m => { c.hitMob(m, 2, 26, [e.x, e.y - 1, e.z]); });
+    this.cone(16, 0.6, m => { c.hitMob(m, 5, 26, [e.x, e.y - 1, e.z]); });
     for (let k = 2; k < 14; k += 2) { breakSphere(c, e.x + d.x * k, e.y + d.y * k, e.z + d.z * k, 1.3, id => (TYPE[id] === PLANT && id !== B.WEB) || IS_LEAVES(id)); this.fire.douse(e.x + d.x * k, e.y + d.y * k, e.z + d.z * k, 2.5); }
     playSound('sand', 'dig'); playTone(200, 0.4, 'sine', 0.06);
   }
@@ -1409,7 +1409,7 @@ export class Powers {
     const c = this.ctx, a = this.aim(25);
     if (!a.mob) { c.toast('Look straight at a target'); return false; }
     const e = c.eye(), t = V3(a.mob.pos.x, a.mob.pos.y + a.mob.h * 0.7, a.mob.pos.z);
-    for (let i = 0; i < 3; i++) c.fx.after(i * 0.25, () => { this.vis('beam', [e.x, e.y, e.z, t.x, t.y, t.z, [1, 0.45, 0.05], 0.14, 0.3]); this.vis('burst', [t.x, t.y, t.z, [[1, 0.6, 0.1], [0.3, 0.3, 0.3]], 20, 3, { grav: -2, life: 0.6 }]); c.hitMob(a.mob, 5, 0, [e.x, e.y, e.z]); });
+    for (let i = 0; i < 3; i++) c.fx.after(i * 0.25, () => { this.vis('beam', [e.x, e.y, e.z, t.x, t.y, t.z, [1, 0.45, 0.05], 0.14, 0.3]); this.vis('burst', [t.x, t.y, t.z, [[1, 0.6, 0.1], [0.3, 0.3, 0.3]], 20, 3, { grav: -2, life: 0.6 }]); c.hitMob(a.mob, 9, 0, [e.x, e.y, e.z]); });
     c.statusMob(a.mob, 'stun', 4); c.statusMob(a.mob, 'burn', 6); c.overlay('flashred');
     c.fx.after(0.5, () => this.fire.igniteArea(a.mob.pos.x, a.mob.pos.y, a.mob.pos.z, 1.8, 0.7));
     playTone(50, 1.2, 'sawtooth', 0.15); playTone(66, 1.2, 'sawtooth', 0.1); c.toast('Look into my eyes...'); this.castT = 0.8;
@@ -1432,7 +1432,7 @@ export class Powers {
     const c = this.ctx, q = c.player().pos, w = c.world();
     this.vis('ring', [q.x, q.y + 0.2, q.z, [0.7, 0.95, 1], 9, 0.7]); this.vis('shell', [q.x, q.y + 1, q.z, [0.7, 0.95, 1], 8, 0.5, 0.35]);
     this.vis('burst', [q.x, q.y + 1, q.z, [[0.85, 0.95, 1], [1, 1, 1]], 90, 9, { grav: 2, drag: 2, life: 0.9 }]);
-    this.aoe(q.x, q.y + 1, q.z, 9, 4, 6, 'freeze', 6);
+    this.aoe(q.x, q.y + 1, q.z, 9, 8, 8, 'freeze', 6);
     for (let dx = -7; dx <= 7; dx++) for (let dz = -7; dz <= 7; dz++) { if (dx * dx + dz * dz > 49) continue; for (let dy = 2; dy >= -3; dy--) { const x = Math.floor(q.x) + dx, y = Math.floor(q.y) + dy, z = Math.floor(q.z) + dz, id = w.getBlock(x, y, z); if (id === B.WATER && w.getBlock(x, y + 1, z) !== B.WATER) { c.setBlock(x, y, z, B.ICE); break; } if (id && SOLIDISH(id)) { if (Math.random() < 0.7) this.frostBlock(x, y, z); break; } } }
     this.fire.douse(q.x, q.y + 1, q.z, 10);
     c.shake(0.4); playTone(1200, 0.6, 'sine', 0.08); playTone(600, 0.8, 'triangle', 0.06);
@@ -1471,7 +1471,7 @@ export class Powers {
   }
   batarang() {
     const c = this.ctx;
-    this.shoot('bat', { speed: 30, dmg: 3, knock: 3, status: 'stun', statusT: 2, blocks: 0.8, blockFilter: SOFT, boomerang: () => c.handPos(), col: [0.2, 0.2, 0.25], life: 1 });
+    this.shoot('bat', { speed: 34, dmg: 5, knock: 4, bounces: 2, status: 'stun', statusT: 2, blocks: 0.8, blockFilter: SOFT, boomerang: () => c.handPos(), col: [0.2, 0.2, 0.25], life: 1 });
     playTone(1000, 0.08, 'triangle', 0.05);
   }
   photon() { this.shoot('orb', { speed: 48, dmg: 6, knock: 10, aoe: 1.8, blocks: 1.4, ignite: 1.3, col: [1, 0.8, 0.3] }); this.vis('ring', [...this.ctx.handPos().toArray(), [1, 0.8, 0.3], 0.8, 0.2]); playTone(800, 0.15, 'sawtooth', 0.06); }
@@ -1554,20 +1554,20 @@ export class Powers {
   antSwarm() {
     const c = this.ctx, p = c.player(), ms = c.mobsNear(p.pos.x, p.pos.y, p.pos.z, 25);
     if (!ms.length) { c.toast('No targets for the ants'); return false; }
-    const m = ms.sort((a, b) => a.pos.distanceTo(p.pos) - b.pos.distanceTo(p.pos))[0];
-    for (let i = 0; i < 6; i++) c.fx.after(i * 0.2, () => { if (m.deadT >= 0) return; this.vis('burst', [m.pos.x, m.pos.y + 0.2, m.pos.z, [0.1, 0.08, 0.06], 25, 2, { glow: false, grav: 1, life: 0.5 }]); c.hitMob(m, 2, 0.5, null); });
-    c.statusMob(m, 'stun', 1.5);
+    const m = this.tgt && ms.includes(this.tgt) ? this.tgt : ms.sort((a, b) => a.pos.distanceTo(p.pos) - b.pos.distanceTo(p.pos))[0];
+    for (let i = 0; i < 6; i++) c.fx.after(i * 0.2, () => { if (m.deadT >= 0) return; this.vis('burst', [m.pos.x, m.pos.y + 0.2, m.pos.z, [0.1, 0.08, 0.06], 25, 2, { glow: false, grav: 1, life: 0.5 }]); c.hitMob(m, 3.5, 0.5, null); });
+    c.statusMob(m, 'stun', 2);
     this.vis('burst', [p.pos.x, p.pos.y + 0.1, p.pos.z, [0.1, 0.08, 0.06], 40, 3, { glow: false, grav: 2, life: 0.8 }]);
     playTone(2000, 0.3, 'square', 0.02);
   }
-  pymDisc() { this.shoot('disc', { speed: 32, dmg: 3, knock: 4, status: 'stun', statusT: 3, col: [1, 0.25, 0.2] }); playTone(1200, 0.08, 'sine', 0.05); }
+  pymDisc() { this.shoot('disc', { speed: 36, dmg: 6, knock: 7, aoe: 2, status: 'stun', statusT: 3, col: [1, 0.25, 0.2] }); playTone(1200, 0.08, 'sine', 0.05); }
   trident() { const c = this.ctx; this.shoot('trident', { speed: 40, dmg: 8, knock: 10, blocks: 1, blockFilter: SOFT, boomerang: () => c.handPos(), col: [1, 0.85, 0.3], life: 1.1 }); playTone(500, 0.12, 'triangle', 0.06); }
   tidalWave() {
     const c = this.ctx, p = c.player(), d = c.dir(), hx = d.x, hz = d.z, l = Math.hypot(hx, hz) || 1, rx = -hz / l, rz = hx / l;
     for (let k = 1; k <= 8; k++) c.fx.after(k * 0.07, () => {
       const cx = p.pos.x + hx / l * k * 2, cz = p.pos.z + hz / l * k * 2;
       for (let s = -3; s <= 3; s++) this.vis('burst', [cx + rx * s, p.pos.y + 0.5, cz + rz * s, [[0.35, 0.65, 1], [0.8, 0.95, 1]], 6, 3, { glow: false, grav: 8, up: 4, life: 0.8 }]);
-      this.aoe(cx, p.pos.y + 1, cz, 3, 3, 16, null); this.fire.douse(cx, p.pos.y + 0.5, cz, 4); breakSphere(c, cx, p.pos.y + 1, cz, 2.4, id => (TYPE[id] === PLANT && id !== B.WEB) || IS_LEAVES(id));
+      this.aoe(cx, p.pos.y + 1, cz, 3, 6, 16, null); this.fire.douse(cx, p.pos.y + 0.5, cz, 4); breakSphere(c, cx, p.pos.y + 1, cz, 2.4, id => (TYPE[id] === PLANT && id !== B.WEB) || IS_LEAVES(id));
     });
     playSound('sand', 'dig'); playTone(120, 0.8, 'sine', 0.08);
   }

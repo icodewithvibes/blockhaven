@@ -53,6 +53,17 @@
   ]
  },
  {
+  "hero": "Venom",
+  "kit": "spider",
+  "skins": [
+   {
+    "file": "venom-gen.png",
+    "name": "Symbiote",
+    "source": "drawn for Blockhaven"
+   }
+  ]
+ },
+ {
   "hero": "Superman",
   "kit": "kryptonian",
   "skins": [
@@ -144,6 +155,17 @@
     "file": "war-machine-24091631.png",
     "name": "Comics",
     "source": "https://www.minecraftskins.com/skin/24091631/"
+   }
+  ]
+ },
+ {
+  "hero": "Cyborg",
+  "kit": "armor",
+  "skins": [
+   {
+    "file": "cyborg-gen.png",
+    "name": "Titan",
+    "source": "drawn for Blockhaven"
    }
   ]
  },
@@ -248,6 +270,17 @@
   ]
  },
  {
+  "hero": "Shazam",
+  "kit": "thunder",
+  "skins": [
+   {
+    "file": "shazam-gen.png",
+    "name": "Champion",
+    "source": "drawn for Blockhaven"
+   }
+  ]
+ },
+ {
   "hero": "Storm",
   "kit": "storm",
   "skins": [
@@ -333,6 +366,17 @@
   ]
  },
  {
+  "hero": "Killer Frost",
+  "kit": "cryo",
+  "skins": [
+   {
+    "file": "killer-frost-gen.png",
+    "name": "Ice Queen",
+    "source": "drawn for Blockhaven"
+   }
+  ]
+ },
+ {
   "hero": "Nightcrawler",
   "kit": "teleporter",
   "skins": [
@@ -345,6 +389,28 @@
     "file": "nightcrawler-22561979.png",
     "name": "X-Men",
     "source": "https://www.minecraftskins.com/skin/22561979/"
+   }
+  ]
+ },
+ {
+  "hero": "Rick Sanchez",
+  "kit": "teleporter",
+  "skins": [
+   {
+    "file": "rick-sanchez-15728560.png",
+    "name": "Lab Coat",
+    "source": "https://www.minecraftskins.com/skin/15728560/"
+   }
+  ]
+ },
+ {
+  "hero": "Morty Smith",
+  "kit": "none",
+  "skins": [
+   {
+    "file": "morty-smith-24320390.png",
+    "name": "Yellow Shirt",
+    "source": "https://www.minecraftskins.com/skin/24320390/"
    }
   ]
  },
@@ -370,6 +436,28 @@
   ]
  },
  {
+  "hero": "Nightwing",
+  "kit": "gadgets",
+  "skins": [
+   {
+    "file": "nightwing-gen.png",
+    "name": "Blüdhaven",
+    "source": "drawn for Blockhaven"
+   }
+  ]
+ },
+ {
+  "hero": "Robin",
+  "kit": "gadgets",
+  "skins": [
+   {
+    "file": "robin-gen.png",
+    "name": "Boy Wonder",
+    "source": "drawn for Blockhaven"
+   }
+  ]
+ },
+ {
   "hero": "Captain Marvel",
   "kit": "cosmic",
   "skins": [
@@ -382,6 +470,28 @@
     "file": "captain-marvel-24016748.png",
     "name": "The Marvels",
     "source": "https://www.minecraftskins.com/skin/24016748/"
+   }
+  ]
+ },
+ {
+  "hero": "Vision",
+  "kit": "cosmic",
+  "skins": [
+   {
+    "file": "vision-gen.png",
+    "name": "Synthezoid",
+    "source": "drawn for Blockhaven"
+   }
+  ]
+ },
+ {
+  "hero": "Silver Surfer",
+  "kit": "cosmic",
+  "skins": [
+   {
+    "file": "silver-surfer-gen.png",
+    "name": "Herald",
+    "source": "drawn for Blockhaven"
    }
   ]
  },
@@ -414,6 +524,39 @@
     "file": "scarlet-witch-24182679.png",
     "name": "Comics",
     "source": "https://www.minecraftskins.com/skin/24182679/"
+   }
+  ]
+ },
+ {
+  "hero": "Doctor Doom",
+  "kit": "mystic",
+  "skins": [
+   {
+    "file": "doctor-doom-24239962.png",
+    "name": "Latverian Armour",
+    "source": "https://www.minecraftskins.com/skin/24239962/"
+   }
+  ]
+ },
+ {
+  "hero": "Loki",
+  "kit": "mystic",
+  "skins": [
+   {
+    "file": "loki-gen.png",
+    "name": "God of Mischief",
+    "source": "drawn for Blockhaven"
+   }
+  ]
+ },
+ {
+  "hero": "Raven",
+  "kit": "mystic",
+  "skins": [
+   {
+    "file": "raven-gen.png",
+    "name": "Hooded Cloak",
+    "source": "drawn for Blockhaven"
    }
   ]
  },
@@ -487,6 +630,17 @@
   ]
  },
  {
+  "hero": "The Wasp",
+  "kit": "sizeshift",
+  "skins": [
+   {
+    "file": "wasp-gen.png",
+    "name": "Classic",
+    "source": "drawn for Blockhaven"
+   }
+  ]
+ },
+ {
   "hero": "Aquaman",
   "kit": "ocean",
   "skins": [
@@ -499,6 +653,17 @@
     "file": "aquaman-21156536.png",
     "name": "Flashpoint",
     "source": "https://www.minecraftskins.com/skin/21156536/"
+   }
+  ]
+ },
+ {
+  "hero": "Namor",
+  "kit": "ocean",
+  "skins": [
+   {
+    "file": "namor-gen.png",
+    "name": "King of Atlantis",
+    "source": "drawn for Blockhaven"
    }
   ]
  },
