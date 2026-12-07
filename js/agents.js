@@ -322,13 +322,14 @@ class Agent {
       }
       // Big build requests get Opus with more thinking and more steps; everything else runs on Sonnet.
       const heard = (obs.split('You heard:')[1] || '').split('\n').filter(l => l.includes(' said to you: ')).join(' '), big = BIG_BUILD.test(heard), model = this.sys.modelFor(big);
-      this.engaged = !!heard || /talked|called|punched|portaled/.test(reason); // someone wants something: think it through
+      this.engaged = !!heard || /talked|called|punched|portaled|waiting/.test(reason); // someone wants something: think it through
+      const m0 = this.mob(); if (this.engaged && m0) { this.ctx.say(m0, '💭 ...'); this.ctx.netSay(m0.id, '💭 ...'); } // show they heard you right away
       if (this.lastModel && model !== this.lastModel) this.messages = stripThinking(this.messages); // thinking only carries within one model
       this.lastModel = model;
       this.banterTurn = reason.startsWith('banter');
       this.said = false; this.pushUser([{ type: 'text', text: obs }]);
       for (let i = 0; i < (big ? 16 : 8); i++) {
-        if (!this.mob() || !this.sys.canCall()) break;
+        if (!this.mob() || !this.sys.canCall(this.engaged)) break;
         const res = await this.sys.call(this.id, this.messages, model, big);
         this.messages.push({ role: 'assistant', content: res.content });
         if (res.stop_reason !== 'tool_use') {
@@ -348,7 +349,10 @@ class Agent {
     } catch (e) {
       this.messages = []; // a broken exchange can't be continued; start clean next time
       this.sys.fail(e);
-    } finally { this.busy = false; this.nextT = 22 + Math.random() * 14; this.sys.saveConvo(this); }
+    } finally {
+      this.busy = false; this.nextT = this.engaged ? 7 + Math.random() * 5 : 15 + Math.random() * 9; this.sys.saveConvo(this); // after helping you they follow up fast
+      if (!this.wake && this.inbox.some(h => h.direct)) this.wake = 'the player talked to you while you were busy and is waiting for your answer'; // never leave a question hanging
+    }
   }
   // ---- run_commands: a little command language for building and messing with the world live ----
   async runScript(lines) {
@@ -421,7 +425,7 @@ class Agent {
           case 'tp': { if (!pl) throw new Error('no player here'); const [x, y, z] = xyz(a, 0); near(x, z); ctx.act(pl.id, 'tp', { p: [x + 0.5, y, z + 0.5] }); ctx.portalFx(pp.x, pp.y, pp.z); ctx.portalFx(x + 0.5, y, z + 0.5); break; }
           case 'time': { const w = String(a[0] || '').toLowerCase(), t = { day: 0.3, noon: 0.5, night: 0.75, midnight: 0.0 }[w] ?? evalNum(w); if (!Number.isFinite(t)) throw new Error('time is day, noon, night, midnight or 0-1'); ctx.setTime(((t % 1) + 1) % 1); break; }
           case 'fx': { const [x, y, z] = a.length >= 4 ? xyz(a, 1) : [me.x, me.y + 1, me.z]; ctx.fxAt(x, y, z, String(a[0] || 'sparks')); break; }
-          case 'say': this.said = true; this.speak(a.join(' ').replace(/^"|"$/g, '')); await sleep(300); break;
+          case 'say': this.said = true; this.speak(a.join(' ').replace(/^"|"$/g, '')); await sleep(100); break;
           case 'wait': await sleep(clamp(evalNum(a[0] || '1'), 0.1, 10) * 1000); break;
           default: throw new Error(`unknown command "${cmd}"`);
         }
@@ -453,12 +457,12 @@ class Agent {
   async exec(name, a) {
     const ctx = this.ctx, m = this.mob(); if (!m) return 'you are not here';
     switch (name) {
-      case 'say': this.said = true; this.speak(a.text); await sleep(400 + String(a.text).length * 25); return 'said';
+      case 'say': this.said = true; this.speak(a.text); await sleep(120); return 'said'; // the bubble stays up; don't stall the next step
       case 'walk_to': return this.waitCmd(m, { kind: 'walk', x: +a.x, z: +a.z, run: !!a.run }, 32);
       case 'go_to': { const e = this.resolve(a.target); if (!e) return 'no such target'; return this.waitCmd(m, { kind: 'walk', x: e.pos.x, z: e.pos.z, run: !!a.run, stop: 1.8 }, 32); }
       case 'follow': { const e = this.resolve(a.target); if (!e) return 'no such target'; const s = clamp(a.seconds, 2, 30); return this.waitCmd(m, { kind: 'follow', target: () => this.resolve(a.target), dur: s }, s + 2); }
       case 'look_at': { const e = this.resolve(a.target); if (!e) return 'no such target'; return this.waitCmd(m, { kind: 'face', x: e.pos.x, z: e.pos.z }, 2); }
-      case 'emote': { const k = EMOTES.includes(a.kind) ? a.kind : 'shrug'; m.react = { kind: k === 'nod' || k === 'headshake' ? k : k, t: 0, dur: 1.6 }; await sleep(1200); return 'done'; }
+      case 'emote': { const k = EMOTES.includes(a.kind) ? a.kind : 'shrug'; m.react = { kind: k === 'nod' || k === 'headshake' ? k : k, t: 0, dur: 1.6 }; await sleep(300); return 'done'; }
       case 'portal_jump': {
         const cx = this.sys.home() ? 0 : m.pos.x, cz = this.sys.home() ? 0 : m.pos.z, x = clamp(a.x, cx - 80, cx + 80), z = clamp(a.z, cz - 80, cz + 80), y = ctx.groundY(x, z);
         ctx.portalFx(m.pos.x, m.pos.y, m.pos.z); await sleep(350); m.pos.set(x + 0.5, y + 1.05, z + 0.5); m.vel.set(0, 0, 0); ctx.portalFx(m.pos.x, m.pos.y, m.pos.z);
@@ -711,7 +715,9 @@ export class Agents {
     this.recent.push(`${who}: "${text}"`); if (this.recent.length > 60) this.recent.shift();
     const el = this.logEl; if (!el) return; const d = document.createElement('div'); d.className = 'rmLine ' + who.toLowerCase(); d.textContent = `${who}: ${text}`; el.appendChild(d); while (el.children.length > 8) el.firstChild.remove(); el.scrollTop = 1e9;
   }
-  canCall() { if (this.calls >= this.cfg.cap) { if (!this.capWarned) { this.capWarned = true; this.ctx.toast(`Rick & Morty hit this session's limit of ${this.cfg.cap} Claude calls (Settings to change).`); } return false; } return true; }
+  // The limit counts per hour and only stops their idle chatter: when you ask for something they always answer.
+  canCall(asked) { const now = performance.now(); if (!this.capT || now - this.capT > 3600e3) { this.capT = now; this.calls = 0; this.capWarned = false; }
+    if (asked) return this.calls < this.cfg.cap * 5; if (this.calls >= this.cfg.cap) { if (!this.capWarned) { this.capWarned = true; this.ctx.toast(`Rick & Morty hit the hourly limit of ${this.cfg.cap} idle Claude calls. They still answer when you talk to them.`); } return false; } return true; }
   // Load the official Anthropic SDK in the browser only when a key is set (nothing is downloaded otherwise).
   async client() {
     const ck = this.ownKey || (PROXY_URL ? 'proxy' : this.cfg.key); if (!ck) return null;
@@ -758,7 +764,7 @@ export class Agents {
     const params = {
       model, max_tokens: big ? 8192 : 4096, system: WORLD + '\n\n' + PERSONA[id] + '\n\n' + IDENTITY[id], tools: TOOLS, messages,
       thinking: { type: 'adaptive' }, // they think before acting (more when it matters)
-      output_config: { effort: big || (this.agents[id] && this.agents[id].engaged) ? 'medium' : 'low' }, // idle moments stay quick; requests and big builds get real planning
+      output_config: { effort: big ? 'medium' : 'low' }, // fast answers; only big builds get longer planning
       cache_control: { type: 'ephemeral' },     // the system prompt + tools + history are reused every call
     };
     // Opus/Sonnet: if a safety check declines a turn, the API retries it on a fallback model instead of stopping.
@@ -799,7 +805,7 @@ export class Agents {
       const a = this.agents[k], direct = who.includes(k), m = this.ctx.findMob(k), q = this.players().find(x => x.id === from.id);
       const far = direct && (!m || !q || q.pos.distanceTo(m.pos) > 40);
       a.hear(far ? `${from.name} (calling you on your phone from far away)` : from.name, text, direct); if (direct) a.focus = from.id;
-      if (far) { this.companions.add(k); this.saveWith(); } // they come to whoever called: portal in next to them (update / netTick / the spawner do the trip)
+      if (far) { this.companions.add(k); this.saveWith(); this.ctx.spawnSoon && this.ctx.spawnSoon(); } // they come to whoever called: portal in next to them (update / netTick / the spawner do the trip)
       if (direct && this.live) { if (a.busy) { a.interrupt(from.name); continue; } a.nextT = 0; a.wake = far ? `${from.name} just called you on your phone, so you portaled in next to them. Answer and do what they asked.` : 'the player just talked to you'; }
     }
   }

@@ -52,7 +52,7 @@ const $ = id => document.getElementById(id);
 
 // ---------------- Renderer & scene ----------------
 const canvas = $('game');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'default' });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' });
 renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
 renderer.setPixelRatio(1);
 renderer.info.autoReset = false;
@@ -1218,6 +1218,7 @@ const agents = new Agents({
   },
   playerInfo: playerInfoText, guide: guideText, findPlace: describeSpot, travel: travelTo,
   makeDim: d => makeDim(d), dimByName: n => dimByName(n), dimInfo: id => DIMS[id],
+  spawnSoon: () => { mobs.spawnT = Math.min(mobs.spawnT || 0, 0.2); }, // a phone call: they show up right away
   online: () => net.online,
   players: () => {
     const out = G.state !== 'title' && G.world ? [{ id: 'me', name: settings.name || 'Player', pos: G.player.pos, health: G.player.health ?? 20, isPlayer: true }] : [];
@@ -2220,13 +2221,23 @@ function renderBars() {
 
 // ---------------- Main loop ----------------
 let last = performance.now(), lastFrame = 0, fpsAcc = 0, fpsN = 0, fpsShown = 0;
-function frame(now) {
-  requestAnimationFrame(frame);
-  const cap = settings.fpsCap;
-  if (cap && now - lastFrame < 1000 / cap - 2) return;
-  lastFrame = now;
+// Online, from a covered or minimized window the browser draws only ~1 frame a second, and the whole world you
+// host (creatures, Rick and Morty, friends' requests) would crawl at a twentieth of real time. A worker timer keeps
+// the game running at 20 ticks a second whenever the screen stops drawing; those ticks skip drawing (nobody sees it).
+let rafAt = 0;
+try {
+  const tick = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 50)'], { type: 'text/javascript' })));
+  tick.onmessage = () => { const now = performance.now(); if (net.online && G.world && now - rafAt > 250) frame(now, true); };
+} catch { }
+function frame(now, bg) {
+  if (!bg) {
+    requestAnimationFrame(frame); rafAt = now;
+    const cap = settings.fpsCap;
+    if (cap && now - lastFrame < 1000 / cap - 2) return;
+    lastFrame = now;
+  }
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
-  fpsAcc += dt; fpsN++;
+  if (!bg) { fpsAcc += dt; fpsN++; }
   if (fpsAcc >= 0.5) { fpsShown = Math.round(fpsN / fpsAcc); fpsAcc = 0; fpsN = 0; dynResolution(0.5); }
 
   const w = G.world;
@@ -2316,7 +2327,7 @@ function frame(now) {
   if (shakeAmt > 0.001) { const t = (G.shT = (G.shT || 0) + dt), a = shakeAmt * (G.camMode === 0 ? 0.14 : 0.2); camera.position.x += (Math.sin(t * 43) * 0.6 + Math.sin(t * 77 + 2) * 0.4) * a; camera.position.y += (Math.sin(t * 51 + 1) * 0.6 + Math.sin(t * 89) * 0.4) * a; camera.rotation.z += Math.sin(t * 37) * shakeAmt * 0.025; shakeAmt *= Math.pow(0.02, dt); }
   high.update(dt, camera);
   renderer.info.reset();
-  if (post) {
+  if (bg) { /* not drawn */ } else if (post) {
     const sd = mats.shared.uSunDir.value, under = p.headInWater;
     const sunUp = Math.max(0, Math.min(1, sunDirV.y * 5));
     sunShadow.update(scene, p.pos, sunDirV, under ? 0 : sunUp);
@@ -2329,7 +2340,7 @@ function frame(now) {
     // Too slow? Drop back to plain graphics automatically.
     if (fpsShown && fpsShown < 24 && G.state === 'playing' && dynScale <= DYN_MIN + 0.01) { gfxLowT += dt; /* only once lower resolution alone couldn't keep it smooth */ if (gfxLowT > 6) { settings.gfx = 'fancy'; saveSettings(); applyGfx(); toast('Shaders turned off to keep the game smooth (Settings → Graphics)'); } } else gfxLowT = Math.max(0, gfxLowT - dt);
   } else renderer.render(scene, camera);
-  if (G.camMode === 0 && G.state === 'playing' && !cutscene.active) {
+  if (bg) { /* not drawn */ } else if (G.camMode === 0 && G.state === 'playing' && !cutscene.active) {
     updateHand(dt);
     renderer.autoClear = false; renderer.clearDepth(); renderer.render(handScene, handCam); renderer.autoClear = true;
   } else fpGlow(null, dt);
