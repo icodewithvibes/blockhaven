@@ -22,6 +22,7 @@ import { Sky } from './sky.js';
 import { SunShadow, Post } from './post.js';
 import { BossManager, BOSS_INFO } from './bosses.js';
 import { DomainRift } from './domain.js';
+import { FlightSmash } from './smash.js';
 import { Watchers } from './watchers.js';
 import { Ambient } from './ambient.js';
 import { Pad, glyph } from './gamepad.js';
@@ -225,6 +226,10 @@ function setOverlay(name, on) {
 }
 function clearOverlays() { for (const el of Object.values(ovEls)) el.classList.remove('on', 'pulse'); }
 const powers = new Powers(powerCtx);
+// Flying heroes with enough force smash through walls and dive through the ground (js/smash.js).
+const smash = new FlightSmash({ player: () => G.player, world: () => G.world, powers, dim: () => G.dim, survival: () => G.mode === 'survival', fx,
+  setBlock: (x, y, z, id) => powerCtx.setBlock(x, y, z, id), debris: (...a) => powerCtx.debris(...a), shake: a => powerCtx.shake(a), fovKick: a => { G.fovKick = Math.max(G.fovKick, a); },
+  drops: (id, x, y, z) => { const held = heldItemId(); if (!surv.mineInfo(id, held).drops) return; for (const [d, n] of surv.drops(id, held)) { const left = G.inv.add(d, n); if (left) mobs.dropItem(d, left, x + 0.5, y + 0.6, z + 0.5, true); } } });
 const arena = new Arena({
   net: { get online() { return net.online; }, get role() { return net.role; }, get myId() { return net.myId; }, sendCustom: m => net.sendCustom(m) },
   me: () => G.player, myName: () => settings.name || 'Player', remotes: () => G.remotes, scene, fx, camera, powers,
@@ -2369,6 +2374,7 @@ function frame(now, bg) {
       rocketThrust(dt, input); reentry(dt);
       powers.update(dt, input);
       combat.update(dt);
+      if (!inSpace && !ufos.aboard && !junk.aboard && !G.riding) smash.update(dt, input);
       if (!inSpace && !ufos.aboard && !junk.aboard && !(G.riding && updateRiding(dt, input))) p.update(dt, w, input, G.mode === 'survival');
       // Falling out of the world (not in space: Junkhalo and Emberwake sit far below y 0 out there).
       if (!inSpace && p.pos.y < -40) { if (G.mode === 'survival') damage(100); else { p.pos.y = H; p.vel.set(0, 0, 0); } }
@@ -2466,6 +2472,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) saveW
 
 // Debug handle for testing from the console.
 window.__bh = { G, net, settings, scene, camera, renderer, combat, debris };
+window.__bh.smash = smash;
 
 // ---------------- Classic look: pixel hearts, dirt menus, splash text ----------------
 const HEART = (() => {
