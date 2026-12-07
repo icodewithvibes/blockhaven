@@ -1,6 +1,9 @@
 // Online play over WebRTC (PeerJS). One player hosts; friends join with a 5-letter code.
 // The host owns the world: it sends the seed + all block edits and relays everything.
 const PREFIX = 'blockhaven-v1-';
+// Bump when multiplayer changes, so a player on an old copy of the page is told to reload (a stale tab breaks things quietly).
+export const NET_VERSION = 3;
+const OLD_MSG = n => `${n} is on a different version of the game. Everyone should reload the page (Ctrl+Shift+R) to get the latest.`;
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 function loadLib() {
@@ -103,7 +106,8 @@ export class Net {
         const w = this.h.getWorldInfo();
         const players = [{ id: 'host', ...this.h.getProfile(), st: this.h.getState() }];
         for (const [cid, c] of this.clients) players.push({ id: cid, name: c.name, skin: c.skin, slim: c.slim, st: c.st });
-        conn.send({ t: 'welcome', id, seed: w.seed, mode: w.mode, time: w.time, players });
+        if (m.v !== NET_VERSION) { this.h.chat(null, OLD_MSG(name)); if (m.v == null) conn.send({ t: 'chat', name: null, text: OLD_MSG('Your game') }); } // an old client can't check for itself
+        conn.send({ t: 'welcome', id, seed: w.seed, mode: w.mode, time: w.time, players, v: NET_VERSION });
         // Block edits for every world (Earth and each planet), so whoever flies anywhere already has them.
         for (const [d, edits] of Object.entries(w.dims || { earth: w.edits })) for (let i = 0; i < edits.length; i += 4000) conn.send({ t: 'edits', d, e: edits.slice(i, i + 4000) });
         conn.send({ t: 'ready' });
@@ -161,7 +165,7 @@ export class Net {
         conn.on('open', () => {
           clearTimeout(to);
           this.hostConn = conn; this.role = 'client'; this.code = code; this.myId = this.peer.id; watchRelay(conn);
-          conn.send({ t: 'hello', ...this.h.getProfile() });
+          conn.send({ t: 'hello', ...this.h.getProfile(), v: NET_VERSION });
           res();
         });
         conn.on('data', m => this.onClientData(m));
@@ -173,7 +177,7 @@ export class Net {
 
   onClientData(m) {
     switch (m.t) {
-      case 'welcome': this.h.onWelcome(m); break;
+      case 'welcome': this.h.onWelcome(m); if (m.v !== NET_VERSION) setTimeout(() => this.h.chat(null, OLD_MSG('The host')), 4000); break;
       case 'edits': this.h.onEdits(m.e, m.d || 'earth'); break;
       case 'ready': this.h.onReady(); break;
       case 'join': this.h.addRemote(m.id, m.name, m.skin, m.slim); this.h.chat(null, `${m.name} joined the game`); break;
