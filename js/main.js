@@ -1966,11 +1966,11 @@ function updateCamera() {
     const sign = G.camMode === 1 || (G.camMode === 2 && combat.target) ? -1 : 1;
     let d = 0;
     while (d < 4) { const nx = tmpV.x + dirV.x * sign * (d + 0.3), ny = tmpV.y + dirV.y * sign * (d + 0.3), nz = tmpV.z + dirV.z * sign * (d + 0.3); if (G.world.isSolid(Math.floor(nx), Math.floor(ny), Math.floor(nz))) break; d += 0.1; }
-    camera.position.set(tmpV.x + dirV.x * sign * d, tmpV.y + dirV.y * sign * d, tmpV.z + dirV.z * sign * d);
-    if (sign < 0 && combat.shoulder > 0.01) { const sh = combat.shoulder * Math.min(1, d / 2); camera.position.x += Math.cos(p.yaw) * 0.85 * sh; camera.position.z -= Math.sin(p.yaw) * 0.85 * sh; camera.position.y += 0.3 * sh; }
     // Pull in at once when something's behind you, but ease back out (no popping in and out in fights).
     if (!(G.camD >= 0) || d < G.camD) G.camD = d; else G.camD += (d - G.camD) * 0.12;
     d = G.camD;
+    camera.position.set(tmpV.x + dirV.x * sign * d, tmpV.y + dirV.y * sign * d, tmpV.z + dirV.z * sign * d);
+    if (sign < 0 && combat.shoulder > 0.01) { const sh = combat.shoulder * Math.min(1, d / 2); camera.position.x += Math.cos(p.yaw) * 0.85 * sh; camera.position.z -= Math.sin(p.yaw) * 0.85 * sh; camera.position.y += 0.3 * sh; }
     if (sign > 0) camera.rotation.set(-p.pitch, p.yaw + Math.PI, 0);
   }
   G.fovKick = Math.min(24, G.fovKick * 0.94);
