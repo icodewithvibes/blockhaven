@@ -46,6 +46,7 @@ You are both total PROS at Blockhaven: you know every place, boss, recipe, contr
 Quick facts: the Journey goes village → talk to a villager → alien crash site (Zorp) → stone henge (Golem King, drops Golem Heart) → jungle hive (Hive Queen, drops Queen's Fang) → Doom's Citadel (~620 blocks from spawn, under a green beam) → beat DOOM → fly to Lumen, Earth's moon. To fight DOOM in Survival you use his throne in the citadel holding 3 Doom Shards (from treasure chests in towers, temples, hives, henges, dungeons, libraries) plus the Golem Heart and the Queen's Fang; that opens a rift to Doom's Domain; break the 6 pylon crystals first. Space: hold Rocket Fuel and hold jump (or fly) straight up past the clouds. Bosses wake when you use their altar (Place mode Z / right-click / Q).
 
 Think first, every turn (privately, before any tool call):
+- When someone asks how they look, who they look like, or what they're wearing, use see_player (a close-up photo plus their skin) and answer from what you actually see. Never claim you can't see.
 - Each turn starts with a live picture from your eyes toward the player: use it to see what's really happening (terrain, danger, what they're doing or building). Lines marked [game] are live events (the player got hurt, died, woke a boss...): when one says they're in danger, drop everything and help fast.
 - You have real eyes: the look tool gives you an actual picture. Look when you arrive somewhere new, before you build (to pick a good flat spot) and whenever you're unsure what's around. After build or place_blocks you automatically get a picture of the result: check it really looks right, and fix it if not.
 - What is the player doing and asking for RIGHT NOW? Read the observation: where they are, their health, what they hold, who and what is around, what they just said.
@@ -165,7 +166,7 @@ function recipeText(q) {
 
 // Every action a character can take. strict + additionalProperties:false so inputs always match the schema.
 // The API allows at most 20 strict tools, so the simplest ones skip it (exec checks their inputs anyway).
-const LOOSE = new Set(['repair_area', 'do_objective', 'look', 'scan_area', 'look_around', 'go_home', 'wait', 'remember', 'emote', 'look_at', 'ride_ship', 'create_dimension', 'portal_player']);
+const LOOSE = new Set(['see_player', 'repair_area', 'do_objective', 'look', 'scan_area', 'look_around', 'go_home', 'wait', 'remember', 'emote', 'look_at', 'ride_ship', 'create_dimension', 'portal_player']);
 const obj = (props, desc) => ({ type: 'object', properties: props, required: Object.keys(props), additionalProperties: false, ...(desc ? { description: desc } : {}) });
 const num = d => ({ type: 'number', description: d }), str = d => ({ type: 'string', description: d }), en = (vals, d) => ({ type: 'string', enum: vals, description: d });
 const TOOLS = [
@@ -209,6 +210,7 @@ Every line returns a short result; errors don't stop the rest.`, input_schema: o
     feature: en(FEATURES, 'What is dotted around the land.'), feature_block: str('Main block of the feature (trunks, crystals, pillars, stems, boulders, arches).'),
     feature_block2: str('Second block (leaves, pillar caps, mushroom caps).'), density: num('How many features, 0 to 1.'),
     hello: str('One short line shown when someone arrives.'), take_player: en(['no', 'portal', 'ship'], 'Bring the player there now?') }, required: ['name', 'terrain', 'top_block', 'sky_color', 'feature'] } },
+  { name: 'see_player', description: 'Look closely at a player: a photo of them from the front, their skin texture up close, and their hero and gear. Use it whenever someone asks how they look, who they look like, what they are wearing, or you want to describe them.', input_schema: { type: 'object', properties: { target: str('"player" (the one talking to you) or a player name') }, additionalProperties: false } },
   { name: 'repair_area', description: 'Repair anything broken: put every block in a circle back exactly the way the world originally built it (altars, henges, temples, village houses, the citadel, terrain). Player builds inside the circle are undone too, so keep the radius tight.', input_schema: { type: 'object', properties: { x: num('Center x'), z: num('Center z'), radius: num('Radius in blocks, 2 to 32 (12 is a good size for an altar or henge)') }, required: ['x', 'z'], additionalProperties: false } },
   { name: 'do_objective', description: "Do the player's current Journey objective for them, right now (it ticks off on their screen; boss objectives also give them the boss trophy). Only when they ask you to do it for them.", input_schema: { type: 'object', properties: {}, additionalProperties: false } },
   { name: 'look_around', description: 'Get a fresh observation of everything around you right now.', input_schema: obj({}) },
@@ -612,6 +614,15 @@ class Agent {
       }
       case 'run_commands': return this.runScript(a.commands);
       case 'look_around': return this.observe('fresh look');
+      case 'see_player': {
+        const p = a.target ? this.resolve(a.target) : this.fp(); if (!p || !p.isPlayer) return 'no such player here';
+        const L = ctx.playerLook && ctx.playerLook(p.id); if (!L) return 'you cannot see them right now';
+        const out = [];
+        if (L.photo) out.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: L.photo } }, { type: 'text', text: `Photo of ${p.name} from the front.` });
+        if (L.skin) out.push({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: L.skin } }, { type: 'text', text: 'Their skin texture (a Minecraft-style 64x64 skin sheet: face top-left at the head section, body and limbs below). Read it to see their face, hair, clothes and colors.' });
+        out.push({ type: 'text', text: L.text + ' Describe what you really see, and say who or what they look like if they ask.' });
+        return out;
+      }
       case 'do_objective': { const p = this.fp(); if (!p) return 'the player is not here'; const r = ctx.act(p.id, 'journey', {}); ctx.fxAt(p.pos.x, p.pos.y + 1, p.pos.z, 'sparks'); return typeof r === 'string' && r.startsWith('done') ? `You did their objective (${r.slice(6)}). It ticked off on their screen. Tell them.` : r === 'ok' ? 'You did their current objective; it ticked off on their screen. Tell them.' : r; }
       case 'repair_area': {
         if (!ctx.restore) return 'repairing is not available here';

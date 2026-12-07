@@ -653,7 +653,7 @@ function updateRiding(dt, input) {
 function clearRemotes() { for (const id of [...G.remotes.keys()]) removeRemote(id); }
 async function applyRemoteSkin(r, skin, slim) {
   if (typeof skin !== 'string' || !skin.startsWith('data:image/') || skin.length > 400000) return;
-  try { const img = await loadImage(skin); const p = processSkin(img); r.model.setSkin(p.canvas, !!slim); } catch { }
+  try { const img = await loadImage(skin); const p = processSkin(img); r.model.setSkin(p.canvas, !!slim); r.skinCanvas = p.canvas; } catch { }
 }
 
 // ---------------- World lifecycle ----------------
@@ -1163,6 +1163,18 @@ function restoreArea(cx, cz, r) {
 }
 // Something happened to me that Rick and Morty should react to right away (the host runs them).
 function reportEvent(text, urgent) { if (net.online && net.role !== 'host') net.sendCustom({ t: 'rmev', text, urgent: !!urgent }); else agents.gameEvent(text, urgent); }
+// What a player looks like: a photo of them from the front, their skin texture blown up, and their gear.
+function playerLook(pid) {
+  const me = pid === 'me', r = me ? null : G.remotes.get(pid); if (!me && !r) return null;
+  const pos = me ? G.player.pos : r.pos, yaw = me ? G.player.yaw : r.yaw || 0, fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+  const photo = agentView({ x: pos.x + fx * 3.2, y: pos.y + 1.7, z: pos.z + fz * 3.2 }, { x: pos.x, y: pos.y + 1, z: pos.z });
+  const sk = me ? mySkin.canvas : r.skinCanvas; let skin = null;
+  if (sk) { try { const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'); g.imageSmoothingEnabled = false; g.drawImage(sk, 0, 0, 256, 256 * sk.height / sk.width); skin = c.toDataURL('image/png').split(',')[1]; } catch { } }
+  let text;
+  if (me) { const held = G.inv.selected(), kit = KITS[settings.power]; text = `${settings.name || 'Player'}: hero powers ${kit && settings.power !== 'none' ? kit.name : 'none'}, holding ${held ? nameOf(held.id) : 'nothing'}${G.mask ? ", wearing Doom's Mask" : ''}${mySkin.dataURL ? ', custom skin' : ', default skin'}.`; }
+  else text = `${r.name}${r.skinCanvas ? ', custom skin' : ', default skin'}.`;
+  return { photo, skin, text };
+}
 function journeyStepDone(s, next) {
   const o = { title: s.title, next: next ? next.title : '' };
   if (net.online && net.role !== 'host') net.sendCustom({ t: 'jstep', ...o }); else agents.stepDone(settings.name || 'The player', 'me', o.title, o.next);
@@ -1250,6 +1262,7 @@ const agents = new Agents({
   makeDim: d => makeDim(d), dimByName: n => dimByName(n), dimInfo: id => DIMS[id],
   view: (from, at, m) => agentView(from, at, m && m.root),
   restore: (x, z, r) => restoreArea(x, z, r),
+  playerLook: pid => playerLook(pid),
   spawnSoon: () => { mobs.spawnT = Math.min(mobs.spawnT || 0, 0.2); }, // a phone call: they show up right away
   online: () => net.online,
   players: () => {
@@ -2586,12 +2599,20 @@ const bubbles = [], tmpB = new THREE.Vector3();
 // sent to Claude as an image. Rendered into a small offscreen target, so the player's screen never flickers.
 const EYE_W = 640, EYE_H = 384, eyeRT = new THREE.WebGLRenderTarget(EYE_W, EYE_H), eyeCam = new THREE.PerspectiveCamera(75, EYE_W / EYE_H, 0.1, 300);
 const eyeCan = document.createElement('canvas'); eyeCan.width = EYE_W; eyeCan.height = EYE_H; const eyeCtx = eyeCan.getContext('2d'), eyePx = new Uint8Array(EYE_W * EYE_H * 4);
+// The world only gets drawn near this computer's player: build the ground around wherever an agent is looking.
+function meshAround(x, z, R = 2) {
+  const w = G.world; if (!w || !w.buildMesh) return; const cx = Math.floor(x / CS), cz = Math.floor(z / CS); let budget = 40;
+  for (let dz = -R - 1; dz <= R + 1; dz++) for (let dx = -R - 1; dx <= R + 1; dx++) if (!w.chunks.has(w.key(cx + dx, cz + dz)) && budget-- > 0) w.generate(cx + dx, cz + dz);
+  for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) { const ch = w.chunks.get(w.key(cx + dx, cz + dz)); if (ch && (!ch.mesh || ch.dirty) && w.canMesh(ch) && budget-- > 0) w.buildMesh(ch); }
+}
 function agentView(from, at, hide) {
   try {
+    meshAround(at.x, at.z); if (Math.hypot(from.x - at.x, from.z - at.z) > 24) meshAround(from.x, from.z, 1);
+    const lmv = localModel.root.visible; localModel.root.visible = G.state === 'playing'; // you're visible to them even in first person
     eyeCam.position.set(from.x, from.y, from.z); eyeCam.lookAt(at.x, at.y, at.z); eyeCam.updateMatrixWorld();
     const was = hide && hide.visible; if (hide) hide.visible = false;
     const prev = renderer.getRenderTarget(); renderer.setRenderTarget(eyeRT); renderer.clear(); renderer.render(scene, eyeCam); renderer.readRenderTargetPixels(eyeRT, 0, 0, EYE_W, EYE_H, eyePx); renderer.setRenderTarget(prev);
-    if (hide) hide.visible = was;
+    if (hide) hide.visible = was; localModel.root.visible = lmv;
     const img = eyeCtx.createImageData(EYE_W, EYE_H), row = EYE_W * 4;
     for (let y = 0; y < EYE_H; y++) img.data.set(eyePx.subarray((EYE_H - 1 - y) * row, (EYE_H - y) * row), y * row); // GL rows run bottom-up
     eyeCtx.putImageData(img, 0, 0);
