@@ -600,7 +600,7 @@ export class Agents {
   }
   // ---- multiplayer: who runs Rick / Morty ----
   // a.w is the world they're in. Whoever leads that world (runs its mobs) also runs them. Everyone knows a.w.
-  runs(k) { const a = this.agents[k]; if (!this.ctx.online()) return true; if (!a.w) { if (!this.with(k)) a.w = 'rick'; else if (this.ctx.isHost()) a.w = this.ctx.dim(); } /* everyone knows they start at home on Junkhalo */ return !!a.w && a.w === this.ctx.dim() && this.ctx.isLead(); }
+  runs(k) { const a = this.agents[k]; if (!this.ctx.online()) return true; if (!a.w) a.w = this.with(k) && this.ctx.isHost() ? this.ctx.dim() : 'rick'; /* everyone knows they start at home on Junkhalo (a friend's old "travelling with me" note can't move them in someone else's game) */ return !!a.w && a.w === this.ctx.dim() && this.ctx.isLead(); }
   resetNet() { for (const a of Object.values(this.agents)) { a.w = null; a.focus = 'me'; a.lostT = 0; } } // new online game: learn where they are
   absId(f) { return f === 'me' ? this.ctx.myId() : f; }
   relId(f) { return f === this.ctx.myId() ? 'me' : f; }
