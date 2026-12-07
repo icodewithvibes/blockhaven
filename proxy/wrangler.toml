@@ -4,8 +4,8 @@ name = "blockhaven-rm"
 main = "worker.js"
 compatibility_date = "2026-11-01"
 
-# 20 Claude calls per minute per player (by IP). Free on Workers.
+# 60 Claude calls per minute per player (by IP): one Rick or Morty reply can take several calls. Free on Workers.
 [[ratelimits]]
 name = "PER_IP"
 namespace_id = "1001"
-simple = { limit = 20, period = 60 }
+simple = { limit = 60, period = 60 }

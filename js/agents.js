@@ -423,10 +423,16 @@ class Agent {
   // ---- no key: a small scripted brain ----
   offline(dt) {
     const m = this.mob(), ctx = this.ctx; if (!m || this.busy) return;
+    // Claude is only briefly unavailable (busy or a network hiccup): don't fake it with canned lines. Keep what you
+    // said; the real Rick or Morty answers it as soon as Claude is back. One short "hang on" so it isn't silent.
+    if (this.sys.briefOutage()) {
+      if (this.inbox.some(h => h.direct) && !this.holdSaid) { this.holdSaid = true; this.speak(this.id === 'rick' ? 'Hold on, my brain\'s buffering. *burp* Give me a sec.' : 'O-one sec, I\'m thinking!'); }
+      return;
+    }
     if (this.inbox.some(h => h.direct)) {
       this.inbox.splice(0); this.busy = true;
       setTimeout(() => { this.speak(pick(REPLY[this.id])); this.busy = false;
-        if (!this.sys.hinted && this.id === 'rick') { this.sys.hinted = true; setTimeout(() => this.speak('Want me ACTUALLY smart? Put a Claude API key in Settings. Then you get the real me.'), 2600); } }, 700);
+        if (!this.sys.hinted && this.id === 'rick' && !PROXY_URL) { this.sys.hinted = true; setTimeout(() => this.speak('Want me ACTUALLY smart? Put a Claude API key in Settings. Then you get the real me.'), 2600); } }, 700);
       return;
     }
     this.inbox.splice(0);
@@ -463,6 +469,7 @@ export class Agents {
   get ownKey() { return this.cfg.key && this.cfg.key.startsWith('sk-ant-api') && !this.keyBad ? this.cfg.key : ''; }
   get proxy() { return !this.ownKey && !!PROXY_URL; }
   get live() { return (!!this.cfg.key || this.proxy) && this.failT <= 0; }
+  briefOutage() { return (!!this.cfg.key || this.proxy) && this.failT > 0 && this.failT < 1e8; }
   memory(id) { try { return (JSON.parse(localStorage.getItem(MEM) || '{}')[id] || []); } catch { return []; } }
   remember(id, note) { let all = {}; try { all = JSON.parse(localStorage.getItem(MEM) || '{}'); } catch { } all[id] = [...(all[id] || []), note].slice(-20); localStorage.setItem(MEM, JSON.stringify(all)); }
   log(who, text, netWho = who, except) {
@@ -500,8 +507,8 @@ export class Agents {
       this.keyBad = true; this._c = null; this.failT = 0; this.ctx.toast('Your Claude key was rejected, so Rick and Morty use the game\'s built-in Claude.'); this.status('Your key was rejected; using the built-in server. Forget it or load a working key.');
     } else if (S && e instanceof S.AuthenticationError) { this.failT = 1e9; this.ctx.toast('Claude rejected the API key. Check it in Settings.'); this.status('Key rejected (401). Check it and save again.'); }
     else if (S && e instanceof S.PermissionDeniedError) { this.failT = 1e9; this.ctx.toast('That API key is not allowed to use this model.'); this.status('Permission denied for ' + this.cfg.model); }
-    else if (S && e instanceof S.RateLimitError) { this.failT = 30; this.status('Rate limited; trying again in 30s.'); }
-    else if (S && e instanceof S.APIError) { this.failT = 20; this.status(`Claude API error ${e.status}: ${e.message}`.slice(0, 160)); if (e.status === 400 && /credit/i.test(e.message)) this.ctx.toast('Your Claude Console account is out of credits.'); }
+    else if (S && e instanceof S.RateLimitError) { this.failT = 8; this.status('Busy for a moment; trying again in a few seconds.'); }
+    else if (S && e instanceof S.APIError) { this.failT = 10; this.status(`Claude API error ${e.status}: ${e.message}`.slice(0, 160)); if (e.status === 400 && /credit/i.test(e.message)) this.ctx.toast('Your Claude Console account is out of credits.'); }
     else {
       this.failT = 20; this.status('Could not reach Claude: ' + (e && e.message || e));
       // Usually a school or work network blocking esm.sh or workers.dev: say so once, instead of quietly going dumb.
@@ -546,6 +553,7 @@ export class Agents {
       }
       if (!this.live) { a.offline(dt); continue; }
       if (a.busy) continue;
+      if (a.holdSaid) { a.holdSaid = false; if (!a.wake && a.inbox.some(h => h.direct)) a.wake = 'the player talked to you a moment ago and is waiting for your answer'; } // Claude is back: answer what was missed
       const near = !!p && p.pos.distanceTo(m.pos) < 64;
       if (a.wake) { const r = a.wake; a.wake = null; a.turn(r); continue; }
       if (!this.cfg.auto || !near || this.ctx.paused()) continue;
