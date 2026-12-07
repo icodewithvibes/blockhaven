@@ -19,7 +19,8 @@ export const AI_MODELS = [
   ['claude-haiku-5-5', 'Claude Haiku 5.5 (cheapest)'],
 ];
 const STORE = 'bh_claude', MEM = 'bh_claude_mem', WITH = 'bh_rm_with';
-const SDK_URL = 'https://esm.sh/@anthropic-ai/sdk';
+// The official Anthropic SDK (1.17.0) is kept in the game itself, so networks that block CDNs (like school ones) still work.
+const SDK_URL = '../vendor/anthropic-sdk.js';
 // Blockhaven's own Rick & Morty server (proxy/worker.js on Cloudflare). It holds the Claude key in secret, so players
 // get the smart Rick and Morty with no setup. Empty until it's deployed. A player's own key (Settings) wins over it.
 export const PROXY_URL = 'https://blockhaven-rm.icodewithvibes.workers.dev';
