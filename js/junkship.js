@@ -187,6 +187,45 @@ export function buildJunkship() {
   return { root, P };
 }
 
+// ---------- the Blender model (models/junkship.json, made by models/junkship_blender.py) ----------
+// Joints with pivots, and per joint one mesh per material kind (colours are palette indices). Until it has
+// loaded (or if it can't), the box-built model above is used.
+let MODEL = null, modelReady = null;
+const BMATS = {};
+function bmat(kind) {
+  return BMATS[kind] || (BMATS[kind] = kind === 'glow' ? new THREE.MeshBasicMaterial({ vertexColors: true })
+    : kind === 'add' ? new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false })
+    : kind === 'glass' ? new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide })
+    : new THREE.MeshLambertMaterial({ vertexColors: true }));
+}
+export function loadJunkshipModel() {
+  return modelReady || (modelReady = fetch(new URL('../models/junkship.json', import.meta.url)).then(r => r.ok ? r.json() : null).then(d => {
+    if (!d || !d.joints || !d.meshes) return null;
+    const pal = d.pal.map(c => new THREE.Color(c[0], c[1], c[2]));
+    const geos = d.meshes.map(m => {
+      const n = m.pos.length / 3, col = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { const c = pal[m.col[i]] || pal[0]; col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(m.pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(m.nor, 3));
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setIndex(m.idx); g.computeBoundingSphere();
+      return { joint: m.joint, kind: m.kind, geo: g };
+    });
+    return (MODEL = { joints: d.joints, geos });
+  }).catch(() => null));
+}
+function buildFromModel(M) {
+  const root = new THREE.Group(), J = {}, piv = {};
+  for (const j of M.joints) piv[j.name] = j.pivot;
+  for (const j of M.joints) { // parents come before children in the file
+    const g = new THREE.Group(), pp = j.parent ? piv[j.parent] : [0, 0, 0];
+    g.position.set(j.pivot[0] - pp[0], j.pivot[1] - pp[1], j.pivot[2] - pp[2]); (j.parent ? J[j.parent] : root).add(g); J[j.name] = g;
+  }
+  for (const m of M.geos) { const mesh = new THREE.Mesh(m.geo, bmat(m.kind)); if (m.kind === 'add' || m.kind === 'glass') mesh.renderOrder = 3; J[m.joint].add(mesh); }
+  const P = { body: J.body, yoke: J.yoke, flames: [J.flame0, J.flame1], fins: [J.fin0, J.fin1], ant1: J.ant1, ant2: J.ant2, ring: J.ring, wash: J.wash,
+    legs: [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sz], k) => ({ hip: J['hip' + k], knee: J['knee' + k], sx, sz })) };
+  return { root, P };
+}
+const makeShip = () => (MODEL ? buildFromModel(MODEL) : buildJunkship());
+
 // Pose the joints: fold 0 = legs down, 1 = tucked up. spin: vent ring angle. thrust 0..1: flame length.
 function pose(P, fold, spin, thrust, t, bank) {
   for (const L of P.legs) {
@@ -205,6 +244,7 @@ export class Junkship {
   constructor(scene, ctx) {
     this.scene = scene; this.ctx = ctx; this.t = 0;
     const { root, P } = buildJunkship(); this.root = root; this.P = P; scene.add(root); root.visible = false;
+    loadJunkshipModel().then(M => { if (!M) return; const { root, P } = buildFromModel(M); root.visible = this.root.visible; root.position.copy(this.root.position); root.rotation.copy(this.root.rotation); this.scene.remove(this.root); this.scene.add(root); this.root = root; this.P = P; for (const R of this.remote.values()) this.scene.remove(R.root); this.remote.clear(); });
     this.s = { ...HOME }; this.pos = new THREE.Vector3(HOME.x, HOME.y, HOME.z); this.vel = new THREE.Vector3(); this.heading = HOME.h;
     this.fold = 0; this.spin = 0; this.thrust = 0; this.bank = 0; this.tilt = 0; this.grounded = true; this.autoLand = false;
     this.at = null; this.dim = null; this.seedLoaded = null; this.remote = new Map(); this.humT = 0; this.saveT = 0;
@@ -392,7 +432,7 @@ export class Junkship {
     if (rem) for (const [id, r] of rem) {
       if (!r.js || r.dim !== dim || !r.model || !r.model.root.visible) continue;
       seen.add(id); other = true;
-      let R = this.remote.get(id); if (!R) { const b = buildJunkship(); R = { root: b.root, P: b.P, pos: new THREE.Vector3(r.js[0], r.js[1], r.js[2]), h: r.js[3], t: 0 }; this.scene.add(R.root); this.remote.set(id, R); }
+      let R = this.remote.get(id); if (!R) { const b = makeShip(); R = { root: b.root, P: b.P, pos: new THREE.Vector3(r.js[0], r.js[1], r.js[2]), h: r.js[3], t: 0 }; this.scene.add(R.root); this.remote.set(id, R); }
       const j = r.js; R.pos.lerp(this.tmp.set(j[0], j[1], j[2]), damp(12, dt)); R.h += wrapA(j[3] - R.h) * damp(12, dt); R.t += dt;
       R.root.position.copy(R.pos); R.root.rotation.set(0, R.h, 0); R.P.body.rotation.set(j[4] || 0, 0, j[5] || 0);
       R.spin = (R.spin || 0) + dt * (3 + (j[6] || 0) * 14); pose(R.P, j[7] ?? 1, R.spin, j[6] || 0, R.t, j[5] || 0); R.root.visible = true;
