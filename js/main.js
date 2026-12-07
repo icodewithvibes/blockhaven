@@ -4,6 +4,7 @@ import { buildTiles, makeIcons, makeCracks, blockColors } from './textures.js';
 import { World, CS, H, makeBlockMaterials, buildBlockGeometry, BIOMES } from './world.js';
 import { Player } from './player.js';
 import { PlayerModel, processSkin, loadImage, defaultSkinCanvas, makeFirstPersonArm } from './skin.js';
+import { makeBoard } from './surfer.js';
 import { Inventory } from './inventory.js';
 import { RECIPES, matchRecipe, fitsGrid, ingredients, SMELT, FUEL, SMELT_TIME } from './craft.js';
 import { Net } from './net.js';
@@ -429,6 +430,8 @@ function rebuildArm() {
 }
 const localModel = new PlayerModel(defaultSkinCanvas(), false);
 localModel.root.visible = false; scene.add(localModel.root);
+// In first person your body is hidden, so the Silver Surfer's board gets its own copy under your feet.
+const fpBoard = makeBoard(); fpBoard.visible = false; fpBoard.matrixAutoUpdate = false; scene.add(fpBoard);
 
 async function initSkin() {
   try {
@@ -2244,6 +2247,8 @@ function frame(now) {
   maskTick(dt);
   if (G.riding) localModel.anim.bodyYaw = G.riding.yaw + Math.PI;
   localTrail.update(dt, G.state === 'playing' ? powers.trailKind(p) : null, p.pos, p.speed, myColor(), localModel);
+  { const b = localModel.board; fpBoard.visible = !!b && !localModel.root.visible && G.state === 'playing';
+    if (fpBoard.visible) { b.updateWorldMatrix(true, false); fpBoard.matrix.copy(b.matrixWorld); fpBoard.matrixWorldNeedsUpdate = true; } }
   afterImages.update(dt, camera);
   thudT -= dt;
   fx.update(dt * combat.scale); debris.update(dt * combat.scale);
