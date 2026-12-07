@@ -4,7 +4,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { DIM_NAMES } from './space.js';
 
-const DESTS = ['pair', 'earth', 'rick', 'moon', 'rubra', 'amora', 'glacia', 'verdant', 'ember', 'velorum', 'kessa', 'tumble', 'halo'];
+const DESTS = ['pair', 'earth', 'c137', 'cronen', 'rick', 'moon', 'rubra', 'amora', 'glacia', 'verdant', 'ember', 'velorum', 'kessa', 'tumble', 'halo'];
 const W = 1.7, H = 2.7;           // portal size (blocks)
 const LIFE = { pair: 150, world: 60, blink: 2.4 };
 

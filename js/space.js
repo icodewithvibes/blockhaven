@@ -7,6 +7,7 @@ import { IT } from './items.js';
 import { hash3 } from './noise.js';
 import { structuresIn } from './structures.js';
 import { generateDomain, domainHeight } from './domain.js';
+import { DIMS, dimHeight, generateDim } from './dims.js';
 
 const CS = 16, H = 80, SEA = 28;
 const ss = (a, b, v) => { v = Math.min(1, Math.max(0, (v - a) / (b - a))); return v * v * (3 - 2 * v); };
@@ -69,15 +70,16 @@ export function inRing(pos, slack = 45) {
   return rel.add(P.c);
 }
 export const SPACE_Y = H + 60; // fly above this on a planet to leave it
-export const GRAVITY = { earth: 1, space: 0, domain: 1, ...Object.fromEntries(Object.entries(PLANETS).filter(([, P]) => P.g).map(([k, P]) => [k, P.g])) };
-export const DIM_NAMES = { earth: 'Earth', space: 'Space', domain: "Doom's Domain", ...Object.fromEntries(Object.entries(PLANETS).filter(([k]) => k !== 'earth').map(([k, P]) => [k, P.name])) };
+export const GRAVITY = { earth: 1, space: 0, domain: 1, ...Object.fromEntries(Object.entries(DIMS).map(([k, D]) => [k, D.g])), ...Object.fromEntries(Object.entries(PLANETS).filter(([, P]) => P.g).map(([k, P]) => [k, P.g])) };
+export const DIM_NAMES = { earth: 'Earth', space: 'Space', domain: "Doom's Domain", ...Object.fromEntries(Object.entries(DIMS).map(([k, D]) => [k, D.name])), ...Object.fromEntries(Object.entries(PLANETS).filter(([k]) => k !== 'earth').map(([k, P]) => [k, P.name])) };
 // The sky on each world (and fading to black as you climb out of it). day: how bright the light is.
-const SKY = { space: 0x020308, domain: 0x06100a };
+const SKY = { space: 0x020308, domain: 0x06100a, ...Object.fromEntries(Object.entries(DIMS).map(([k, D]) => [k, D.sky])) };
 const _skyC = new THREE.Color(), _black = new THREE.Color(0x020308);
 export function planetSky(dim, y = 0) {
   const P = PLANETS[dim];
   _skyC.setHex(P && P.sky !== undefined ? P.sky : SKY[dim] ?? SKY.space);
   if (P && dim !== 'earth') _skyC.lerp(_black, ss(H + 4, SPACE_Y, y) * 0.92); // climbing out: the sky goes black
+  const D = DIMS[dim]; if (D) return { col: _skyC, day: D.day || 1, sun: D.sun };
   return { col: _skyC, day: (P && P.day) || 1, sun: (P && P.sun) || (dim === 'domain' ? [0.75, 1.0, 0.8] : [1.05, 1.0, 0.96]) };
 }
 // The Guide's Space page.
@@ -285,6 +287,7 @@ function craterAt(world, x, z) {
 }
 export function planetHeight(world, x, z) {
   if (world.dim === 'domain') return domainHeight(world, x, z);
+  if (DIMS[world.dim]) return dimHeight(world, x, z);
   const n = world.n1, dim = world.dim;
   let h;
   if (dim === 'moon') h = 34 + n.n2(x / 160, z / 160) * 7 + n.n2(x / 40, z / 40) * 2 + craterAt(world, x, z);
@@ -319,6 +322,7 @@ export function generatePlanet(world, cx, cz) {
   const data = new Uint8Array(CS * CS * H);
   if (world.dim === 'space') return data;
   if (world.dim === 'domain') return generateDomain(world, cx, cz);
+  if (DIMS[world.dim]) return generateDim(world, cx, cz);
   if (world.dim === 'amora') return generateAmora(world, cx, cz, data);
   if (world.dim === 'rick') return generateRick(world, cx, cz, data);
   if (world.dim === 'glacia') return generateGlacia(world, cx, cz, data);
@@ -486,6 +490,20 @@ function stampGarage(world, cx, cz, data) {
   // Their ship is parked out front at (10, 6): a real model now, not blocks (see junkship.js).
   // Scrap piles around the yard.
   for (const [x, z, n] of [[-12, 4, 3], [-10, 9, 2], [11, -9, 3], [-13, -5, 2], [4, 12, 2]]) for (let i = 1; i <= n; i++) { put(x, fy + i, z, i === n ? B.ALIEN_METAL : B.IRON); put(x + 1, fy + 1, z, B.COBBLE); }
+  // Working gear (Rick and Morty use it: see workshop.js).
+  // Portal-fluid vats on the left wall: glowing green crystal in metal tanks.
+  for (const z of [-8, -7]) { put(-6, fy + 1, z, B.ALIEN_METAL); put(-6, fy + 2, z, B.CRYSTAL); put(-6, fy + 3, z, B.CRYSTAL); put(-6, fy + 4, z, B.ALIEN_METAL); }
+  put(-5, fy + 1, -7, B.FURNACE);
+  // The dimension scanner on the right wall: a big black screen with glowing readouts.
+  for (const z of [-8, -7]) { put(6, fy + 1, z, B.ALIEN_METAL); put(6, fy + 2, z, B.WOOL_BLACK); put(6, fy + 3, z, z === -8 ? B.GLOW : B.WOOL_BLACK); put(6, fy + 4, z, B.ALIEN_METAL); }
+  put(5, fy + 1, -8, B.CRAFTING_TABLE);
+  // A half-built gizmo on a stand in the middle, and a crate of parts.
+  put(0, fy + 1, -7, B.FENCE); put(0, fy + 2, -7, B.ALIEN_METAL); put(0, fy + 3, -7, B.CRYSTAL); put(-2, fy + 1, -5, B.CHEST); put(2, fy + 1, -5, B.CHEST);
+  // The portal gate in the yard: a ring of scrap metal round a backplate, with a control box beside it.
+  // Rick fires it up now and then; the portal opens on the plate's east face and you can walk through.
+  for (let z = -1; z <= 3; z++) for (let y = fy + 1; y <= fy + 5; y++) { const rim = z === -1 || z === 3 || y === fy + 5; put(-11, y, z, rim ? B.ALIEN_METAL : B.STONE_BRICK); if (rim) put(-12, y, z, B.IRON); }
+  put(-11, fy + 5, 1, B.GLOW); put(-11, fy + 6, 1, B.ALIEN_METAL);
+  put(-9, fy + 1, -2, B.ALIEN_METAL); put(-9, fy + 2, -2, B.LANTERN); put(-10, fy + 1, -2, B.CRYSTAL);
 }
 // ---------- Frostmere ----------
 // Snowfields over packed ice and stone, frozen lakes in the hollows, ice spikes, diamonds deep down.

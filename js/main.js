@@ -29,6 +29,8 @@ import { Emotes } from './emotes.js';
 import { Agents } from './agents.js';
 import { PortalGun } from './portalgun.js';
 import { Cutscene } from './cutscene.js';
+import { DIMS } from './dims.js';
+import { Workshop, gatePortal } from './workshop.js';
 import { chestLoot, doomPos, ITEM_DOOM_SHARD, structuresIn, villagePlan, inVillage, homeVillagePos } from './structures.js';
 import { hash3 } from './noise.js';
 import { Talk } from './talk.js';
@@ -1116,6 +1118,7 @@ function travelTo(place) {
     if (G.dim === 'rick') { G.player.pos.set(0.5, G.world.heightAt(0, 3) + 1.05, 3.5); G.player.vel.set(0, 0, 0); agentFx(0.5, G.player.pos.y, 3.5, 'portal'); return 'the player is back in the garage yard.'; }
     r = land('rick', 0, 3, 'Through the portal…');
   } else if (['moon', 'rubra', 'amora', 'glacia', 'verdant', 'ember', 'velorum', 'kessa', 'tumble', 'halo'].includes(place)) r = land(place, 0, 13, 'Through the portal…');
+  else if (DIMS[place]) { r = land(place, 2, 11, 'Through the portal…'); if (r === 'ok') { setTimeout(() => toast(DIMS[place].hello), 1500); return `the player is going to ${DIMS[place].name}.`; } }
   else {
     const t = earthSpot(place); if (!t) return 'error: none of those found near the player in this world';
     // Land outside the place, on the side facing spawn (inside a fortress or temple is no fun).
@@ -2189,6 +2192,7 @@ function frame(now) {
     checkSpace(dt);
     pgun.update(dt);
     cutscene.update(dt);
+    workshop.update(dt);
     talk.update(dt); updateBubbles(dt); chatter(dt); renderQuests(dt); journey.update(dt);
     updateInteraction(dt);
     updateSurvival(dt);
@@ -2553,6 +2557,23 @@ const cutscene = new Cutscene({
 });
 function cineGun() { if (localStorage.getItem('blockhaven_rm_gun')) return; localStorage.setItem('blockhaven_rm_gun', '1'); giveOrDrop({ id: IT.PORTAL_GUN, count: 1 }); toast('You got a Portal Gun! Right-click to shoot a portal. Sneak + right-click picks where it goes.'); }
 window.__bh.cutscene = cutscene;
+// Rick's workshop (workshop.js): when nobody's giving them orders, Rick and Morty get on with their work.
+let wsFxT = 0;
+const workshop = new Workshop({
+  dim: () => G.dim, playing: () => G.state === 'playing', cine: () => cutscene.active,
+  findMob: id => agents.ctx.findMob(id), runs: k => agents.runs(k), away: k => agents.with(k),
+  talking: k => !!agents.agents[k].busy || (agents.chatOpen && (agents.chatTo === k || agents.chatTo === 'both')),
+  hush: k => { agents.agents[k].offT = Math.max(agents.agents[k].offT || 0, 6); },
+  say: (m, t) => { say(m, t); m.talkT = 1.5 + t.length * 0.04; agents.log(m.rm === 'rick' ? 'Rick' : 'Morty', t); if (net.online) net.sendCustom({ t: 'rmsay', id: m.id, text: t }); },
+  react: (m, kind) => { m.react = { kind, t: 0, dur: 1.8 }; }, tone: (f, d, t, v) => playTone(f, d, t, v),
+  fxAt: (x, y, z, k, often) => { const now = performance.now(); if (often && now - wsFxT < 450) agentFx(x, y, z, k); else { wsFxT = now; agentsFx(x, y, z, k); } },
+  destName: d => pgun.destName(d),
+  openGate: dest => {
+    const g = gatePortal(); pgun.open({ k: 'gate', owner: 'gate', slot: 'gate', dest, c: g.c, n: g.n, upright: true, wd: 'rick', life: 24, loud: true });
+    if (net.online) net.sendCustom({ t: 'pgun', op: 'open', slot: 'gate', dest, c: g.c.toArray(), n: g.n.toArray(), up: 1, wd: 'rick' });
+  },
+});
+window.__bh.workshop = workshop;
 function fadeFlash() { const f = $('fade'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go'); }
 function switchDim(dim, pos, o = {}) {
   const p = G.player, from = G.dim;
