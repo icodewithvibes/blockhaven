@@ -154,6 +154,10 @@ function buildPart(def, mats, limb) {
 
 // How long a pose change cross-fades: strikes snap in fast and ease back out; taking off, landing from flight
 // and switching flight poses glide; impacts hit quickly and recover slowly.
+// Angle difference for blending: normal limb moves stay as they are (an arm coming down from overhead goes
+// down the front), but angles that have wound up by whole turns (spins, twirls, tumbles) take the short way.
+const wa = x => Math.abs(x) > Math.PI * 1.5 ? Math.atan2(Math.sin(x), Math.cos(x)) : x;
+const AIR_STRIKE = new Set(['jab', 'hook', 'upper', 'cross', 'kick', 'rush', 'rushhit']); // combat moves that get the mid-air tuck
 const isFlyPose = p => !!p && (p.startsWith('fly') || p.startsWith('hover') || p === 'float' || p === 'meditate' || p.startsWith('takeoff') || p === 'glide');
 function blendTime(from, to) {
   if (to === 'ragdoll' || from === 'ragdoll') return 0.12;
@@ -241,8 +245,11 @@ export class PlayerModel {
     a.py = y;
     vy = Math.max(-30, Math.min(30, vy));
     a.vy = (a.vy || 0) + (vy - (a.vy || 0)) * sm(14);
+    // Landed = still, right after coming down fast (or still for a moment). The top of a jump also passes through
+    // zero speed for a frame, and must not count as landing.
+    a.gT = Math.abs(vy) < 0.3 ? (a.gT || 0) + dt : 0;
     if (Math.abs(vy) > 1.4) { a.airT = (a.airT || 0) + dt; a.minVy = Math.min(a.minVy ?? 0, a.vy); }
-    else if (Math.abs(vy) < 0.3) {
+    else if (Math.abs(vy) < 0.3 && (a.vy < -1.5 || a.gT > 0.08)) {
       // Back on the ground after a real jump or fall: squash on landing, harder the faster we came down.
       if (free && (a.airT || 0) > 0.22 && (a.minVy ?? 0) < -3) { a.land = Math.min(1, -a.minVy / 16 + 0.25); a.landT = 0; }
       a.airT = 0; a.minVy = 0;
@@ -993,14 +1000,26 @@ export class PlayerModel {
         P.rightLeg.rotation.set(-1.4, 0, 0.12); P.leftLeg.rotation.set(-1.4, 0, -0.12);
         P.rightArm.rotation.x = -0.6; P.leftArm.rotation.x = -0.6; break;
     }
+    // Mid-air strikes: combat moves are built standing, so in the air the legs tuck up under the body (a kicking
+    // leg stays out), knees bend, the body leans into the blow and lifts a touch. Fades in and out with airtime.
+    const airStrike = (a.airT || 0) > 0.12 && AIR_STRIKE.has(pose);
+    a.airK = (a.airK || 0) + ((airStrike ? 1 : 0) - (a.airK || 0)) * Math.min(1, dt * 10);
+    if (a.airK > 0.01) {
+      const q = a.airK, up = Math.max(0, Math.min(1, (a.vy || 0) / 8));
+      const kickLeg = pose === 'kick' ? (mir ? P.leftLeg : P.rightLeg) : null;
+      if (kickLeg !== P.rightLeg) P.rightLeg.rotation.x += q * (-0.7 - 0.3 * up);
+      if (kickLeg !== P.leftLeg) P.leftLeg.rotation.x += q * (-0.35 - 0.2 * up);
+      if (!a.poseBend) a.poseBend = [kickLeg === P.rightLeg ? 0 : q * (1.3 + 0.3 * up), kickLeg === P.leftLeg ? 0 : q * 0.95, 0, 0];
+      this.tilt.rotation.x += q * 0.14; this.tilt.position.y += q * 0.08;
+    }
     // Cross-fade from the previous pose so limbs glide into place instead of snapping.
     const parts = [P.head, P.body, P.rightArm, P.leftArm, P.rightLeg, P.leftLeg], BL = a.bl || 0.22;
     if (a.snap && a.bt < BL) {
       const w = ease(a.bt / BL);
       if (a.snapTy !== undefined) this.tilt.position.y = a.snapTy + (this.tilt.position.y - a.snapTy) * w; // body height glides too
       const tr = this.tilt.rotation, q = a.snapTr;
-      if (q) tr.set(q[0] + (tr.x - q[0]) * w, q[1] + (tr.y - q[1]) * w, q[2] + (tr.z - q[2]) * w);
-      parts.forEach((p, i) => { const q = a.snap[i]; p.rotation.set(q[0] + (p.rotation.x - q[0]) * w, q[1] + (p.rotation.y - q[1]) * w, q[2] + (p.rotation.z - q[2]) * w); p.position.set(q[3] + (p.position.x - q[3]) * w, q[4] + (p.position.y - q[4]) * w, q[5] + (p.position.z - q[5]) * w); });
+      if (q) tr.set(q[0] + wa(tr.x - q[0]) * w, q[1] + wa(tr.y - q[1]) * w, q[2] + wa(tr.z - q[2]) * w);
+      parts.forEach((p, i) => { const q = a.snap[i]; p.rotation.set(q[0] + wa(p.rotation.x - q[0]) * w, q[1] + wa(p.rotation.y - q[1]) * w, q[2] + wa(p.rotation.z - q[2]) * w); p.position.set(q[3] + (p.position.x - q[3]) * w, q[4] + (p.position.y - q[4]) * w, q[5] + (p.position.z - q[5]) * w); });
     }
     // Final follow-through: every limb eases toward its target over ~35 ms, which rounds off the one-frame jumps
     // inside power poses (wind-up to strike, cast to recover) without adding any noticeable lag.
@@ -1010,15 +1029,15 @@ export class PlayerModel {
     parts.forEach((p, i) => {
       const q = sm[i];
       // A limb thrown more than ~2.6 rad in one frame is a deliberate snap (a respawn, a teleport pose): follow at once.
-      if (Math.abs(p.rotation.x - q[0]) > 2.6 || Math.abs(p.rotation.y - q[1]) > 2.6 || Math.abs(p.rotation.z - q[2]) > 2.6) { q[0] = p.rotation.x; q[1] = p.rotation.y; q[2] = p.rotation.z; return; }
-      q[0] += (p.rotation.x - q[0]) * fol; q[1] += (p.rotation.y - q[1]) * fol; q[2] += (p.rotation.z - q[2]) * fol;
+      if (Math.abs(wa(p.rotation.x - q[0])) > 2.6 || Math.abs(wa(p.rotation.y - q[1])) > 2.6 || Math.abs(wa(p.rotation.z - q[2])) > 2.6) { q[0] = p.rotation.x; q[1] = p.rotation.y; q[2] = p.rotation.z; return; }
+      q[0] = p.rotation.x - wa(p.rotation.x - q[0]) * (1 - fol); q[1] = p.rotation.y - wa(p.rotation.y - q[1]) * (1 - fol); q[2] = p.rotation.z - wa(p.rotation.z - q[2]) * (1 - fol);
       p.rotation.set(q[0], q[1], q[2]);
     });
     a.last = parts.map(p => [p.rotation.x, p.rotation.y, p.rotation.z, p.position.x, p.position.y, p.position.z]); a.lastTy = this.tilt.position.y;
     { // body tilt follows through too (big deliberate jumps, like the end of a spin, snap straight there)
       const tr = this.tilt.rotation, q = a.trS || (a.trS = [tr.x, tr.y, tr.z]);
-      if (Math.abs(tr.x - q[0]) > 2.6 || Math.abs(tr.y - q[1]) > 2.6 || Math.abs(tr.z - q[2]) > 2.6) { q[0] = tr.x; q[1] = tr.y; q[2] = tr.z; }
-      else { q[0] += (tr.x - q[0]) * fol; q[1] += (tr.y - q[1]) * fol; q[2] += (tr.z - q[2]) * fol; tr.set(q[0], q[1], q[2]); }
+      if (Math.abs(wa(tr.x - q[0])) > 2.6 || Math.abs(wa(tr.y - q[1])) > 2.6 || Math.abs(wa(tr.z - q[2])) > 2.6) { q[0] = tr.x; q[1] = tr.y; q[2] = tr.z; }
+      else { q[0] = tr.x - wa(tr.x - q[0]) * (1 - fol); q[1] = tr.y - wa(tr.y - q[1]) * (1 - fol); q[2] = tr.z - wa(tr.z - q[2]) * (1 - fol); tr.set(q[0], q[1], q[2]); }
       a.lastTr = [tr.x, tr.y, tr.z];
     }
     a.lastPose = pose; a.lastMir = mir;

@@ -2186,7 +2186,8 @@ export class MobManager {
     const moved = Math.hypot(m.pos.x - m.prevPos.x, m.pos.z - m.prevPos.z);
     const airborne = Math.abs(m.pos.y - m.prevPos.y) > 0.004;
     const dy = m.pos.y - m.prevPos.y;
-    m._vy = (m._vy || 0) + ((Math.abs(dy) > 2 ? 0 : dy / Math.max(dt, 1e-3)) - (m._vy || 0)) * Math.min(1, dt * 14);
+    m._rvy = Math.abs(dy) > 2 ? 0 : dy / Math.max(dt, 1e-3); // raw, for take-off and landing
+    m._vy = (m._vy || 0) + (m._rvy - (m._vy || 0)) * Math.min(1, dt * 14);
     m.prevPos.copy(m.pos);
     const spd = moved / Math.max(dt, 1e-4);
     m.speedVis += (spd - m.speedVis) * Math.min(1, dt * 8);
@@ -2467,8 +2468,9 @@ export class MobManager {
     m._run = (m._run || 0) + (ss(2.2, 4.2, m.speedVis) - (m._run || 0)) * sk;
     // Airborne (jumping, falling, knocked up) and a squash on landing.
     const vy = m._vy || 0;
-    if (Math.abs(vy) > 1.5) { m._airT = (m._airT || 0) + dt; m._minVy = Math.min(m._minVy || 0, vy); }
-    else if (Math.abs(vy) < 0.3) { if ((m._airT || 0) > 0.2 && (m._minVy || 0) < -3) m.squash = Math.max(m.squash, Math.min(0.7, 0.25 - m._minVy * 0.03)); m._airT = 0; m._minVy = 0; }
+    const rv = m._rvy || 0; m._gT = Math.abs(rv) < 0.3 ? (m._gT || 0) + dt : 0;
+    if (Math.abs(rv) > 1.5) { m._airT = (m._airT || 0) + dt; m._minVy = Math.min(m._minVy || 0, vy); }
+    else if (Math.abs(rv) < 0.3 && (vy < -1.5 || m._gT > 0.08)) { if ((m._airT || 0) > 0.2 && (m._minVy || 0) < -3) m.squash = Math.max(m.squash, Math.min(0.7, 0.25 - m._minVy * 0.03)); m._airT = 0; m._minVy = 0; }
     m._air = (m._air || 0) + (((m._airT || 0) > 0.1 ? 1 : 0) - (m._air || 0)) * Math.min(1, dt * 10);
     const R = m._run * (1 - m._air), v = Math.sin(s * 0.9), legA = (0.6 + 0.35 * R) * a * (1 - m._air * 0.8), armA = (0.5 + 0.5 * R) * a * (1 - m._air * 0.8);
     P.legL.rotation.x = v * legA; P.legR.rotation.x = -v * legA;
