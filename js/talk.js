@@ -269,6 +269,7 @@ export class Talk {
   questOf(m) { return this.state.quests[m.vid]; }
   onKill(type) {
     for (const q of Object.values(this.state.quests)) if (q.state === 'active' && q.kill === type) { q.have = (q.have || 0) + 1; if (q.have === q.n) this.ctx.toast(`Quest: ${q.title} — done! Go back to ${q.giver}.`); }
+    if (this.story) this.story.onKill(type); // side missions (story.js)
   }
   activeList() { return Object.values(this.state.quests).filter(q => q.state === 'active'); }
 
@@ -316,6 +317,7 @@ export class Talk {
     const opts = [
       { label: 'What\'s your story?', go: () => ({ text: T.story + ' ' + T.prof, opts: [{ label: 'Back', go: () => this.villagerHub(this.pick(['Anything else?', 'What else?', 'Hm?'])) }] }) },
       { label: q && q.state === 'active' ? `About "${q.title}"…` : q && q.state === 'done' ? 'Need anything else?' : 'Need any help?', go: () => this.questNode() },
+      ...(this.story ? this.story.hubOpts(this) : []),
       { label: 'Heard any rumors?', go: () => ({ text: this.rumor(), opts: [{ label: 'Interesting…', go: () => this.villagerHub(this.pick(['Anything else?', 'So, yeah.', 'Mhm.'])) }] }) },
       { label: 'Roast battle!', go: () => this.roastBattle() },
       { label: 'Tell me a joke.', go: () => this.joke() },

@@ -30,6 +30,7 @@ import { Emotes } from './emotes.js';
 import { Agents, blueprintNames, saveBlueprint } from './agents.js';
 import { PortalGun } from './portalgun.js';
 import { Cutscene } from './cutscene.js';
+import { Story } from './story.js';
 import { DIMS, registerDim, dimId } from './dims.js';
 import { Workshop, gatePortal } from './workshop.js';
 import { chestLoot, doomPos, ITEM_DOOM_SHARD, structuresIn, villagePlan, inVillage, homeVillagePos } from './structures.js';
@@ -2819,6 +2820,25 @@ function cineGun() {
   toast('You got a Portal Gun! It\'s in your hand. Click to shoot a portal, R to pick where it goes.');
 }
 window.__bh.cutscene = cutscene;
+// The story (story.js): cutscenes at the big Journey moments, Doom's taunts, mission rewards and side missions.
+const story = new Story({
+  journey, talk, cutscene, scene, flags: () => talk.state.flags, player: () => G.player, pos: () => G.player.pos, dim: () => G.dim, world: () => G.world, seed: () => G.seed,
+  playing: () => G.state === 'playing' && !!G.world && isNoScreen() && !talk.open && !agents.chatOpen,
+  busy: () => !!(ufos.aboard || junk.aboard || G.riding || voyage.seq || bosses.list.size && [...bosses.list.values()].some(b => b.deadT < 0 && b.type !== 'doom')),
+  bossUp: type => [...bosses.list.values()].some(b => b.deadT < 0 && b.type === type),
+  survival: () => G.mode === 'survival', count: id => G.inv.count(id), take: (id, n) => G.inv.remove(id, n), give: (id, n) => giveOrDrop({ id, count: n }),
+  toast, chat: t => addChat(null, t), questSound: big => questSound(big), sound: () => questSound(), tone: playTone, save: () => saveSoon(),
+  alienPos: () => (G.dim === 'earth' ? alienPos(G.seed, G.world) : null),
+  findMob: vid => { for (const m of mobs.mobs.values()) if (m.vid === vid && m.deadT < 0 && !m.local) return m; return null; },
+  villagers: () => [...mobs.mobs.values()].filter(m => m.type === 'villager' && m.deadT < 0), npcName: m => talk.profile(m).name,
+  bubble: (m, t) => say(m, t), groundY: (x, z) => agents.ctx.groundY(Math.floor(x), Math.floor(z)),
+  portalFx: (x, y, z) => agentFx(x, y, z, 'portal'), fxAt: (x, y, z, k) => agentFx(x, y, z, k), flash: a => { fx.flash = Math.max(fx.flash || 0, a); }, shake: a => powerCtx.shake(a),
+  dropActor: m => mobs.remove(m), hideReal: on => { for (const k of ['rick', 'morty']) { const m = agents.ctx.findMob(k); if (m) m.cineHide = on; } },
+  eye: () => eyePos(new THREE.Vector3()), lookDir: () => lookDir(new THREE.Vector3()),
+  hold: on => { agents.hold = on; $('hud').classList.toggle('cine', on); G.mouseL = G.mouseR = false; },
+  hear: text => { for (const k of ['rick', 'morty']) if (agents.runs(k)) agents.agents[k].hear('(event)', text, false); },
+});
+window.__bh.story = story;
 // Rick's workshop (workshop.js): when nobody's giving them orders, Rick and Morty get on with their work.
 let wsFxT = 0;
 const workshop = new Workshop({

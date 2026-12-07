@@ -11,22 +11,26 @@ export class Cutscene {
     this.ctx = ctx; this.active = false; this.pos = new THREE.Vector3(); this.look = new THREE.Vector3();
     this.shot = null; this.waitT = 0;
     const el = this.el = document.createElement('div'); el.id = 'cine';
-    el.innerHTML = '<div class="cineBar top"></div><div class="cineBar bot"></div><div class="cineCard"><div class="cineName"></div><div class="cineSub"></div></div><div class="cineTitle"></div><div class="cineSkip">Skip ▸ (Esc)</div>';
+    el.innerHTML = '<div class="cineBar top"></div><div class="cineBar bot"></div><div class="cineCard"><div class="cineName"></div><div class="cineSub"></div></div><div class="cineTitle"></div><div class="cineLine"><b></b><span></span></div><div class="cineSkip">Skip ▸ (Esc)</div>';
     document.body.appendChild(el);
     const st = document.createElement('style');
     st.textContent = `
 #cine { position: fixed; inset: 0; pointer-events: none; z-index: 40; display: none; }
 #cine.on { display: block; }
 #hud.cine > :not(#bubbles) { visibility: hidden !important; }
+body:has(#cine.on) #clickToPlay { display: none !important; }
 #cine .cineBar { position: absolute; left: 0; right: 0; height: 0; background: #000; transition: height 0.6s ease; }
 #cine .cineBar.top { top: 0; } #cine .cineBar.bot { bottom: 0; }
 #cine.bars .cineBar { height: 11vh; }
-#cine .cineCard { position: absolute; left: 6vw; bottom: 15vh; opacity: 0; transform: translateX(-30px); transition: opacity 0.5s, transform 0.5s; }
+#cine .cineCard { position: absolute; left: 6vw; bottom: 25vh; opacity: 0; transform: translateX(-30px); transition: opacity 0.5s, transform 0.5s; }
 #cine .cineCard.show { opacity: 1; transform: none; }
 #cine .cineName { font: 900 clamp(28px, 5.5vw, 64px)/1 system-ui, sans-serif; letter-spacing: 0.04em; color: #fff; text-shadow: 0 3px 0 #000, 0 0 24px var(--glow, #6fff3a); }
 #cine .cineSub { margin-top: 6px; font: 600 clamp(13px, 1.8vw, 20px)/1.3 system-ui, sans-serif; color: var(--glow, #b8ff8a); text-shadow: 0 2px 0 #000; }
 #cine .cineTitle { position: absolute; top: 28vh; left: 0; right: 0; text-align: center; font: 900 clamp(34px, 8vw, 96px)/1 system-ui, sans-serif; letter-spacing: 0.18em; color: #c8ff7a; text-shadow: 0 4px 0 #1b3d0a, 0 0 40px #6fff3a; opacity: 0; transition: opacity 0.8s; }
 #cine .cineTitle.show { opacity: 1; }
+#cine .cineLine { position: absolute; left: 50%; bottom: 13vh; transform: translateX(-50%); max-width: min(760px, 86vw); text-align: center; opacity: 0; transition: opacity 0.25s; font: 600 clamp(15px, 2vw, 21px)/1.35 system-ui, sans-serif; color: #fff; text-shadow: 0 2px 0 #000, 0 0 8px #000; background: rgba(0,0,0,0.45); padding: 8px 16px; border-radius: 8px; }
+#cine .cineLine.show { opacity: 1; } #cine .cineLine b { display: block; font-size: 0.72em; letter-spacing: 0.12em; color: var(--who, #ffe066); }
+#cine .cineTitle small { display: block; margin-top: 10px; font-size: 0.32em; letter-spacing: 0.1em; color: #fff; text-shadow: 0 2px 0 #000; }
 #cine .cineSkip { position: absolute; right: 2vw; bottom: 3vh; font: 600 13px system-ui, sans-serif; color: rgba(255,255,255,0.7); pointer-events: auto; cursor: pointer; padding: 6px 10px; border: 1px solid rgba(255,255,255,0.3); border-radius: 6px; background: rgba(0,0,0,0.35); }`;
     document.head.appendChild(st);
     const sk = this.q('.cineSkip');
@@ -43,7 +47,34 @@ export class Cutscene {
     if (!name) return; this.q('.cineName').textContent = name; this.q('.cineSub').textContent = sub || ''; c.style.setProperty('--glow', glow || '#6fff3a');
     void c.offsetWidth; c.classList.add('show');
   }
-  title(t) { const e = this.q('.cineTitle'); if (!t) { e.classList.remove('show'); return; } e.textContent = t; e.classList.add('show'); }
+  title(t, sub) { const e = this.q('.cineTitle'); if (!t) { e.classList.remove('show'); return; } e.textContent = t; if (sub) { const s = document.createElement('small'); s.textContent = sub; e.appendChild(s); } e.classList.add('show'); }
+  // A subtitle: who's talking and what they say.
+  line(who, text, color) {
+    const e = this.q('.cineLine'); if (!text) { e.classList.remove('show'); return; }
+    e.querySelector('b').textContent = who || ''; e.querySelector('span').textContent = text; e.style.setProperty('--who', color || '#ffe066');
+    e.classList.remove('show'); void e.offsetWidth; e.classList.add('show');
+  }
+  // Cut straight to a shot (no camera move).
+  cut(pos, look) { this.shot = null; this.pos.copy(pos); this.look.copy(look); }
+  // A stand-in Rick or Morty for a story scene (the real ones are hidden until it ends).
+  spawn(vid, x, z) { const c = this.ctx, m = c.actor(vid, x, c.groundY(x, z) + 1.05, z); m.vel.set(0, 0, 0); m.cmd = null; m.stroll = null; this.actors.push(m); c.hideReal(true); return m; }
+  // Story scenes (story.js): letterbox, camera and subtitles around any script. Skippable; hooks.end gets skipped.
+  async run(script, hooks = {}) {
+    if (this.active) return false; const c = this.ctx;
+    this.active = true; this.skipped = false; this.t0 = performance.now(); this.actors = []; this.shot = null; this.shake = 0;
+    (hooks.begin || c.begin)();
+    const cam = c.camera(); this.pos.copy(cam.position); this.look.copy(cam.position).add(new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion));
+    this.el.classList.add('on'); void this.el.offsetWidth; this.el.classList.add('bars');
+    try { await script(this); } catch (e) { if (e.message !== 'skip') console.warn(e); }
+    this.card(null); this.title(null); this.line(null); this.el.classList.remove('bars');
+    for (const m of this.facing || []) if (m.cmd && m.cmd.kind === 'face') m.cmd = null;
+    this.facing = null;
+    try { hooks.cleanup && hooks.cleanup(); } catch (e) { console.warn(e); }
+    for (const a of this.actors) c.dropActor(a); if (this.actors.length) c.hideReal(false); this.actors = [];
+    await sleep(400); this.el.classList.remove('on'); this.shot = null; this.active = false;
+    hooks.end && hooks.end(this.skipped);
+    return true;
+  }
   // Move the camera from where it is to (pos, look) over dur seconds; both can be functions to follow someone.
   move(pos, look, dur) {
     this.shot = { p0: this.pos.clone(), l0: this.look.clone(), pos, look, dur: Math.max(0.01, dur), t: 0 };
