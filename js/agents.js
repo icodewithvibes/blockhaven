@@ -158,7 +158,7 @@ const TOOLS = [
   { name: 'give_player', description: 'Hand the player any block or item in the game from your stash (tools like diamond_pickaxe, food, materials, rocket_fuel, building blocks...). Short cooldown. Boss trophies can only be earned.', input_schema: obj({ item: str('Item or block name, e.g. "iron_sword", "rocket_fuel", "oak_planks", "torch", "golden_apple".'), count: num('How many, 1 to 64.') }) },
   { name: 'place_blocks', description: 'Fill a box of blocks between two corners (inclusive), e.g. walls, floors, towers, statues. Up to 400 blocks per call, within 48 blocks of you. Use "air" to clear or dig. Never fills the space the player is standing in.', input_schema: obj({ block: str('Any block name in the game, e.g. "stone_bricks", "glass", "oak_planks", "glow", "air".'), x1: num('x1'), y1: num('y1'), z1: num('z1'), x2: num('x2'), y2: num('y2'), z2: num('z2') }) },
   { name: 'build', description: 'Build a whole finished structure in one go at a spot on the ground (x, z is its front-center / start). house: walls, floor, roof, windows, door. tower: tall square tower with battlements. pyramid. bridge: goes forward in the facing direction (over water or gaps) at the start ground height. wall. platform: a floor raised to height. stairs: climb height blocks in the facing direction.', input_schema: obj({ kind: en(BUILDS, 'What to build.'), x: num('x'), z: num('z'), size: num('Width (house/tower/pyramid/platform 3 to 21) or length (bridge/wall 3 to 48).'), height: num('Height (walls/tower/stairs/platform), 2 to 30.'), block: str('Main block, e.g. "stone_bricks", "oak_planks", "sandstone", "bricks".'), facing: en(Object.keys(FACING), 'Which way the door / bridge / stairs face.') }) },
-  { name: 'take_player_to', description: 'Open a portal and bring the player somewhere: a real place in their Earth world (found for them), another planet, or back home. bring: "me" (you come along and follow them), "both" (Rick and Morty come), "nobody".', input_schema: obj({ place: en(Object.keys(TRAVEL), Object.entries(TRAVEL).map(([k, v]) => `${k}: ${v}`).join('; ')), bring: en(['me', 'both', 'nobody'], 'Who of you two comes along (single-player; in multiplayer you follow whoever talked to you last, into any world).'), who: en(['player', 'everyone'], 'Move just the player you are talking to, or every player (multiplayer).') }) },
+  { name: 'take_player_to', description: 'Open a portal and bring the player somewhere: a real place in their Earth world (found for them), another planet, or back home. bring: "me" (you come along and follow them), "both" (Rick and Morty come), "nobody".', input_schema: obj({ place: en(Object.keys(TRAVEL), Object.entries(TRAVEL).map(([k, v]) => `${k}: ${v}`).join('; ')), bring: en(['me', 'both', 'nobody'], 'Who of you two comes along and keeps following that player (single-player and multiplayer). Otherwise you stay home on Junkhalo.'), who: en(['player', 'everyone'], 'Move just the player you are talking to, or every player (multiplayer).') }) },
   { name: 'find_place', description: "Find the nearest place of a kind in the player's Earth world: its coordinates, distance and compass direction from the player. Use it to give directions.", input_schema: obj({ place: en(Object.keys(EARTH_SPOTS), 'What to find.') }) },
   { name: 'go_home', description: "Portal yourself back home to your garage on Junkhalo (stop travelling with the player).", input_schema: obj({}) },
   { name: 'game_guide', description: "Read a page of the game's official guide (exact controls, hero powers, journey steps, bosses, survival, villagers, secrets).", input_schema: obj({ topic: en(GUIDE_TOPICS, 'Which page.') }) },
@@ -372,15 +372,15 @@ class Agent {
         let r = '';
         for (const q of who) { ctx.portalFx(q.pos.x, q.pos.y, q.pos.z); const x = ctx.act(q.id, 'travel', { place: a.place }); if (q.id === 'me') r = x || ''; }
         if (typeof r === 'string' && r.startsWith('error')) return r;
-        if (!ctx.online()) { for (const k of bring) this.sys.companions.add(k); if (a.place === 'garage') this.sys.companions.clear(); this.sys.saveWith(); }
+        for (const k of bring) this.sys.companions.add(k); if (a.place === 'garage') this.sys.companions.clear(); this.sys.saveWith();
         ctx.portalFx(m.pos.x, m.pos.y, m.pos.z);
-        return `portal opened for ${who.map(q => q.name).join(', ')}. ${r || ''}${ctx.online() ? ' In multiplayer you follow the player you are dealing with into whatever world they go to.' : bring.length && a.place !== 'garage' ? ` ${bring.map(k => this.sys.agents[k].name).join(' and ')} will come out next to the player and follow them.` : ''}`;
+        return `portal opened for ${who.map(q => q.name).join(', ')}. ${r || ''}${bring.length && a.place !== 'garage' ? ` ${bring.map(k => this.sys.agents[k].name).join(' and ')} will come out next to the player and follow them.` : ''}`;
       }
       case 'find_place': { const p = this.fp(); const r = ctx.findPlace(a.place, p && p.id); return r || 'none found within range of the player; they need to explore further'; }
       case 'go_home': {
         if (this.sys.home()) return 'you are already home';
-        if (ctx.online()) return 'in multiplayer you follow the player you are dealing with, in whatever world they are in';
-        this.sys.companions.delete(this.id); this.sys.saveWith(); ctx.portalFx(m.pos.x, m.pos.y, m.pos.z); await sleep(300); ctx.removeMob(m);
+        this.sys.companions.delete(this.id); this.sys.saveWith(); ctx.portalFx(m.pos.x, m.pos.y, m.pos.z); await sleep(300);
+        if (ctx.online()) this.sys.handoff(this, 'rick'); else ctx.removeMob(m);
         return 'you portaled home to the garage';
       }
       case 'game_guide': return ctx.guide(GUIDE_TOPICS.includes(a.topic) ? a.topic : 'Journey').slice(0, 6000);
@@ -474,14 +474,15 @@ export class Agents {
   // Rick and/or Morty travelling with the player: they appear next to them in whatever world they're in.
   // In multiplayer each of them follows whoever talked to them last, into any world. Their brain (and their Claude
   // conversation) moves to the game of whoever runs that world's creatures (see runs / handoff).
-  with(id) { return this.ctx.online() || this.companions.has(id); }
+  // They live on their own island (Junkhalo) and only come along when asked (take_player_to with bring), in multiplayer too.
+  with(id) { return this.companions.has(id); }
   companionSpots(dim, pl) {
     if (dim === 'rick' || dim === 'space' || !pl.length) return [];
     return ['rick', 'morty'].filter(k => this.with(k) && this.runs(k)).map(k => { const f = this.agents[k].fp() || pl[0]; return { type: 'alien', vid: k, woolIdx: ALIENS[k].col, x: Math.floor(f.pos ? f.pos.x : f.x) + (k === 'rick' ? -3 : 3), z: Math.floor(f.pos ? f.pos.z : f.z) + 3 }; });
   }
   // ---- multiplayer: who runs Rick / Morty ----
   // a.w is the world they're in. Whoever leads that world (runs its mobs) also runs them. Everyone knows a.w.
-  runs(k) { const a = this.agents[k]; if (!this.ctx.online()) return true; if (!a.w && this.ctx.isHost()) a.w = this.ctx.dim(); return !!a.w && a.w === this.ctx.dim() && this.ctx.isLead(); }
+  runs(k) { const a = this.agents[k]; if (!this.ctx.online()) return true; if (!a.w && this.ctx.isHost()) a.w = this.with(k) ? this.ctx.dim() : 'rick'; return !!a.w && a.w === this.ctx.dim() && this.ctx.isLead(); }
   resetNet() { for (const a of Object.values(this.agents)) { a.w = null; a.focus = 'me'; a.lostT = 0; } } // new online game: learn where they are
   absId(f) { return f === 'me' ? this.ctx.myId() : f; }
   relId(f) { return f === this.ctx.myId() ? 'me' : f; }
@@ -504,7 +505,7 @@ export class Agents {
   // Before you leave a world: Rick/Morty you run go where their player is going (or stay for whoever leads next).
   beforeLeave(to) {
     if (!this.ctx.online()) return;
-    for (const a of Object.values(this.agents)) if (this.runs(a.id)) this.handoff(a, a.focus === 'me' ? to : this.ctx.worldOf(a.focus) || a.w);
+    for (const a of Object.values(this.agents)) if (this.runs(a.id) && this.with(a.id)) this.handoff(a, a.focus === 'me' ? to : this.ctx.worldOf(a.focus) || a.w);
   }
   netTick(dt) {
     if (!this.ctx.online()) return;
@@ -513,11 +514,11 @@ export class Agents {
       if (this.runs(a.id)) {
         // Their player went to another world: portal after them.
         const fw = this.ctx.worldOf(a.focus);
-        if (fw && fw !== a.w) { const m = this.ctx.findMob(a.id); if (m) this.ctx.portalFx(m.pos.x, m.pos.y, m.pos.z); this.handoff(a, fw); continue; }
+        if (fw && fw !== a.w && this.with(a.id)) { const m = this.ctx.findMob(a.id); if (m) this.ctx.portalFx(m.pos.x, m.pos.y, m.pos.z); this.handoff(a, fw); continue; }
         if (tick) this.ctx.netSend({ t: 'rmst', id: a.id, w: a.w, f: this.absId(a.focus) });
       } else if (this.ctx.isHost() && tick && a.w) {
         // Nobody left in their world (that player quit): the host takes them back.
-        if (!this.ctx.worldHasPlayers(a.w)) { if ((a.lostT = (a.lostT || 0) + 2) >= 6) { a.lostT = 0; a.w = this.ctx.dim(); a.focus = 'me'; a.messages = []; } }
+        if (!this.ctx.worldHasPlayers(a.w)) { if ((a.lostT = (a.lostT || 0) + 2) >= 6) { a.lostT = 0; a.w = this.with(a.id) ? this.ctx.dim() : 'rick'; a.focus = 'me'; a.messages = []; } }
         else a.lostT = 0;
       }
     }

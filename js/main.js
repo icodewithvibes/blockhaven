@@ -2385,7 +2385,7 @@ function npcHurt(m) {
 const bubbles = [], tmpB = new THREE.Vector3();
 function say(m, text) {
   let b = bubbles.find(x => x.m === m);
-  if (!b) { b = { m, el: document.createElement('div') }; b.el.className = 'bubble'; $('bubbles').appendChild(b.el); bubbles.push(b); }
+  if (!b) { b = { m, el: document.createElement('div') }; b.el.className = 'bubble' + (m.rm ? ' ' + m.rm : ''); if (m.rm) b.el.dataset.who = m.rm === 'rick' ? 'Rick' : 'Morty'; $('bubbles').appendChild(b.el); bubbles.push(b); }
   b.el.textContent = text; b.t = 2.5 + text.length * 0.05;
 }
 function updateBubbles(dt) {
@@ -2395,7 +2395,13 @@ function updateBubbles(dt) {
     const v = tmpB.set(m.pos.x, m.pos.y + m.info.h * (m.kid ? 0.62 : 1) + 0.45, m.pos.z).project(camera);
     const vis = v.z < 1 && camera.position.distanceTo(m.pos) < 22;
     b.el.style.display = vis ? '' : 'none';
-    if (vis) { b.el.style.left = ((v.x * 0.5 + 0.5) * innerWidth) + 'px'; b.el.style.top = ((-v.y * 0.5 + 0.5) * innerHeight) + 'px'; b.el.style.opacity = Math.min(1, b.t * 2); }
+    if (vis) {
+      // Keep the whole bubble on screen; the little tail still points at whoever is talking.
+      const x = (v.x * 0.5 + 0.5) * innerWidth, y = (-v.y * 0.5 + 0.5) * innerHeight, w = b.el.offsetWidth, h = b.el.offsetHeight, pad = 8;
+      const cx = Math.min(innerWidth - pad - w / 2, Math.max(pad + w / 2, x)), cy = Math.min(innerHeight - pad, Math.max(pad + h + 6, y));
+      b.el.style.left = cx + 'px'; b.el.style.top = cy + 'px'; b.el.style.opacity = Math.min(1, b.t * 2);
+      b.el.style.setProperty('--tx', Math.max(12 - w / 2, Math.min(w / 2 - 12, x - cx)) + 'px');
+    }
   }
 }
 // People notice you and say things as you walk by.

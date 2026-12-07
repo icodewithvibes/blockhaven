@@ -292,8 +292,12 @@ button.play.on:disabled { background: #24401f; color: #b9f5a9; box-shadow: none;
 #talk .opts button b { display: inline-block; width: 22px; color: #ffe066; }
 #talk .muted { color: #889; font-size: 13px; }
 #bubbles { position: fixed; inset: 0; pointer-events: none; z-index: 8; }
-.bubble { position: absolute; transform: translate(-50%, -100%); background: rgba(255,255,255,0.93); color: #222; padding: 4px 9px; font-size: 14px; border-radius: 3px; white-space: nowrap; max-width: 300px; text-shadow: none; box-shadow: 0 2px 0 rgba(0,0,0,0.3); }
-.bubble::after { content: ''; position: absolute; left: 50%; bottom: -6px; margin-left: -6px; border: 6px solid transparent; border-top-color: rgba(255,255,255,0.93); border-bottom: 0; }
+/* Speech bubbles wrap instead of running off the screen (the game also keeps them inside the window). */
+.bubble { position: absolute; transform: translate(-50%, -100%); background: rgba(255,255,255,0.96); color: #1c1c1c; padding: 6px 11px 7px; font-size: 14px; line-height: 1.35; border-radius: 10px; border: 2px solid rgba(0,0,0,0.45); white-space: normal; width: max-content; max-width: min(320px, 72vw); overflow-wrap: anywhere; text-shadow: none; box-shadow: 0 3px 0 rgba(0,0,0,0.22); }
+.bubble::after { content: ''; position: absolute; left: calc(50% + var(--tx, 0px)); bottom: -8px; margin-left: -7px; border: 7px solid transparent; border-top-color: rgba(255,255,255,0.96); border-bottom: 0; filter: drop-shadow(0 2px 0 rgba(0,0,0,0.25)); }
+.bubble[data-who]::before { content: attr(data-who); display: block; font-size: 11px; font-weight: bold; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 2px; }
+.bubble.rick { border-color: #5fb4dc; } .bubble.rick::before { color: #2a7fb0; }
+.bubble.morty { border-color: #e0c23a; } .bubble.morty::before { color: #a07c00; }
 #questLog { position: fixed; top: 70px; left: 10px; z-index: 6; pointer-events: none; max-width: 260px; text-shadow: 2px 2px 0 #222; }
 #questLog h4 { margin: 0 0 4px; color: #ffe066; font-size: 15px; }
 #questLog div { background: rgba(0,0,0,0.35); padding: 3px 8px; margin-bottom: 3px; font-size: 13px; }
