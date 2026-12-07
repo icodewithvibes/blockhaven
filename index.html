@@ -55,7 +55,7 @@
     <div class="row"><button id="btnSkinT">Skin</button><button id="btnSettingsT">Settings</button></div>
     <button id="btnHelpT">Guide &amp; Controls</button>
   </div>
-  <p class="foot left">Blockhaven</p><p class="foot" style="right:8px">Fan project. Not affiliated with Mojang or Microsoft.</p>
+  <p class="foot left" id="buildTag">Blockhaven</p><p class="foot" style="right:8px">Fan project. Not affiliated with Mojang or Microsoft.</p>
 </div>
 
 <div id="scrNew" class="screen hidden">
@@ -195,6 +195,29 @@
   </div>
 </div>
 
-<script type="module" src="js/main.js"></script>
+<script>
+// Always start the newest game code, even on a normal reload. GitHub Pages lets browsers reuse each file for 10 minutes,
+// so a reload could mix old and new files, which breaks things quietly (worst in multiplayer). First re-check every game
+// module with the server (an unchanged file costs a tiny "not modified" answer), then start the game from those fresh
+// copies. BH_BUILD is when the newest file was published: multiplayer compares it to spot out-of-date players.
+(async () => {
+  const seen = new Map(); let newest = 0;
+  const visit = url => {
+    if (!seen.has(url)) seen.set(url, (async () => {
+      try {
+        const r = await fetch(url, { cache: 'no-cache' }); if (!r.ok) return;
+        const lm = Date.parse(r.headers.get('last-modified') || ''); if (lm > newest) newest = lm;
+        const src = await r.text();
+        await Promise.all([...src.matchAll(/(?:from|import)\s*\(?\s*'(\.\/[\w.-]+\.js)'/g)].map(m => visit(new URL(m[1], url).href)));
+      } catch { }
+    })());
+    return seen.get(url);
+  };
+  await Promise.race([visit(new URL('js/main.js', location.href).href), new Promise(r => setTimeout(r, 8000))]);
+  window.BH_BUILD = newest;
+  if (newest) { const d = new Date(newest), t = document.getElementById('buildTag'); if (t) t.textContent = `Blockhaven · version ${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`; }
+  const s = document.createElement('script'); s.type = 'module'; s.src = 'js/main.js'; document.body.appendChild(s);
+})();
+</script>
 </body>
 </html>

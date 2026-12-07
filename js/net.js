@@ -1,9 +1,14 @@
 // Online play over WebRTC (PeerJS). One player hosts; friends join with a 5-letter code.
 // The host owns the world: it sends the seed + all block edits and relays everything.
 const PREFIX = 'blockhaven-v1-';
-// Bump when multiplayer changes, so a player on an old copy of the page is told to reload (a stale tab breaks things quietly).
+// Out-of-date players get told so (a stale tab breaks things quietly). NET_VERSION: bump when the network messages
+// change. BUILD: when the newest game file was published (set by the loader in index.html), so any update is noticed.
 export const NET_VERSION = 3;
-const OLD_MSG = n => `${n} is on a different version of the game. Everyone should reload the page (Ctrl+Shift+R) to get the latest.`;
+const BUILD = () => +window.BH_BUILD || 0;
+const OLD_MSG = n => `${n} is on an older copy of the game. ${n === 'Your game' ? 'Reload the page' : 'They should reload the page'} (Ctrl+Shift+R), then join again.`;
+const HOST_OLD = 'The game was updated after the host started this room. It still works, but for the newest version the host should reload and share the new room code.';
+// Compare my copy with theirs: 'old' (theirs is older), 'new' (theirs is newer) or null (same, or can't tell).
+function age(v, b) { if (v !== NET_VERSION) return v == null || v < NET_VERSION ? 'old' : 'new'; const me = BUILD(); if (!b || !me || Math.abs(b - me) < 1000) return null; return b < me ? 'old' : 'new'; }
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 function loadLib() {
@@ -106,16 +111,17 @@ export class Net {
         const w = this.h.getWorldInfo();
         const players = [{ id: 'host', ...this.h.getProfile(), st: this.h.getState() }];
         for (const [cid, c] of this.clients) players.push({ id: cid, name: c.name, skin: c.skin, slim: c.slim, st: c.st });
-        if (m.v !== NET_VERSION) { this.h.chat(null, OLD_MSG(name)); if (m.v == null) conn.send({ t: 'chat', name: null, text: OLD_MSG('Your game') }); } // an old client can't check for itself
-        conn.send({ t: 'welcome', id, seed: w.seed, mode: w.mode, time: w.time, players, v: NET_VERSION });
+        const a = age(m.v, m.b);
+        if (a === 'old') { this.h.chat(null, OLD_MSG(name)); if (m.v == null) conn.send({ t: 'chat', name: null, text: OLD_MSG('Your game') }); } // an old copy can't check for itself
+        else if (a === 'new') this.h.chat(null, HOST_OLD);
+        conn.send({ t: 'welcome', id, seed: w.seed, mode: w.mode, time: w.time, players, v: NET_VERSION, b: BUILD() });
         // Block edits for every world (Earth and each planet), so whoever flies anywhere already has them.
         for (const [d, edits] of Object.entries(w.dims || { earth: w.edits })) for (let i = 0; i < edits.length; i += 4000) conn.send({ t: 'edits', d, e: edits.slice(i, i + 4000) });
         conn.send({ t: 'ready' });
         this.clients.set(id, info);
         this.h.addRemote(id, name, info.skin, info.slim);
         this.broadcast({ t: 'join', id, name, skin: info.skin, slim: info.slim }, id);
-        this.h.chat(null, `${name} joined the game`);
-        this.broadcast({ t: 'chat', name: null, text: `${name} joined the game` }, id);
+        this.h.chat(null, `${name} joined the game`); // others show it from the 'join' message
         break;
       }
       case 'state': {
@@ -165,7 +171,7 @@ export class Net {
         conn.on('open', () => {
           clearTimeout(to);
           this.hostConn = conn; this.role = 'client'; this.code = code; this.myId = this.peer.id; watchRelay(conn);
-          conn.send({ t: 'hello', ...this.h.getProfile(), v: NET_VERSION });
+          conn.send({ t: 'hello', ...this.h.getProfile(), v: NET_VERSION, b: BUILD() });
           res();
         });
         conn.on('data', m => this.onClientData(m));
@@ -177,7 +183,7 @@ export class Net {
 
   onClientData(m) {
     switch (m.t) {
-      case 'welcome': this.h.onWelcome(m); if (m.v !== NET_VERSION) setTimeout(() => this.h.chat(null, OLD_MSG('The host')), 4000); break;
+      case 'welcome': { this.h.onWelcome(m); const a = age(m.v, m.b); if (a) setTimeout(() => this.h.chat(null, a === 'new' ? OLD_MSG('Your game') : HOST_OLD), 4000); break; }
       case 'edits': this.h.onEdits(m.e, m.d || 'earth'); break;
       case 'ready': this.h.onReady(); break;
       case 'join': this.h.addRemote(m.id, m.name, m.skin, m.slim); this.h.chat(null, `${m.name} joined the game`); break;
