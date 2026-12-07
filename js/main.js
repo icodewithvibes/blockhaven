@@ -28,6 +28,7 @@ import { Touch } from './touch.js';
 import { Emotes } from './emotes.js';
 import { Agents } from './agents.js';
 import { PortalGun } from './portalgun.js';
+import { Cutscene } from './cutscene.js';
 import { chestLoot, doomPos, ITEM_DOOM_SHARD, structuresIn, villagePlan, inVillage, homeVillagePos } from './structures.js';
 import { hash3 } from './noise.js';
 import { Talk } from './talk.js';
@@ -153,8 +154,8 @@ function debrisFx(x, y, z, r, cells, falls, own) {
 const combat = new Combat({
   player: () => G.player, playing: () => G.state === 'playing', camMode: () => G.camMode, eye: out => eyePos(out), world: () => G.world,
   mobsNear: (x, y, z, r) => powerCtx.mobsNear(x, y, z, r), camera, get model() { return localModel; }, afterImages, color: () => myColor(), fx,
-  shake: a => powerCtx.shake(a), fovKick: a => { G.fovKick = Math.max(G.fovKick, a); }, toast: t => toast(t), overlay: (n, on) => setOverlay(n, on), riding: () => G.riding,
-  space: () => G.dim === 'space', mouseAt: () => mouseLook.last,
+  shake: a => powerCtx.shake(a), fovKick: a => { G.fovKick += a; }, toast: t => toast(t), overlay: (n, on) => setOverlay(n, on), riding: () => G.riding,
+  space: () => G.dim === 'space',
   // The blow at the end of a rush: your punch, harder, and it knocks them flying.
   strike: (m, mul) => { if (!arena.canAct()) return; const p = G.player, pu = powers.punch(), cm = combat.counter(); powers.lastAbility = 'rush'; powerCtx.hitMob(m, pu.dmg * mul * cm, Math.max(8, pu.knock * 1.6) * (cm > 1 ? 1.5 : 1), [p.pos.x, p.pos.y, p.pos.z]); swing(); surv.exhaust(0.2); },
 });
@@ -179,7 +180,7 @@ const powerCtx = {
   handPos: () => (G.camMode === 0 && fpPalm.ok) ? camera.localToWorld(new THREE.Vector3().copy(fpPalm)) : handPosBody(),
   setBlock: (x, y, z, id) => { if (y < 0 || y >= H) return; G.world.setBlock(x, y, z, id); net.sendBlock(x, y, z, id); },
   send: m => net.sendCustom({ t: 'fx', ...m }),
-  shake: a => { shakeAmt = Math.min(0.8, Math.max(shakeAmt, a)); },
+  shake: a => { shakeAmt = Math.max(shakeAmt, a); },
   toast: m => toast(m),
   ghost: () => afterImages.spawn(localModel, myColor()),
   scene,
@@ -910,7 +911,7 @@ function updateInteraction(dt) {
       powers.lastAbility = tool ? nameOf(held) : 'punch';
       const cm = combat.counter(), step = combat.combo(); // 1, 2, 3 = finisher that launches them
       powerCtx.hitMob(mh.mob, (pu.dmg + (tool ? tool.dmg - 1 : 0)) * cm * [1, 1, 1.15, 1.6][step], pu.knock * (cm > 1 ? 1.6 : 1) * (step === 3 ? 2.2 : 1), [p.pos.x, p.pos.y, p.pos.z]);
-      if (strong || cm > 1 || step === 3) combat.hitstop(0.075); // only heavy blows freeze the world; jabs flow
+      combat.hitstop(strong || cm > 1 || step === 3 ? 0.085 : 0.04);
       combat.impact(mh.mob, step);
       if (tool && G.mode === 'survival' && G.inv.wear(tool.tool === 'sword' ? 1 : 2)) toolBroke(held);
       surv.exhaust(0.1);
@@ -1622,6 +1623,7 @@ function runCommand(a) {
     case 'gamemode': case 'gm': setMode(/^(s|survival|0)$/.test(a[1]) ? 'survival' : 'creative'); break;
     case 'tp': if (a.length >= 4) { p.pos.set(+a[1], +a[2], +a[3]); p.vel.set(0, 0, 0); addChat(null, 'Teleported.'); } break;
     case 'seed': addChat(null, 'Seed: ' + G.seed); break;
+    case 'intro': localStorage.removeItem('blockhaven_cine_rm'); if (G.dim === 'rick') cutscene.play('rm'); else addChat(null, 'Rick & Morty\'s intro plays when you next land on Junkhalo.'); break;
     case 'pvp': arena.setRule(a[1] ? !/^(off|0|false)$/.test(a[1]) : !arena.enabled); break;
     case 'friend': case 'find': case 'warp': friends.goTo(); break;
     default: addChat(null, 'Commands: /time day|night, /gamemode creative|survival, /tp x y z, /warp (to a friend, or press K), /seed, /pvp on|off');
@@ -1957,18 +1959,14 @@ function updateCamera() {
     camera.position.set(tmpV.x + Math.cos(p.yaw) * bobX, tmpV.y + bobY, tmpV.z - Math.sin(p.yaw) * bobX);
   } else {
     lookDir(dirV);
-    // Front view while locked on would put the fight behind the camera: frame it from behind instead.
-    const sign = G.camMode === 1 || (G.camMode === 2 && combat.target) ? -1 : 1;
+    const sign = G.camMode === 1 ? -1 : 1;
     let d = 0;
     while (d < 4) { const nx = tmpV.x + dirV.x * sign * (d + 0.3), ny = tmpV.y + dirV.y * sign * (d + 0.3), nz = tmpV.z + dirV.z * sign * (d + 0.3); if (G.world.isSolid(Math.floor(nx), Math.floor(ny), Math.floor(nz))) break; d += 0.1; }
     camera.position.set(tmpV.x + dirV.x * sign * d, tmpV.y + dirV.y * sign * d, tmpV.z + dirV.z * sign * d);
     if (sign < 0 && combat.shoulder > 0.01) { const sh = combat.shoulder * Math.min(1, d / 2); camera.position.x += Math.cos(p.yaw) * 0.85 * sh; camera.position.z -= Math.sin(p.yaw) * 0.85 * sh; camera.position.y += 0.3 * sh; }
-    // Pull in at once when something's behind you, but ease back out (no popping in and out in fights).
-    if (!(G.camD >= 0) || d < G.camD) G.camD = d; else G.camD += (d - G.camD) * 0.12;
-    d = G.camD;
     if (sign > 0) camera.rotation.set(-p.pitch, p.yaw + Math.PI, 0);
   }
-  G.fovKick = Math.min(24, G.fovKick * 0.94);
+  G.fovKick *= 0.94;
   const fovT = Math.min(130, settings.fov * (p.sprint ? 1.12 : 1) + G.fovKick + (p.flying && p.sprint && p.flySpeed ? 8 : 0));
   if (Math.abs(camera.fov - fovT) > 0.1) { camera.fov += (fovT - camera.fov) * 0.25; camera.updateProjectionMatrix(); }
 }
@@ -2169,7 +2167,7 @@ function frame(now) {
   if (G.state === 'playing' || G.state === 'dead') {
     G.time = (G.time + dt / 900) % 1;
     const active = G.state === 'playing' && (document.pointerLockElement === canvas || G.testInput || pad.active || tc.active);
-    const input = arena.filterInput(active && !combat.helpless() ? (G.testKeys || withPad(readInput())) : { fwd: 0, strafe: 0, jump: false, sneak: false, sprint: false });
+    const input = arena.filterInput(active && !combat.helpless() && !cutscene.active ? (G.testKeys || withPad(readInput())) : { fwd: 0, strafe: 0, jump: false, sneak: false, sprint: false });
     arena.update(dt);
     if (G.state === 'playing') { junk.drive(dt, input); ufos.drive(dt, input); } // driving Rick's ship; walking around inside a UFO, or flying one
     const inSpace = G.dim === 'space'; // no ground in space: powers and combat still run, voyage.fly moves you
@@ -2186,6 +2184,7 @@ function frame(now) {
     if (G.dim === 'space' && G.state === 'playing' && !ufos.aboard && !junk.aboard) spaceFly(dt, input);
     checkSpace(dt);
     pgun.update(dt);
+    cutscene.update(dt);
     talk.update(dt); updateBubbles(dt); chatter(dt); renderQuests(dt); journey.update(dt);
     updateInteraction(dt);
     updateSurvival(dt);
@@ -2210,14 +2209,14 @@ function frame(now) {
   // goes to friends in one message.
   G.world.flushRemesh(p.pos.x, p.pos.z);
   if (debrisOut.length) { if (net.online) net.sendCustom({ t: 'fx', k: 'vb', l: debrisOut.splice(0, 12) }); if (debrisOut.length > 24) debrisOut.length = 24; }
-  updateCamera(); ufos.camera(camera, G.camMode, eyePos); junk.camera(camera, G.camMode, eyePos);
+  updateCamera(); ufos.camera(camera, G.camMode, eyePos); junk.camera(camera, G.camMode, eyePos); cutscene.camera(camera);
   camera.rotation.z += combat.roll; combat.draw(dt);
   updateSky(dt);
   spaceView.update(dt, camera, G.dim, { alt: G.dim === 'earth' ? G.alt || 0 : 0 });
   ufos.update(dt, camera, { alt: G.dim === 'earth' ? G.alt || 0 : 0, night: dayAmount() < 0.25 }); junk.update(dt);
   updateSpaceHud();
   // Local model (visible in 3rd person, always animated so it's ready).
-  localModel.root.visible = G.camMode !== 0;
+  localModel.root.visible = G.camMode !== 0 || cutscene.active;
   localModel.root.position.copy(p.pos);
   if (combat.dodging()) localModel.anim.bodyYaw = p.yaw; // dodges keep facing the way you look
   localModel.animate(dt, { yaw: p.yaw, pitch: p.pitch, speed: combat.dodging() ? 0 : p.speed, moveYaw: p.moveYaw, sneak: p.sneak, swinging: G.wantSwing, pose: G.riding || junk.aboard ? 'sit' : combat.pose() || emotes.pose() || powers.pose(p), prop: powers.prop(), mask: !!G.mask });
@@ -2232,9 +2231,7 @@ function frame(now) {
   G.wantSwing = false;
   updateParticles(dt);
 
-  // Shake: a smooth rumble (layered sine waves), not random per-frame jumps that read as glitching; softer in
-  // first person. Adds to the dodge camera roll instead of overwriting it.
-  if (shakeAmt > 0.001) { const t = (G.shT = (G.shT || 0) + dt), a = shakeAmt * (G.camMode === 0 ? 0.14 : 0.2); camera.position.x += (Math.sin(t * 43) * 0.6 + Math.sin(t * 77 + 2) * 0.4) * a; camera.position.y += (Math.sin(t * 51 + 1) * 0.6 + Math.sin(t * 89) * 0.4) * a; camera.rotation.z += Math.sin(t * 37) * shakeAmt * 0.025; shakeAmt *= Math.pow(0.02, dt); }
+  if (shakeAmt > 0.001) { camera.position.x += (Math.random() - 0.5) * shakeAmt * 0.5; camera.position.y += (Math.random() - 0.5) * shakeAmt * 0.5; camera.rotation.z = (Math.random() - 0.5) * shakeAmt * 0.06; shakeAmt *= Math.pow(0.02, dt); }
   high.update(dt, camera);
   renderer.info.reset();
   if (post) {
@@ -2250,7 +2247,7 @@ function frame(now) {
     // Too slow? Drop back to plain graphics automatically.
     if (fpsShown && fpsShown < 24 && G.state === 'playing' && dynScale <= DYN_MIN + 0.01) { gfxLowT += dt; /* only once lower resolution alone couldn't keep it smooth */ if (gfxLowT > 6) { settings.gfx = 'fancy'; saveSettings(); applyGfx(); toast('Shaders turned off to keep the game smooth (Settings → Graphics)'); } } else gfxLowT = Math.max(0, gfxLowT - dt);
   } else renderer.render(scene, camera);
-  if (G.camMode === 0 && G.state === 'playing') {
+  if (G.camMode === 0 && G.state === 'playing' && !cutscene.active) {
     updateHand(dt);
     renderer.autoClear = false; renderer.clearDepth(); renderer.render(handScene, handCam); renderer.autoClear = true;
   } else fpGlow(null, dt);
@@ -2533,6 +2530,23 @@ const pgun = new PortalGun(scene, {
   teleport: (pos, yaw, vel) => { const p = G.player; p.pos.copy(pos); p.yaw = yaw; p.vel.copy(vel); p.maxFallY = null; },
 });
 window.__bh.pgun = pgun;
+// Cutscenes (cutscene.js): Rick and Morty introduce themselves the first time you come to Junkhalo.
+const cutscene = new Cutscene({
+  dim: () => G.dim, playing: () => G.state === 'playing' && !talk.open, player: () => G.player, camera: () => camera,
+  findMob: id => agents.ctx.findMob(id), groundY: (x, z) => agents.ctx.groundY(Math.floor(x), Math.floor(z)), runs: () => agents.runs('rick'),
+  say: (m, t) => { say(m, t); m.talkT = 1.5 + t.length * 0.04; agents.log(m.rm === 'rick' ? 'Rick' : 'Morty', t); if (net.online) net.sendCustom({ t: 'rmsay', id: m.id, text: t }); },
+  tone: (f, d, t, v) => playTone(f, d, t, v), portalFx: (x, y, z) => agentsFx(x, y, z, 'portal'), fxAt: (x, y, z, k) => agentsFx(x, y, z, k),
+  react: (m, kind) => { m.react = { kind, t: 0, dur: 1.8 }; },
+  eye: () => eyePos(new THREE.Vector3()), lookDir: () => lookDir(new THREE.Vector3()),
+  begin: () => { agents.hold = true; $('hud').classList.add('cine'); G.mouseL = G.mouseR = false; },
+  giftGun: () => cineGun(),
+  end: () => {
+    agents.hold = false; $('hud').classList.remove('cine'); cineGun();
+    for (const k of ['rick', 'morty']) if (agents.runs(k)) agents.agents[k].hear('(event)', `${settings.name || 'The player'} just arrived on Junkhalo for the first time. You already introduced yourselves and handed them a spare portal gun.`, false);
+  },
+});
+function cineGun() { if (localStorage.getItem('blockhaven_rm_gun')) return; localStorage.setItem('blockhaven_rm_gun', '1'); giveOrDrop({ id: IT.PORTAL_GUN, count: 1 }); toast('You got a Portal Gun! Right-click to shoot a portal. Sneak + right-click picks where it goes.'); }
+window.__bh.cutscene = cutscene;
 function fadeFlash() { const f = $('fade'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go'); }
 function switchDim(dim, pos, o = {}) {
   const p = G.player, from = G.dim;

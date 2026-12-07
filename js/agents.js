@@ -769,6 +769,7 @@ export class Agents {
         if (d > 40) { const x = p.pos.x + (a.id === 'morty' ? 3 : -3), z = p.pos.z + 2; this.ctx.portalFx(m.pos.x, m.pos.y, m.pos.z); m.pos.set(x, this.ctx.groundY(x, z) + 1.05, z); m.vel.set(0, 0, 0); m.cmd = null; this.ctx.portalFx(m.pos.x, m.pos.y, m.pos.z); }
         else if ((!m.cmd || m.cmd.done) && d > (a.id === 'rick' ? 9 : 7)) m.cmd = { kind: 'follow', target: () => a.fp(), dur: 6, run: d > 14 }; // they hang back a bit and catch up, not glued to you
       }
+      if (this.hold) continue; // a cutscene is directing them
       if (!this.live) { a.offline(dt); continue; }
       if (a.busy) continue;
       if (a.holdSaid) { a.holdSaid = false; if (!a.wake && a.inbox.some(h => h.direct)) a.wake = 'the player talked to you a moment ago and is waiting for your answer'; } // Claude is back: answer what was missed
