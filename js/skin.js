@@ -350,8 +350,10 @@ export class PlayerModel {
     // Body tilt: flat out when flying fast (steeper when climbing or diving), upright when hovering.
     let tt = 0;
     if (fly) {
-      if (pose.startsWith('fly_up')) tt = pose === 'fly_up_mystic' ? 0 : 0.08;
+      if (pose.startsWith('fly_up')) tt = pose === 'fly_up_mystic' ? 0 : pose === 'fly_up_free' ? -0.06 : 0.12 + Math.sin(t * 1.7) * 0.04;
+      else if (pose === 'fly_dive_free') tt = 0.2;
       else if (pose.startsWith('fly_dive')) tt = 2.55;
+      else if (pose === 'fly_free') tt = Math.max(0.25, Math.min(1.1, 0.6 - (st.pitch || 0) * 0.35));
       else if (pose.startsWith('fly_back')) tt = -0.32;
       else if (pose.startsWith('fly_side')) tt = 0.4;
       else tt = pose === 'float' ? 0.3 : Math.max(0.45, Math.min(2.0, (pose === 'fly_flame' || pose === 'fly_super' ? 1.5 : 1.35) - (st.pitch || 0) * 0.65));
@@ -397,12 +399,34 @@ export class PlayerModel {
         lookFwd(); const j = Math.sin(t * 43) * 0.02;
         R.rotation.set(-PI + 0.04 + j, 0, -0.04 * sg); L.rotation.set(0.06 - j, 0, 0.04 * sg);
         P.rightLeg.rotation.set(0.03 + j, 0, 0.015); P.leftLeg.rotation.set(0.03 - j, 0, -0.015); this.tilt.position.y = 0.9 + j * 2; break; }
-      // Climbing straight up: fist to the sky, legs together and pointed.
-      case 'fly_up':
-        P.head.rotation.x = Math.min(0.5, -st.pitch * 0.4 - 0.35); R.rotation.set(-PI + 0.06, 0, -0.08 * sg); L.rotation.set(0.15, 0, 0.12 * sg);
-        P.rightLeg.rotation.set(0.06 + Math.sin(t * 5) * 0.03, 0, 0.02); P.leftLeg.rotation.set(0.1 + Math.sin(t * 5 + 1) * 0.03, 0, -0.02); break;
-      case 'fly_up_jet': { // rising on full thrust: palms down by the hips, legs locked
-        const j = Math.sin(t * 37) * 0.03; P.head.rotation.x = -0.25;
+      // Climbing straight up: the fist punches up to the sky over the first moment, the other arm tucks in tight,
+      // legs pull together and stream underneath with the toes pointed, and the whole body corkscrews a little.
+      case 'fly_up': {
+        const u = ease(k / 0.28), sw = Math.sin(t * 2.2);
+        P.head.rotation.x = Math.min(0.5, -st.pitch * 0.4 - 0.45 * u);
+        R.rotation.set(-0.4 * (1 - u) + (-PI + 0.05) * u, 0, -0.08 * sg + sw * 0.03);
+        L.rotation.set(0.2 + 0.15 * u, 0, (0.25 - 0.13 * u) * sg);
+        P.rightLeg.rotation.set(0.1 + Math.sin(t * 4) * 0.05, 0, 0.03 - 0.02 * u); P.leftLeg.rotation.set(0.24 + Math.sin(t * 4 + 1.4) * 0.05, 0, -0.03 + 0.02 * u);
+        P.body.rotation.y = sw * 0.08 * u; this.tilt.rotation.z += Math.sin(t * 1.1) * 0.05 * u; bob(3, 0.03); break; }
+      // Plain creative flight: relaxed and easy, no hero fist.
+      case 'fly_free': // cruising: leaning into it, arms loose and back by the sides, legs trailing
+        lookFwd(); P.rightArm.rotation.set(0.45 + Math.sin(t * 2.4) * 0.07, 0, -0.32); P.leftArm.rotation.set(0.45 + Math.sin(t * 2.4 + 1) * 0.07, 0, 0.32);
+        legsTrail(2.4, 0.07, 0.12, 0.22); break;
+      case 'hover_free': // treading air: arms out a little, legs paddling slowly
+        P.rightArm.rotation.set(-0.15 + Math.sin(t * 2) * 0.12, 0, -0.42 - Math.sin(t * 2) * 0.08); P.leftArm.rotation.set(-0.15 + Math.sin(t * 2 + PI) * 0.12, 0, 0.42 + Math.sin(t * 2) * 0.08);
+        P.rightLeg.rotation.set(0.2 * Math.sin(t * 2), 0, 0.06); P.leftLeg.rotation.set(-0.2 * Math.sin(t * 2), 0, -0.06); bob(2, 0.06); break;
+      case 'fly_up_free': { // rising: arms sweep down and back like a push off the air, legs together, looking up
+        const u = ease(k / 0.3), push = Math.sin(t * 3.2);
+        P.head.rotation.x = -0.35 * u + hx * (1 - u);
+        P.rightArm.rotation.set(0.3 + push * 0.12, 0, -0.25 - 0.35 * u + push * 0.08); P.leftArm.rotation.set(0.3 + push * 0.12, 0, 0.25 + 0.35 * u - push * 0.08);
+        P.rightLeg.rotation.set(0.12 + Math.sin(t * 3.2 + 0.8) * 0.06, 0, 0.02); P.leftLeg.rotation.set(0.2 + Math.sin(t * 3.2 + 2) * 0.06, 0, -0.02); bob(3.2, 0.04); break; }
+      case 'fly_dive_free': // sinking: knees up a touch, arms raised out to the sides
+        P.head.rotation.x = 0.3; P.rightArm.rotation.set(-0.3, 0, -1.0 + Math.sin(t * 3) * 0.06); P.leftArm.rotation.set(-0.3, 0, 1.0 - Math.sin(t * 3) * 0.06);
+        P.rightLeg.rotation.set(-0.35, 0, 0.08); P.leftLeg.rotation.set(-0.15, 0, -0.08); break;
+      case 'fly_back_free': // drifting back: leaning back, hands out in front
+        lookFwd(); P.rightArm.rotation.set(-1.0, 0, -0.3); P.leftArm.rotation.set(-1.0, 0, 0.3); P.rightLeg.rotation.set(-0.35 + Math.sin(t * 2.4) * 0.1, 0, 0.05); P.leftLeg.rotation.set(-0.1, 0, -0.05); break;
+      case 'fly_up_jet': { // rising on full thrust: palms down by the hips, legs locked, a little wobble on the jets
+        const j = Math.sin(t * 37) * 0.03; P.head.rotation.x = -0.3; this.tilt.rotation.z += Math.sin(t * 2.6) * 0.04; bob(5, 0.02);
         P.rightArm.rotation.set(0.12 + j, 0, -0.32); P.leftArm.rotation.set(0.12 - j, 0, 0.32);
         P.rightLeg.rotation.set(0.02 + j, 0, 0.04); P.leftLeg.rotation.set(0.02 - j, 0, -0.04); break; }
       case 'fly_up_hammer': // hauled up by the hammer, legs swinging under it

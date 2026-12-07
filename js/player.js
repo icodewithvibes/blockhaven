@@ -88,10 +88,18 @@ export class Player {
     this.onWall = this.climb && !this.flying && (this.collides(world, p.x + hw2 - this.half, p.y + 0.1, p.z, 1) || this.collides(world, p.x - hw2 + this.half, p.y + 0.1, p.z, 1) || this.collides(world, p.x, p.y + 0.1, p.z + hw2 - this.half, 1) || this.collides(world, p.x, p.y + 0.1, p.z - hw2 + this.half, 1));
 
     if (this.flying) {
-      const k = Math.min(1, dt * 10);
-      v.x += (wx * speed - v.x) * k; v.z += (wz * speed - v.z) * k;
-      const vy = ((input.jump ? 1 : 0) - (input.sneak ? 1 : 0)) * 8;
-      v.y += (vy - v.y) * k;
+      // Flight with weight: you speed up and coast to a stop instead of snapping, the same at any frame rate.
+      // Heroes fly where they look (pull up to climb, look down to dive) and climb as fast as their flight allows.
+      const hero = !!this.flySpeed, up = (input.jump ? 1 : 0) - (input.sneak ? 1 : 0);
+      let tx = wx * speed, tz = wz * speed, ty = up * (hero ? Math.max(10, speed * 0.75) : this.sprint ? 12 : 8.5);
+      if (hero && input.fwd > 0.1) {
+        const cp = Math.cos(this.pitch), f = Math.min(1, input.fwd);
+        tx = (fx * cp * f + rx * input.strafe) * speed; tz = (fz * cp * f + rz * input.strafe) * speed;
+        ty += Math.sin(this.pitch) * f * speed;
+      }
+      const going = tx * tx + tz * tz > 0.01, rate = hero ? (going ? 3.4 : 3.8) : (going ? 7.5 : 6);
+      const k = 1 - Math.exp(-rate * dt), ky = 1 - Math.exp(-(up ? rate * 1.2 : rate) * dt);
+      v.x += (tx - v.x) * k; v.z += (tz - v.z) * k; v.y += (ty - v.y) * ky;
     } else if (this.swimBoost && this.inWater) {
       // Swim like a fish: move along the look direction.
       const k = Math.min(1, dt * 4), cp = Math.cos(this.pitch);
