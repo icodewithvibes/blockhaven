@@ -35,6 +35,8 @@ import { Friends } from './friends.js';
 import { Minimap } from './minimap.js';
 import { HeroSelect } from './heroselect.js';
 import { Ufos } from './ufo.js';
+import { Debris } from './physics.js';
+import { Combat } from './combat.js';
 import { SpaceView, PLANETS, SPACE_Y, GRAVITY, DIM_NAMES, alienPos, alienSpots, alienProfile, alienTree } from './space.js';
 
 THREE.ColorManagement.enabled = false;
@@ -130,6 +132,23 @@ const SAVE_KEY = 'bh_world';
 const fx = new FX(scene, () => G.world);
 const afterImages = new AfterImages(scene, 8);
 const localTrail = new PowerTrail(scene, fx, afterImages);
+// Physical debris from smashed blocks (thrown out of the blast, bouncing, settling, crumbling).
+let thudT = 0;
+const debris = new Debris(scene, { world: () => G.world, setBlock: (x, y, z, id) => powerCtx.setBlock(x, y, z, id), sound: v => { if (thudT > 0) return; thudT = 0.07; playTone(70 + Math.random() * 50, 0.07, 'square', 0.015 + v * 0.03); } });
+function debrisFx(x, y, z, r, cells, falls, own) {
+  debris.burst(x, y, z, r, cells);
+  // Sand and gravel left hanging drop as whole blocks (and land as blocks); loose floating blocks fall and shatter.
+  for (let i = 0; i + 3 < falls.length; i += 4) { const id = +falls[i + 3]; debris.spawn(+falls[i] + 0.5, +falls[i + 1] + 0.5, +falls[i + 2] + 0.5, (Math.random() - 0.5) * 0.5, -0.5 - Math.random(), (Math.random() - 0.5) * 0.5, Math.abs(id), { size: 0.98, land: id > 0 ? id : 0, own, life: 6 }); }
+  // A puff of dust where it all came apart.
+  const n = Math.min(26, 6 + r * 6);
+  for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, sp = 1 + Math.random() * r * 1.6; fx.emit({ x: x + Math.cos(a) * r * 0.5, y: y + (Math.random() - 0.3) * r, z: z + Math.sin(a) * r * 0.5, vx: Math.cos(a) * sp, vy: 0.4 + Math.random(), vz: Math.sin(a) * sp, life: 1 + Math.random() * 0.8, color: Math.random() < 0.5 ? [0.55, 0.52, 0.48] : [0.42, 0.4, 0.37], grav: -0.3, drag: 2.2, glow: false }); }
+}
+// Combat: lock-on, dodge with invincibility frames, perfect-dodge slow motion and counters, hit-stop.
+const combat = new Combat({
+  player: () => G.player, playing: () => G.state === 'playing', camMode: () => G.camMode, eye: out => eyePos(out), world: () => G.world,
+  mobsNear: (x, y, z, r) => powerCtx.mobsNear(x, y, z, r), camera, get model() { return localModel; }, afterImages, color: () => myColor(), fx,
+  shake: a => powerCtx.shake(a), fovKick: a => { G.fovKick += a; }, toast: t => toast(t), overlay: (n, on) => setOverlay(n, on), riding: () => G.riding,
+});
 let shakeAmt = 0;
 const eggHandGeo = new THREE.IcosahedronGeometry(0.22, 1).scale(1, 1.28, 1);
 function blockMesh(id) { return new THREE.Mesh(buildBlockGeometry(id), mats.opaque); }
@@ -142,6 +161,8 @@ const powerCtx = {
   handPosBody,
   myId: () => net.myId || 'me',
   remoteBeams: new RemoteBeams(scene),
+  debris: (x, y, z, r, cells, falls) => { debrisFx(x, y, z, r, cells, falls, true); if (net.online) net.sendCustom({ t: 'fx', k: 'vb', l: [['debris', +x.toFixed(2), +y.toFixed(2), +z.toFixed(2), +r.toFixed(2), cells, falls]] }); },
+  debrisFx: (x, y, z, r, cells, falls, own) => debrisFx(x, y, z, Math.min(8, r || 1), cells.slice(0, 1200), falls.slice(0, 240), own),
   color: () => myColor(),
   eye: () => eyePos(new THREE.Vector3()), dir: () => lookDir(new THREE.Vector3()),
   // First person: powers come out of the palm you can see on screen.
@@ -158,7 +179,7 @@ const powerCtx = {
     for (const m of mobs.mobs.values()) if (m.deadT < 0 && Math.hypot(m.pos.x - x, m.pos.y + (m.h || 1) / 2 - y, m.pos.z - z) < r + 0.4) out.push(m);
     return out.concat(bosses.near(x, y, z, r), arena.near(x, y, z, r), ufos.near(x, y, z, r));
   },
-  hitMob: (m, dmg, knock, from) => m.ufoCrew ? ufos.hit(m, dmg, from) : m.isPlayer ? arena.hit(m, dmg, knock, from) : (m.isBoss ? bossAct : mobAct)(m, 'hit', { dmg, knock, from }),
+  hitMob: (m, dmg, knock, from) => (dmg >= 10 && combat.hitstop(Math.min(0.1, 0.03 + dmg * 0.004)), m.ufoCrew) ? ufos.hit(m, dmg, from) : m.isPlayer ? arena.hit(m, dmg, knock, from) : (m.isBoss ? bossAct : mobAct)(m, 'hit', { dmg, knock, from }),
   statusMob: (m, st, t) => m.ufoCrew ? null : m.isPlayer ? arena.status(m, st, t) : (m.isBoss ? bossAct : mobAct)(m, 'status', { s: st, t }),
   pullMob: (m, to) => { if (m.isPlayer) arena.pull(m, to); else if (!m.isBoss && !m.ufoCrew) mobAct(m, 'pull', { to: [to.x, to.y, to.z] }); },
   canAct: () => arena.canAct(),
@@ -274,6 +295,7 @@ function onBossDown(type) {
 // Damage from bosses (and other players' bosses) with knockback; powers can block or soften it.
 function hurtLocal(n, from, knock) {
   const p = G.player; if (G.state !== 'playing') return;
+  if (combat.absorb(n, from)) return; // mid-dodge: it misses
   n = powers.takeDamage(n, from);
   if (G.mask && n > 0) { n *= 0.6; maskZap(from); }
   if (from && knock) { const dx = p.pos.x - from.x, dz = p.pos.z - from.z, l = Math.hypot(dx, dz) || 1; p.vel.x += dx / l * knock * 0.7; p.vel.z += dz / l * knock * 0.7; p.vel.y = Math.max(p.vel.y, knock * 0.4); p.ballistic = true; }
@@ -412,7 +434,7 @@ const net = new Net({
   getState: () => {
     const p = G.player;
     const s = { p: [+p.pos.x.toFixed(2), +p.pos.y.toFixed(2), +p.pos.z.toFixed(2)], y: +p.yaw.toFixed(3), pi: +p.pitch.toFixed(3), sn: p.sneak ? 1 : 0, sw: G.swingCount,
-      tk: powers.trailKind(p), po: G.riding ? 'sit' : emotes.pose() || powers.pose(p), pr: powers.prop(), ar: arena.netState(), mk: G.mask ? 1 : 0, c: myColor().map(v => +v.toFixed(2)), h: heldItemId(), sz: +((p.sizeMul || 1) * (powers.formScale || 1)).toFixed(2) };
+      tk: powers.trailKind(p), po: G.riding ? 'sit' : combat.pose() || emotes.pose() || powers.pose(p), pr: powers.prop(), ar: arena.netState(), mk: G.mask ? 1 : 0, c: myColor().map(v => +v.toFixed(2)), h: heldItemId(), sz: +((p.sizeMul || 1) * (powers.formScale || 1)).toFixed(2) };
     if (G.riding) { const m = G.riding; s.rd = [m.id, +m.pos.x.toFixed(2), +m.pos.y.toFixed(2), +m.pos.z.toFixed(2), +m.yaw.toFixed(2)]; }
     return s;
   },
@@ -819,7 +841,9 @@ function updateInteraction(dt) {
       if (mh.mob.info.npc && !G.keyPlace) { /* don't punch people by accident: a click talks */ talkTo(mh.mob); G.breakCD = 0.5; G.mouseL = false; return; }
       if (!arena.canAct()) { G.mouseL = false; return; }
       powers.lastAbility = tool ? nameOf(held) : 'punch';
-      powerCtx.hitMob(mh.mob, pu.dmg + (tool ? tool.dmg - 1 : 0), pu.knock, [p.pos.x, p.pos.y, p.pos.z]);
+      const cm = combat.counter();
+      powerCtx.hitMob(mh.mob, (pu.dmg + (tool ? tool.dmg - 1 : 0)) * cm, pu.knock * (cm > 1 ? 1.6 : 1), [p.pos.x, p.pos.y, p.pos.z]);
+      combat.hitstop(strong || cm > 1 ? 0.085 : 0.04);
       if (tool && G.mode === 'survival' && G.inv.wear(tool.tool === 'sword' ? 1 : 2)) toolBroke(held);
       surv.exhaust(0.1);
       if (strong) { fx.ring(mh.mob.pos.x, mh.mob.pos.y + 0.5, mh.mob.pos.z, [1, 0.9, 0.6], 2, 0.3); shakeAmt = Math.max(shakeAmt, 0.2); }
@@ -1114,7 +1138,7 @@ const tc = new Touch({
   hideClickToPlay: () => { const c = $('clickToPlay'); if (!c.classList.contains('hidden')) c.classList.add('hidden'); },
 });
 if (!HTMLCanvasElement.prototype.requestPointerLock) { const t = document.querySelector('#clickToPlay b'), s = document.querySelector('#clickToPlay p'); if (t) t.textContent = '🎮 Press any button on your controller'; if (s) s.textContent = 'Options opens the menu'; }
-let lastW = 0, lastSpace = 0, wheelAcc = 0;
+let lastW = 0, lastSpace = 0, wheelAcc = 0; const lastTap = { k: null, t: 0 };
 function lockPointer() {
   if (G.state !== 'playing') return;
   if (pad.active || tc.active) { $('clickToPlay').classList.add('hidden'); if (!canvas.requestPointerLock || tc.active && !matchMedia('(pointer: fine)').matches) return; }
@@ -1174,6 +1198,7 @@ document.addEventListener('mousedown', e => {
   // Chromebook-friendly: in Place mode (Z) or with Alt held, a normal click places/uses instead of breaking.
   if (e.button === 0) { if (e.altKey || G.placeMode) { G.mouseR = true; G.placeCD = 0; G.leftAsRight = true; } else { G.mouseL = true; G.breakCD = 0; } }
   if (e.button === 2) { G.mouseR = true; G.placeCD = 0; }
+  if (e.button === 1) { combat.toggle(); e.preventDefault(); } // middle click: lock on / let go
 });
 document.addEventListener('mouseup', e => { if (e.button === 0) { G.mouseL = false; if (G.leftAsRight) { G.mouseR = false; G.leftAsRight = false; } } if (e.button === 2) G.mouseR = false; });
 document.addEventListener('contextmenu', e => e.preventDefault());
@@ -1203,7 +1228,12 @@ document.addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey) { e.preventDefault(); return; }
   if (!e.repeat) {
     const now = performance.now();
-    if (k === 'w') { if (now - lastW < 280) G.player.sprint = true; lastW = now; }
+    // Double-tap A / S / D to dodge that way (and W while locked on; otherwise double-tap W sprints).
+    const dodgeDir = { w: [1, 0], s: [-1, 0], a: [0, -1], d: [0, 1], arrowup: [1, 0], arrowdown: [-1, 0], arrowleft: [0, -1], arrowright: [0, 1] }[k];
+    if (dodgeDir && (k !== 'w' && k !== 'arrowup' || combat.target) && lastTap.k === k && now - lastTap.t < 260) { combat.dodge(dodgeDir[0], dodgeDir[1]); lastTap.t = 0; lastW = 0; }
+    else if (dodgeDir) { lastTap.k = k; lastTap.t = now; }
+    if (k === 'w' && !combat.target) { if (now - lastW < 280) G.player.sprint = true; lastW = now; }
+    if (k === 'tab') combat.cycle();
     if (k === ' ') { if ((G.mode === 'creative' || G.player.canFly) && now - lastSpace < 280) { G.player.flying = !G.player.flying; G.player.vel.y = 0; lastSpace = 0; } else lastSpace = now; }
     if (k >= '1' && k <= '9') selectSlot(+k - 1);
     if (k === 'e') { openInventory(); e.preventDefault(); return; }
@@ -1832,6 +1862,7 @@ function updateCamera() {
     let d = 0;
     while (d < 4) { const nx = tmpV.x + dirV.x * sign * (d + 0.3), ny = tmpV.y + dirV.y * sign * (d + 0.3), nz = tmpV.z + dirV.z * sign * (d + 0.3); if (G.world.isSolid(Math.floor(nx), Math.floor(ny), Math.floor(nz))) break; d += 0.1; }
     camera.position.set(tmpV.x + dirV.x * sign * d, tmpV.y + dirV.y * sign * d, tmpV.z + dirV.z * sign * d);
+    if (sign < 0 && combat.shoulder > 0.01) { const sh = combat.shoulder * Math.min(1, d / 2); camera.position.x += Math.cos(p.yaw) * 0.85 * sh; camera.position.z -= Math.sin(p.yaw) * 0.85 * sh; camera.position.y += 0.3 * sh; }
     if (sign > 0) camera.rotation.set(-p.pitch, p.yaw + Math.PI, 0);
   }
   G.fovKick *= 0.94;
@@ -2025,6 +2056,7 @@ function frame(now) {
       if (G.mode === 'survival' && !surv.canSprint()) { input.sprint = false; p.sprint = false; }
       rocketThrust(dt, input); reentry(dt);
       powers.update(dt, input);
+      combat.update(dt);
       if (!ufos.aboard && !(G.riding && updateRiding(dt, input))) p.update(dt, w, input, G.mode === 'survival');
       if (p.pos.y < -40) { if (G.mode === 'survival') damage(100); else { p.pos.y = H; p.vel.set(0, 0, 0); } }
     }
@@ -2036,7 +2068,7 @@ function frame(now) {
     tickFurnaces(dt);
     net.update(dt);
     updateRemotes(dt); friends.update(dt); minimap.update(dt);
-    const dts = dt * (G.timeScale || 1);
+    const dts = dt * (G.timeScale || 1) * combat.scale; // hit-stop and perfect-dodge slow motion slow the world, not you
     mobs.update(dts, camera.position);
     agents.update(dt);
     bosses.update(dts); rift.update(dt);
@@ -2050,6 +2082,7 @@ function frame(now) {
   }
 
   updateCamera(); ufos.camera(camera, G.camMode, eyePos);
+  camera.rotation.z += combat.roll; combat.draw();
   updateSky(dt);
   spaceView.update(dt, camera, G.dim, { alt: G.dim === 'earth' ? G.alt || 0 : 0 });
   ufos.update(dt, camera, { alt: G.dim === 'earth' ? G.alt || 0 : 0, night: dayAmount() < 0.25 });
@@ -2057,12 +2090,14 @@ function frame(now) {
   // Local model (visible in 3rd person, always animated so it's ready).
   localModel.root.visible = G.camMode !== 0;
   localModel.root.position.copy(p.pos);
-  localModel.animate(dt, { yaw: p.yaw, pitch: p.pitch, speed: p.speed, moveYaw: p.moveYaw, sneak: p.sneak, swinging: G.wantSwing, pose: G.riding ? 'sit' : emotes.pose() || powers.pose(p), prop: powers.prop(), mask: !!G.mask });
+  if (combat.dodging()) localModel.anim.bodyYaw = p.yaw; // dodges keep facing the way you look
+  localModel.animate(dt, { yaw: p.yaw, pitch: p.pitch, speed: combat.dodging() ? 0 : p.speed, moveYaw: p.moveYaw, sneak: p.sneak, swinging: G.wantSwing, pose: G.riding ? 'sit' : combat.pose() || emotes.pose() || powers.pose(p), prop: powers.prop(), mask: !!G.mask });
   maskTick(dt);
   if (G.riding) localModel.anim.bodyYaw = G.riding.yaw + Math.PI;
   localTrail.update(dt, G.state === 'playing' ? powers.trailKind(p) : null, p.pos, p.speed, myColor(), localModel);
   afterImages.update(dt, camera);
-  fx.update(dt);
+  thudT -= dt;
+  fx.update(dt * combat.scale); debris.update(dt * combat.scale);
   powerCtx.remoteBeams.update(dt, camera.position);
   flash.style.opacity = Math.min(0.85, fx.flash);
   G.wantSwing = false;
@@ -2105,7 +2140,7 @@ window.addEventListener('beforeunload', () => saveWorld());
 document.addEventListener('visibilitychange', () => { if (document.hidden) saveWorld(); });
 
 // Debug handle for testing from the console.
-window.__bh = { G, net, settings, scene, camera, renderer };
+window.__bh = { G, net, settings, scene, camera, renderer, combat, debris };
 
 // ---------------- Classic look: pixel hearts, dirt menus, splash text ----------------
 const HEART = (() => {
@@ -2161,6 +2196,7 @@ const GUIDE = {
   },
   Controls: () => `
     <h3>Moving</h3><p><b>WASD</b> move · <b>Space</b> jump / swim up · <b>Shift</b> sneak / fly down · <b>Double-tap W</b> or hold <b>R</b> to sprint · <b>Double-tap Space</b> to fly (Creative, or heroes who fly)</p>
+    <h3>Combat</h3><p><b>Tab</b> or <b>middle click</b> locks on to the nearest enemy you're facing (Tab again switches target) · <b>Double-tap A / S / D</b> to dodge (W too while locked on); you can't be hit mid-dodge · dodge right as a hit lands for a <b>Perfect Dodge</b>: the world slows down and your next punch counters for double damage</p>
     <h3>Breaking &amp; placing (Chromebook friendly)</h3>
     <p><b>Click</b> breaks blocks and attacks. To place blocks or use things (feed animals, open chests, ride horses, wake altars) you can:</p>
     <p>• press <b>Z</b> to switch to <b>Place mode</b>: now a normal one-finger click places. Press <b>Z</b> again to go back to Break mode (the corner shows which mode you're in), or</p>

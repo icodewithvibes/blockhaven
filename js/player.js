@@ -127,6 +127,8 @@ export class Player {
       }
     }
 
+    // Dodging (js/combat.js): the dodge sets the horizontal speed outright for its fraction of a second.
+    if (this.dodgeT > 0 && this.dodgeV) { v.x = this.dodgeV.x; v.z = this.dodgeV.z; }
     // Swimming into a ledge (or a wall underwater) hops you up and out instead of leaving you stuck against it.
     const wet = this.inWater || world.getBlock(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)) === B.WATER;
     if (wet && !this.flying && this.wallBump && (input.fwd > 0.3 || input.jump || Math.abs(input.strafe) > 0.3)) v.y = Math.max(v.y, this.inWater ? 5.5 : 7.8);

@@ -665,6 +665,27 @@ export class PlayerModel {
         this.tilt.rotation.x = f * PI * 2;
         P.rightArm.rotation.set(-0.6, 0, -0.5); P.leftArm.rotation.set(-0.6, 0, 0.5);
         P.rightLeg.rotation.x = -1.6 * Math.sin(f * PI); P.leftLeg.rotation.x = -1.6 * Math.sin(f * PI); break; }
+      // ---------- dodges (js/combat.js, 0.32 s) ----------
+      case 'roll': { // forward roll: tuck, go over the shoulder, come up on your feet
+        const f = ease(k / 0.3), arc = Math.sin(f * PI);
+        this.tilt.rotation.x = f * PI * 2; this.tilt.position.y = 0.9 - 0.42 * arc;
+        P.rightArm.rotation.set(-1.0 - 0.6 * arc, 0, -0.3); P.leftArm.rotation.set(-1.0 - 0.6 * arc, 0, 0.3);
+        P.rightLeg.rotation.set(-1.5 * arc, 0, 0.05); P.leftLeg.rotation.set(-1.35 * arc, 0, -0.05); P.head.rotation.x = 0.6 * arc; P.body.rotation.x = 0.2 * arc; break; }
+      case 'backflip': { // back handspring: arms swing up and over, legs follow
+        const f = ease(k / 0.32), arc = Math.sin(f * PI);
+        this.tilt.rotation.x = -f * PI * 2; this.tilt.position.y = 0.9 + 0.45 * arc;
+        P.rightArm.rotation.set(-2.9 * arc, 0, -0.25); P.leftArm.rotation.set(-2.9 * arc, 0, 0.25);
+        P.rightLeg.rotation.set(-1.2 * arc, 0, 0.08); P.leftLeg.rotation.set(-1.0 * arc, 0, -0.08); P.head.rotation.x = -0.5 * arc; break; }
+      case 'sidestep': { // a low lateral hop: lean away, the trailing leg sweeps, arms out for balance
+        const f = ease(k / 0.28), arc = Math.sin(f * PI);
+        this.tilt.rotation.z = -sg * 0.55 * arc; this.tilt.position.y = 0.9 - 0.14 * arc;
+        P.rightArm.rotation.set(-0.3, 0, -0.9 * arc - 0.1); P.leftArm.rotation.set(-0.3, 0, 0.9 * arc + 0.1);
+        P.rightLeg.rotation.set(-0.3 * arc, 0, (sg > 0 ? 0.55 : 0.15) * arc); P.leftLeg.rotation.set(0.2 * arc, 0, -(sg > 0 ? 0.15 : 0.55) * arc);
+        P.head.rotation.z = sg * 0.25 * arc; break; }
+      case 'airdash': { // mid-air burst: body flat along the dash, arms swept back
+        const f = ease(k / 0.12), out = 1 - ease((k - 0.22) / 0.1);
+        this.tilt.rotation.x = 1.1 * f * out; P.rightArm.rotation.set(0.9 * f, 0, -0.35); P.leftArm.rotation.set(0.9 * f, 0, 0.35);
+        P.rightLeg.rotation.set(0.25 * f, 0, 0.05); P.leftLeg.rotation.set(0.45 * f, 0, -0.05); P.head.rotation.x = -0.7 * f * out; break; }
       case 'sit':
         // Riding: legs forward and apart, arms holding on.
         P.rightLeg.rotation.set(-1.4, 0, 0.12); P.leftLeg.rotation.set(-1.4, 0, -0.12);
@@ -676,6 +697,18 @@ export class PlayerModel {
       const w = ease(a.bt / BL);
       parts.forEach((p, i) => { const q = a.snap[i]; p.rotation.set(q[0] + (p.rotation.x - q[0]) * w, q[1] + (p.rotation.y - q[1]) * w, q[2] + (p.rotation.z - q[2]) * w); p.position.set(q[3] + (p.position.x - q[3]) * w, q[4] + (p.position.y - q[4]) * w, q[5] + (p.position.z - q[5]) * w); });
     }
+    // Final follow-through: every limb eases toward its target over ~35 ms, which rounds off the one-frame jumps
+    // inside power poses (wind-up to strike, cast to recover) without adding any noticeable lag.
+    const sm = a.sm || (a.sm = parts.map(() => new Float32Array(3)));
+    if (!a.smOn) { a.smOn = true; parts.forEach((p, i) => { sm[i][0] = p.rotation.x; sm[i][1] = p.rotation.y; sm[i][2] = p.rotation.z; }); }
+    const fol = 1 - Math.exp(-Math.min(dt, 0.1) * 28);
+    parts.forEach((p, i) => {
+      const q = sm[i];
+      // A limb thrown more than ~2.6 rad in one frame is a deliberate snap (a respawn, a teleport pose): follow at once.
+      if (Math.abs(p.rotation.x - q[0]) > 2.6 || Math.abs(p.rotation.y - q[1]) > 2.6 || Math.abs(p.rotation.z - q[2]) > 2.6) { q[0] = p.rotation.x; q[1] = p.rotation.y; q[2] = p.rotation.z; return; }
+      q[0] += (p.rotation.x - q[0]) * fol; q[1] += (p.rotation.y - q[1]) * fol; q[2] += (p.rotation.z - q[2]) * fol;
+      p.rotation.set(q[0], q[1], q[2]);
+    });
     a.last = parts.map(p => [p.rotation.x, p.rotation.y, p.rotation.z, p.position.x, p.position.y, p.position.z]);
     a.lastPose = pose; a.lastMir = mir;
   }

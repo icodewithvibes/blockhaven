@@ -6,6 +6,7 @@ import { playTone, playSound } from './audio.js';
 import { spawnConstruct, CONSTRUCT_TIMES } from './constructs.js';
 import { getFire, flammable } from './fire.js';
 import { HeldBeam } from './fx.js';
+import { fallsAsBlock } from './physics.js';
 import { ANIME_AB, ANIME_KITS, ANIME_SHAPES, ANIME_ORIENT, ANIME_SPIN, ANIME_TOGGLE, ANIME_HOLD_POSE, ANIME_FLY_POSE, animeTrail, animeAura, installAnime } from './anime.js';
 
 export const KEYS = ['F', 'G', 'C', 'X'];
@@ -340,16 +341,41 @@ function impactFx(c, s, P) {
   fx.burst(P.x, P.y, P.z, [col, [1, 1, 1]], 18, 4, { grav: 1, life: 0.4 }); fx.ring(P.x, P.y, P.z, col, 1.6, 0.25);
   playTone(300 + Math.random() * 200, 0.08, 'square', 0.05);
 }
+// Smash the blocks in a ball. What breaks flies out as physical debris (for everyone), sand and gravel left
+// hanging over the hole fall and land as blocks, loose blocks left floating drop, and big blasts scorch the grass.
 function breakSphere(c, x, y, z, r, filter) {
-  const w = c.world(), cx = Math.floor(x), cy = Math.floor(y), cz = Math.floor(z), R = Math.ceil(r);
+  const w = c.world(), cx = Math.floor(x), cy = Math.floor(y), cz = Math.floor(z), R = Math.ceil(r), cells = [];
   for (let dx = -R; dx <= R; dx++) for (let dy = -R; dy <= R; dy++) for (let dz = -R; dz <= R; dz++) {
     if (dx * dx + dy * dy + dz * dz > r * r + Math.random()) continue;
     const id = w.getBlock(cx + dx, cy + dy, cz + dz);
     if (!id || id === B.BEDROCK || TYPE[id] === LIQUID || BLOCKS[id].hardness === Infinity) continue;
     if (filter && !filter(id)) continue;
-    c.setBlock(cx + dx, cy + dy, cz + dz, 0);
+    c.setBlock(cx + dx, cy + dy, cz + dz, 0); cells.push(cx + dx, cy + dy, cz + dz, id);
   }
+  if (!cells.length || !c.debris) return;
+  const falls = [], gone = new Set(), key = (a, b, d) => a + ',' + b + ',' + d;
+  for (let i = 0; i < cells.length; i += 4) gone.add(key(cells[i], cells[i + 1], cells[i + 2]));
+  const air = (a, b, d) => gone.has(key(a, b, d)) || !w.isSolid(a, b, d);
+  const drop = (a, b, d, id, land) => { c.setBlock(a, b, d, 0); gone.add(key(a, b, d)); falls.push(a, b, d, land ? id : -id); };
+  for (let i = 0; i < cells.length && falls.length < 160; i += 4) {
+    const X = cells[i], Y = cells[i + 1], Z = cells[i + 2];
+    // Sand and gravel stacked above the hole come down.
+    for (let yy = Y + 1; yy < Y + 6; yy++) { if (gone.has(key(X, yy, Z))) continue; const id = w.getBlock(X, yy, Z); if (!fallsAsBlock(id) || !air(X, yy - 1, Z)) break; drop(X, yy, Z, id, true); }
+    // A block the blast left with nothing touching it at all falls and shatters.
+    for (const [ox, oy, oz] of NB6) {
+      const a = X + ox, b = Y + oy, d = Z + oz; if (gone.has(key(a, b, d))) continue;
+      const id = w.getBlock(a, b, d); if (!id || TYPE[id] === LIQUID || TYPE[id] === PLANT || id === B.BEDROCK || BLOCKS[id].hardness === Infinity) continue;
+      if (NB6.every(([px, py, pz]) => air(a + px, b + py, d + pz))) drop(a, b, d, id, fallsAsBlock(id));
+    }
+  }
+  // Scorched earth around big craters.
+  if (r >= 2.2) for (let k = 0; k < 14; k++) {
+    const an = Math.random() * Math.PI * 2, rr = r + 0.5 + Math.random() * 1.6, X = Math.floor(x + Math.cos(an) * rr), Z = Math.floor(z + Math.sin(an) * rr);
+    for (let yy = cy + R; yy >= cy - R - 1; yy--) { const id = w.getBlock(X, yy, Z); if (id === B.GRASS || id === B.LUSH_GRASS || id === B.DRY_GRASS) { c.setBlock(X, yy, Z, B.DIRT); break; } if (w.isSolid(X, yy, Z)) break; }
+  }
+  c.debris(x, y, z, r, cells, falls);
 }
+const NB6 = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 
 // ---------- Visual replay for other players ----------
 // list entries: [kind, ...args]. Every ability draws through vis() so others see the same show.
@@ -379,6 +405,7 @@ export function playVis(c, list) {
     switch (k) {
       case 'bolt': fx.bolt(V3(a[1], a[2], a[3]), V3(a[4], a[5], a[6]), a[7], a[8] ?? 0.2, a[9] ?? 0.7, a[10] ?? 1, a[11]); break;
       case 'hb': if (c.remoteBeams) c.remoteBeams.got(a); break;
+      case 'debris': if (c.debrisFx) c.debrisFx(+a[1], +a[2], +a[3], +a[4], a[5] || [], a[6] || [], false); break;
       case 'beam': fx.beam(V3(a[1], a[2], a[3]), V3(a[4], a[5], a[6]), a[7], a[8], a[9]); break;
       case 'burst': fx.burst(a[1], a[2], a[3], a[4], a[5], a[6], a[7] || {}); break;
       case 'ring': fx.ring(a[1], a[2], a[3], a[4], a[5], a[6]); break;
