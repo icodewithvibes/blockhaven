@@ -7,6 +7,7 @@ import { spawnConstruct, CONSTRUCT_TIMES } from './constructs.js';
 import { getFire, flammable } from './fire.js';
 import { HeldBeam } from './fx.js';
 import { fallsAsBlock } from './physics.js';
+import { FlightFx } from './flight.js';
 import { ANIME_AB, ANIME_KITS, ANIME_SHAPES, ANIME_ORIENT, ANIME_SPIN, ANIME_TOGGLE, ANIME_HOLD_POSE, ANIME_FLY_POSE, animeTrail, animeAura, installAnime } from './anime.js';
 
 export const KEYS = ['F', 'G', 'C', 'X'];
@@ -181,8 +182,9 @@ const rnd = (a = 1) => (Math.random() - 0.5) * 2 * a;
 // ---------- Trails: each kind of hero leaves its own wake ----------
 const RIBBON = 36;
 export class PowerTrail {
-  constructor(scene, fx, after) {
-    this.scene = scene; this.fx = fx; this.after = after;
+  // opts go to the high-speed flight effects: { local, shake, fovKick, camPos }
+  constructor(scene, fx, after, opts = {}) {
+    this.scene = scene; this.fx = fx; this.after = after; this.opts = opts; this.flight = null; this.kiKind = ''; this.kiRGB = [1, 1, 1];
     this.hist = []; this.boltT = 0; this.ghostT = 0; this.arcT = 0; this.puffT = 0;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(RIBBON * 2 * 3), 3));
@@ -193,9 +195,18 @@ export class PowerTrail {
     this.ribbon.frustumCulled = false; this.ribbon.renderOrder = 3; this.ribbon.visible = false;
     scene.add(this.ribbon);
   }
-  dispose() { this.scene.remove(this.ribbon); this.ribbon.geometry.dispose(); this.ribbon.material.dispose(); }
+  dispose() { this.scene.remove(this.ribbon); this.ribbon.geometry.dispose(); this.ribbon.material.dispose(); if (this.flight) this.flight.dispose(); }
 
   update(dt, kind, pos, speed, color, model, height = 1.8) {
+    // Flight at speed: Goku's ki ('ki#rrggbb'), Superman's sound barrier ('super'), everyone else's air wake.
+    let fstyle = null;
+    if (kind && kind.startsWith('ki#')) {
+      if (kind !== this.kiKind) { this.kiKind = kind; const n = parseInt(kind.slice(3), 16); this.kiRGB = [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; }
+      fstyle = 'ki'; color = this.kiRGB; kind = 'fx'; // FlightFx draws all of it
+    } else if (kind === 'super') { fstyle = 'super'; kind = 'fx'; }
+    else if (kind === 'flight' || kind === 'jet') fstyle = 'air';
+    if (fstyle && !this.flight) this.flight = new FlightFx(this.scene, this.fx, this.after, this.opts);
+    if (this.flight) this.flight.update(dt, fstyle, color, pos, model, this.fx.getWorld && this.fx.getWorld());
     const minSpeed = kind === 'speed' ? 7 : kind === 'hell' ? 8 : 11;
     const fast = kind && speed > minSpeed;
     const now = performance.now() / 1000;
@@ -255,7 +266,6 @@ export class PowerTrail {
       const dx = H.length > 1 ? H[H.length - 1].x - H[H.length - 2].x : 0, dz = H.length > 1 ? H[H.length - 1].z - H[H.length - 2].z : 0;
       for (let i = 0; i < 2; i++) fx.emit({ x: pos.x + rnd(0.3), y: pos.y + 0.6 + Math.random() * 0.8, z: pos.z + rnd(0.3), vx: -dx * 4, vy: 0, vz: -dz * 4, life: 0.5, color: [0.9, 0.93, 1], grav: 0, drag: 2, glow: false });
       if (kind === 'jet') for (let i = 0; i < 3; i++) fx.emit({ x: pos.x + rnd(0.15), y: pos.y + 0.05, z: pos.z + rnd(0.15), vx: rnd(0.4), vy: -4 - Math.random() * 3, vz: rnd(0.4), life: 0.25, color: i ? color : [1, 1, 1], grav: 0, drag: 2, glow: true });
-      if (speed > 25) { this.puffT -= dt; if (this.puffT <= 0) { this.puffT = 0.3; fx.ring(pos.x, pos.y + 0.9, pos.z, [0.8, 0.85, 1], 2.2, 0.35); } }
     }
   }
 }
@@ -507,6 +517,8 @@ export class Powers {
       else if (p.flying) p.flying = false;
       if (k === 'ninja') p.climb = true;
     }
+    this.flyBase = p.flySpeed ? p.flySpeed.slice() : null;
+    if (p.flySpeed) p.flySpeed = p.flySpeed.slice();
   }
 
   // ---- input ----
@@ -567,8 +579,14 @@ export class Powers {
     this.beamFrame(dt);
     // Sonic boom when a flier hits top speed.
     if (p.flying && p.canFly) {
-      const boost = input.sprint && input.fwd > 0 && (this.id === 'kryptonian' || this.id === 'amazon' || this.id === 'armor' || this.id === 'storm' || this.id === 'cosmic' || this.id === 'thunder' || this.id === 'lantern' || this.id === 'pyro');
-      if (boost && !this.boosting) {
+      const boost = input.sprint && input.fwd > 0 && (this.id === 'kryptonian' || this.id === 'amazon' || this.id === 'armor' || this.id === 'storm' || this.id === 'cosmic' || this.id === 'thunder' || this.id === 'lantern' || this.id === 'pyro' || !!this.kit.anime);
+      // Keep boosting and you keep accelerating: Superman climbs from Mach 1 to hypersonic, ki fliers nearly double.
+      this.boostT = boost ? (this.boostT || 0) + dt : Math.max(0, (this.boostT || 0) - dt * 3);
+      if (this.flyBase && p.flySpeed) {
+        const k = this.id === 'kryptonian' ? Math.pow(Math.min(1, this.boostT / 5), 1.5) * 1.3 : this.kit.anime ? Math.min(1, this.boostT / 2.5) * 0.8 : Math.min(1, this.boostT / 3) * 0.3;
+        p.flySpeed[1] = this.flyBase[1] * (1 + k);
+      }
+      if (boost && !this.boosting && this.id !== 'kryptonian' && !this.kit.anime) {
         const d = c.dir(), q = p.pos.clone().add(V3(0, 0.9, 0));
         this.vis('boom', [q.x, q.y, q.z, d.x, d.y, d.z]); c.shake(0.5); c.fovKick(14);
         playTone(38, 1.0, 'sawtooth', 0.2); playTone(90, 0.4, 'square', 0.08);
@@ -746,7 +764,15 @@ export class Powers {
     if (this.isOn('hellRide')) return 'hell';
     if (this.isOn('flameOn')) return 'fire';
     if (this.isOn('iceSlide')) return 'ice';
-    if (p.flying && p.canFly) return this.kit.trail === 'speed' ? 'flight' : (this.kit.trail || 'flight');
+    if (p.flying && p.canFly) {
+      if (this.id === 'kryptonian') return 'super';
+      if (this.kit.anime) { // ki flight in the colour of your current form
+        const col = this.id === 'saiyan' && this.kiCol ? this.kiCol() : this.fcol ? this.fcol() : this.color, key = col.join();
+        if (key !== this.kiKey) { this.kiKey = key; this.kiTk = 'ki#' + col.map(v => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, '0')).join(''); }
+        return this.kiTk;
+      }
+      return this.kit.trail === 'speed' ? 'flight' : (this.kit.trail || 'flight');
+    }
     if (this.id === 'thunder') return 'storm';
     return null;
   }

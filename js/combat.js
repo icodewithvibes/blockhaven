@@ -1,18 +1,27 @@
-// Combat feel: lock-on (Tab / middle click), dodge (double-tap A / S / D, or Alt) with invincibility frames,
-// perfect dodges that slow the world down and set up a counter, and hit-stop on heavy blows.
+// Combat feel: lock-on (Tab / middle click), dodge (double-tap A / S / D) with invincibility frames,
+// perfect dodges that slow the world down and set up a counter, hit-stop on heavy blows,
+// a homing rush (double-tap W while locked on) that closes the gap and lands a strike,
+// ragdoll tumbles when you're launched by a big hit, and health bars over whatever you're fighting.
+// Works on the ground, in the air and in space (no ground there: the moves push you directly).
 import * as THREE from '../vendor/three.module.min.js';
 import { playTone } from './audio.js';
 
 const DODGE_T = 0.32, IFRAME_T = 0.3, PERFECT_T = 0.2, DODGE_CD = 0.42;
+const RUSH_RANGE = 34, RUSH_SPEED = 58, RUSH_MAX_T = 0.75, RUSH_CD = 0.7, RUSH_STOP = 1.9;
+const LAUNCH_KNOCK = 9;                // knockback that sends you tumbling
+const BARS = 6;                        // floating health bars over things you've hit
 const wrap = x => Math.atan2(Math.sin(x), Math.cos(x));
 
 export class Combat {
   // ctx: { player(), playing(), camMode(), eye(out), world(), mobsNear(x,y,z,r), camera, model, afterImages, color(),
-  //        fx, shake(a), fovKick(a), toast(t), overlay(name, on) }
+  //        fx, shake(a), fovKick(a), toast(t), overlay(name, on), strike(target, mul), space() }
   constructor(ctx) {
     this.ctx = ctx; this.target = null; this.losT = 0;
     this.dodgeT = 0; this.dodgeAge = 9; this.cd = 0; this.airUsed = false; this.dir = new THREE.Vector3(); this.speed0 = 17; this.kind = 'roll';
     this.slowT = 0; this.stopT = 0; this.counterT = 0; this.perfectCd = 0; this.ghostT = 0; this.roll = 0; this.lastStop = 0; this.shoulder = 0;
+    this.rushT = 0; this.rushTgt = null; this.rushCd = 0; this.rushHitT = 0; this.rushBest = 1e9; this.rushStall = 0; this.rushDir = new THREE.Vector3();
+    this.rag = null; // { phase: 'air' | 'down' | 'up', t, sg }
+    this.bars = []; this.hits = new Map(); // target -> { t: seconds since hit, lag: shown fraction }
     this.v = new THREE.Vector3(); this.pv = new THREE.Vector3(); this.lk = new THREE.Vector3(); this.c = new THREE.Vector3(); this.e = new THREE.Vector3(); this.d = new THREE.Vector3();
     // The lock-on marker: spinning brackets on the target, with its name and health.
     const st = document.createElement('style');
@@ -25,19 +34,53 @@ export class Combat {
       #lockOn .lk b { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; background: #ff4d4d; transform: rotate(45deg); box-shadow: 0 0 6px #ff4d4d; }
       #lockOn.pop .lk { animation: lkpop .25s ease-out, lkspin 2.4s linear infinite; }
       #lockOn .ln { margin-top: 4px; font: 600 12px system-ui, sans-serif; color: #fff; text-shadow: 0 1px 2px #000, 0 0 3px #000; white-space: nowrap; }
-      #lockOn .lh { width: 70px; height: 5px; margin: 3px auto 0; background: rgba(0,0,0,.6); border: 1px solid rgba(0,0,0,.8); }
-      #lockOn .lh i { display: block; height: 100%; background: linear-gradient(#ff7a6b, #d9302c); transition: width .15s; }
+      #lockOn .lh, .hpf .lh { position: relative; width: 96px; height: 8px; margin: 3px auto 0; background: rgba(0,0,0,.6); border: 1px solid rgba(0,0,0,.85); border-radius: 2px; overflow: hidden; box-shadow: 0 0 4px #0008; }
+      #lockOn .lh i, .hpf .lh i { position: absolute; left: 0; top: 0; bottom: 0; display: block; }
+      .lh .lag { background: #fff3c4; } .lh .hp { background: linear-gradient(#7dff8a, #2fb24a); transition: width .12s; }
+      .lh.mid .hp { background: linear-gradient(#ffe27a, #e0a21c); } .lh.low .hp { background: linear-gradient(#ff7a6b, #d9302c); animation: hplow .5s ease-in-out infinite alternate; }
+      .lh.boss { width: 150px; height: 10px; }
+      .lh u { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(0,0,0,.45); }
+      #lockOn .hn, .hpf .hn { font: 700 10px system-ui, sans-serif; color: #fff; text-shadow: 0 1px 2px #000; margin-top: 1px; }
+      .hpf { position: fixed; left: 0; top: 0; z-index: 5; pointer-events: none; transform: translate(-50%, -100%); text-align: center; display: none; transition: opacity .3s; }
+      .hpf .lh { width: 64px; height: 6px; }
+      @keyframes hplow { to { filter: brightness(1.6); } }
       @keyframes lkspin { to { transform: rotate(360deg); } }
       @keyframes lkpop { from { transform: scale(2.2); opacity: 0; } }
       #dodgeHint { position: fixed; left: 50%; top: 38%; transform: translate(-50%, -50%); z-index: 7; pointer-events: none; font: 800 30px system-ui, sans-serif;
         color: #e9ddff; letter-spacing: 2px; text-shadow: 0 0 12px #8a5cff, 0 2px 3px #000; opacity: 0; transition: opacity .25s; }`;
     document.head.appendChild(st);
     this.el = document.createElement('div'); this.el.id = 'lockOn';
-    this.el.innerHTML = '<div class="lk"><i></i><i></i><i></i><i></i><b></b></div><div class="ln"></div><div class="lh"><i></i></div>';
-    this.elName = this.el.querySelector('.ln'); this.elHp = this.el.querySelector('.lh i'); this.elHpBox = this.el.querySelector('.lh');
+    this.el.innerHTML = '<div class="lk"><i></i><i></i><i></i><i></i><b></b></div><div class="ln"></div>' + Combat.barHtml() + '<div class="hn"></div>';
+    this.elName = this.el.querySelector('.ln'); this.elBar = this.bar(this.el);
+    for (let i = 0; i < BARS; i++) { const d = document.createElement('div'); d.className = 'hpf'; d.innerHTML = Combat.barHtml(); document.body.appendChild(d); this.bars.push({ el: d, b: this.bar(d), m: null }); }
     this.hint = document.createElement('div'); this.hint.id = 'dodgeHint';
     document.body.append(this.el, this.hint);
   }
+
+  // ---------- health bars ----------
+  static barHtml() { return '<div class="lh"><i class="lag"></i><i class="hp"></i><u style="left:25%"></u><u style="left:50%"></u><u style="left:75%"></u></div>'; }
+  bar(root) { return { box: root.querySelector('.lh'), hp: root.querySelector('.hp'), lag: root.querySelector('.lag'), num: root.querySelector('.hn'), w: -1, lw: -1, cls: '', txt: '' }; }
+  // [hp, max] for anything you can fight: animals, bosses, other players (their shared PvP health).
+  health(m) {
+    if (m.isPlayer) { const a = m.r && m.r.ar; return a ? [Math.max(0, +a.hp || 0), 20] : null; }
+    const max = m.maxHp || (m.info && m.info.hp) || 0;
+    return max && m.hp !== undefined ? [Math.max(0, m.hp), max] : null;
+  }
+  // Fill (snaps down), a pale "lag" chunk that drains after a beat, colour by how hurt it is.
+  paint(b, st, h, dt, big) {
+    const f = Math.max(0, Math.min(1, h[0] / h[1]));
+    if (st.lag === undefined || f > st.lag) st.lag = f;
+    st.hold = f < st.f0 ? 0.45 : Math.max(0, (st.hold || 0) - dt); st.f0 = f;
+    if (st.hold <= 0) st.lag += (f - st.lag) * Math.min(1, dt * 4);
+    const w = Math.round(f * 1000) / 10, lw = Math.round(st.lag * 1000) / 10;
+    if (w !== b.w) { b.w = w; b.hp.style.width = w + '%'; }
+    if (lw !== b.lw) { b.lw = lw; b.lag.style.width = lw + '%'; }
+    const cls = 'lh' + (f <= 0.25 ? ' low' : f <= 0.5 ? ' mid' : '') + (big ? ' boss' : '');
+    if (cls !== b.cls) { b.cls = cls; b.box.className = cls; }
+    if (b.num) { const t = Math.ceil(h[0]) + ' / ' + h[1]; if (t !== b.txt) { b.txt = t; b.num.textContent = t; } }
+  }
+  // Anything you hit gets a floating bar for a few seconds.
+  noteHit(m) { if (m && !m.isPlayer) this.hits.set(m, Object.assign(this.hits.get(m) || {}, { t: 0 })); }
 
   // ---------- lock-on ----------
   alive(m) { return m && (m.deadT === undefined || m.deadT < 0) && !(m.hp !== undefined && m.hp <= 0) && !m.dead; }
@@ -92,7 +135,7 @@ export class Combat {
   // fwd/strafe: the direction pressed (camera-relative). Nothing pressed = a quick backstep.
   dodge(fwd, strafe) {
     const c = this.ctx, p = c.player();
-    if (!c.playing() || this.cd > 0 || this.dodgeT > 0 || p.inWater || p.onWall || p.sizeMul > 1.5) return false;
+    if (!c.playing() || this.cd > 0 || this.dodgeT > 0 || this.rushT > 0 || this.rag || p.inWater || p.onWall || p.sizeMul > 1.5) return false;
     if (!p.onGround && !p.flying) { if (this.airUsed) return false; this.airUsed = true; }
     if (!fwd && !strafe) fwd = -1;
     const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), rx = Math.cos(p.yaw), rz = -Math.sin(p.yaw);
@@ -110,10 +153,94 @@ export class Combat {
     if (p.onGround && c.fx) for (let i = 0; i < 10; i++) c.fx.emit({ x: p.pos.x + (Math.random() - 0.5) * 0.6, y: p.pos.y + 0.1, z: p.pos.z + (Math.random() - 0.5) * 0.6, vx: -this.dir.x * 2 + (Math.random() - 0.5) * 2, vy: 0.6 + Math.random(), vz: -this.dir.z * 2 + (Math.random() - 0.5) * 2, life: 0.5 + Math.random() * 0.3, color: [0.62, 0.58, 0.52], grav: 2, drag: 3, glow: false });
     return true;
   }
-  dodging() { return this.dodgeT > 0; }
-  pose() { if (this.dodgeT <= 0) return null; return this.kind; }
+  dodging() { return this.dodgeT > 0 || this.rushT > 0; }
+  pose() {
+    if (this.rag) return (this.rag.phase === 'air' ? 'ragdoll' : this.rag.phase === 'down' ? 'downed' : 'getup') + (this.rag.sg < 0 ? '2' : '');
+    if (this.rushT > 0) return 'rush';
+    if (this.rushHitT > 0) return 'rushhit';
+    if (this.dodgeT <= 0) return null; return this.kind;
+  }
+  // While tumbling or lying there you can't steer.
+  helpless() { return !!this.rag && this.rag.phase !== 'up'; }
+
+  // ---------- rush: dash straight at your target and hit it ----------
+  rush() {
+    const c = this.ctx, p = c.player();
+    if (!c.playing() || this.rushCd > 0 || this.rushT > 0 || this.rag || p.inWater) return false;
+    const t = this.target || this.candidates()[0];
+    if (!t || !this.alive(t)) { c.toast('Lock on (Tab) to rush a target'); return false; }
+    const e = this.centre(t, this.c), L = Math.hypot(e.x - p.pos.x, e.y - p.pos.y - 0.9, e.z - p.pos.z);
+    if (L > RUSH_RANGE) { c.toast('Too far to rush'); return false; }
+    if (!this.target) this.lock(t);
+    this.rushTgt = t; this.rushT = RUSH_MAX_T; this.rushBest = L; this.rushStall = 0; this.dodgeT = 0; p.dodgeT = 0;
+    c.fovKick(14); c.shake(0.15);
+    playTone(220, 0.18, 'sawtooth', 0.05); playTone(880, 0.12, 'sine', 0.04); setTimeout(() => playTone(1600, 0.08, 'sine', 0.03), 50);
+    if (c.fx) { const q = p.pos; c.fx.ring(q.x, q.y + 0.1, q.z, c.color(), 2.2, 0.3); c.fx.burst(q.x, q.y + 0.9, q.z, [[1, 1, 1], c.color()], 14, 4, { grav: 0, life: 0.3 }); }
+    return true;
+  }
+  rushTick(dt, p) {
+    const c = this.ctx, t = this.rushTgt;
+    this.rushT -= dt;
+    if (!t || !this.alive(t)) { this.endRush(p, false); return; }
+    const ctr = this.centre(t, this.c), d = this.rushDir.set(ctr.x - p.pos.x, ctr.y - p.pos.y - 0.9, ctr.z - p.pos.z), L = d.length();
+    d.multiplyScalar(1 / Math.max(L, 1e-3));
+    if (L < RUSH_STOP + 0.4) { this.endRush(p, true); return; }
+    // Hit a wall or got stuck: stop short instead of grinding against it.
+    if (L < this.rushBest - 0.3) { this.rushBest = L; this.rushStall = 0; } else if ((this.rushStall += dt) > 0.14) { this.endRush(p, false); return; }
+    if (this.rushT <= 0) { this.endRush(p, L < 4.5); return; }
+    const sp = Math.min(RUSH_SPEED, (L - RUSH_STOP) / dt * 0.9);
+    p.yaw = Math.atan2(-d.x, -d.z);
+    if (c.space()) { p.pos.addScaledVector(d, sp * dt); p.vel.copy(d).multiplyScalar(sp * 0.25); }
+    else { p.dodgeT = 0.05; p.dodgeV = this.v.set(d.x * sp, 0, d.z * sp); p.vel.y = d.y * sp + (p.flying ? 0 : 0.6); }
+    this.ghostT -= dt;
+    if (this.ghostT <= 0 && c.camMode() !== 0 && c.afterImages) { this.ghostT = 0.035; c.afterImages.spawn(c.model, c.color()); }
+    if (c.fx) for (let i = 0; i < 2; i++) c.fx.emit({ x: p.pos.x + (Math.random() - 0.5) * 1.6 + d.x * 2, y: p.pos.y + 0.2 + Math.random() * 1.6, z: p.pos.z + (Math.random() - 0.5) * 1.6 + d.z * 2, vx: -d.x * 34, vy: -d.y * 34, vz: -d.z * 34, life: 0.12, color: [0.92, 0.95, 1], grav: 0, drag: 0, glow: true });
+  }
+  endRush(p, hit) {
+    const c = this.ctx, t = this.rushTgt;
+    this.rushT = 0; this.rushTgt = null; this.rushCd = RUSH_CD; p.dodgeT = 0;
+    p.vel.multiplyScalar(0.15);
+    if (!hit || !t) return;
+    this.rushHitT = 0.36;
+    c.strike(t, 1.5);
+    this.hitstop(0.09); c.shake(0.35); c.fovKick(6);
+    const q = this.centre(t, this.c);
+    if (c.fx) {
+      c.fx.shell(q.x, q.y, q.z, [1, 1, 1], 2.4, 0.2, 0.45);
+      c.fx.shape(c.fx.ringGeo2, c.color(), q, { look: q.clone().sub(this.rushDir), s0: [0.5, 0.5, 0.5], s1: [3.6, 3.6, 3.6], dur: 0.3, op: 0.7 });
+      c.fx.burst(q.x, q.y, q.z, [[1, 1, 1], [1, 0.9, 0.6]], 22, 7, { grav: 3, life: 0.35 });
+    }
+    playTone(70, 0.3, 'sawtooth', 0.12); playTone(160, 0.12, 'square', 0.07);
+  }
+
+  // ---------- ragdoll: a big enough hit sends you tumbling ----------
+  // from: where the blow came from; knock: how hard.
+  launch(from, knock) {
+    const c = this.ctx, p = c.player();
+    if (!(knock >= LAUNCH_KNOCK) || !c.playing() || this.rag || p.sizeMul > 1.5) return;
+    if (this.rushT > 0) this.endRush(p, false);
+    this.dodgeT = 0; p.dodgeT = 0;
+    // Hit from the front: flip over backwards; from behind: pitch forward.
+    let sg = 1;
+    if (from) { const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw); sg = (from.x - p.pos.x) * fx + (from.z - p.pos.z) * fz >= 0 ? 1 : -1; }
+    this.rag = { phase: 'air', t: 0, sg };
+    if (c.space()) { const dx = p.pos.x - (from ? from.x : p.pos.x), dz = p.pos.z - (from ? from.z : p.pos.z), l = Math.hypot(dx, dz) || 1; p.vel.x += dx / l * knock * 1.2; p.vel.z += dz / l * knock * 1.2; p.vel.y += knock * 0.3; }
+    playTone(140, 0.25, 'sawtooth', 0.07);
+  }
+  ragTick(dt, p) {
+    const r = this.rag, c = this.ctx; r.t += dt;
+    if (r.phase === 'air') {
+      // In the air (or floating in space) you tumble; touching down drops you flat.
+      if (c.space()) p.vel.multiplyScalar(Math.exp(-dt * 0.8));
+      if (r.t > 0.15 && p.onGround) { r.phase = 'down'; r.t = 0; c.shake(0.25); playTone(90, 0.18, 'square', 0.06); if (c.fx) c.fx.burst(p.pos.x, p.pos.y + 0.1, p.pos.z, [0.6, 0.56, 0.5], 14, 3, { glow: false, grav: 6, life: 0.6 }); }
+      else if (r.t > (p.flying || c.space() ? 0.9 : 2.2)) { r.phase = 'up'; r.t = 0; } // fliers right themselves mid-air
+    } else if (r.phase === 'down') { if (r.t > 0.55) { r.phase = 'up'; r.t = 0; } }
+    else if (r.t > 0.45) this.rag = null;
+  }
   // Called with every hit you take. True = it missed (you were mid-dodge).
   absorb(n, from) {
+    if (this.rushT > 0) return this.rushT > RUSH_MAX_T - 0.25; // the burst out of a rush shrugs off the first hit
+    if (this.rag && this.rag.phase === 'up') return true;     // getting up: can't be juggled
     if (this.dodgeAge >= IFRAME_T) return false;
     if (n > 0 && this.dodgeAge < PERFECT_T && this.perfectCd <= 0) this.perfect(from);
     return true;
@@ -148,7 +275,10 @@ export class Combat {
   update(dt) {
     const c = this.ctx, p = c.player();
     this.cd = Math.max(0, this.cd - dt); this.perfectCd = Math.max(0, this.perfectCd - dt); this.counterT = Math.max(0, this.counterT - dt);
-    this.stopT = Math.max(0, this.stopT - dt);
+    this.stopT = Math.max(0, this.stopT - dt); this.rushCd = Math.max(0, this.rushCd - dt); this.rushHitT = Math.max(0, this.rushHitT - dt);
+    if (this.rag) this.ragTick(dt, p);
+    if (this.rushT > 0) this.rushTick(dt, p);
+    for (const [m, h] of this.hits) if ((h.t += dt) > 4 || !this.alive(m)) this.hits.delete(m);
     if (this.slowT > 0) { this.slowT -= dt; if (this.slowT <= 0) c.overlay('witch', false); }
     if (p.onGround || p.flying) this.airUsed = false;
     // Dodge: fast out, easing off; afterimages trail it in third person.
@@ -156,18 +286,19 @@ export class Combat {
       this.dodgeT -= dt; this.dodgeAge += dt;
       const k = Math.min(1, this.dodgeAge / DODGE_T), sp = this.speed0 * (1 - k) * (1 - k) + 6 * (1 - k);
       p.dodgeT = this.dodgeT; p.dodgeV.set(this.dir.x * sp, 0, this.dir.z * sp);
+      if (c.space()) p.pos.addScaledVector(p.dodgeV, dt);
       if (this.dodgeT <= 0) { this.cd = DODGE_CD; p.dodgeT = 0; }
       this.ghostT -= dt;
       if (this.ghostT <= 0 && c.camMode() !== 0 && c.afterImages) { this.ghostT = 0.05; c.afterImages.spawn(c.model, c.color()); }
     } else this.dodgeAge += dt;
     // A little camera roll into side dodges (first person feels it too).
-    const rollT = this.dodgeT > 0 ? (this.kind === 'sidestep' ? -0.06 : this.kind === 'sidestep2' ? 0.06 : 0) * Math.sin(Math.min(1, this.dodgeAge / DODGE_T) * Math.PI) : 0;
+    const rollT = this.rag && this.rag.phase === 'air' && c.camMode() === 0 ? Math.sin(this.rag.t * 11) * 0.3 * this.rag.sg : this.dodgeT > 0 ? (this.kind === 'sidestep' ? -0.06 : this.kind === 'sidestep2' ? 0.06 : 0) * Math.sin(Math.min(1, this.dodgeAge / DODGE_T) * Math.PI) : 0;
     this.roll += (rollT - this.roll) * Math.min(1, dt * 18);
     // Locked on in third person, the camera eases over your right shoulder so you never block the target.
     this.shoulder += ((this.target ? 1 : 0) - this.shoulder) * Math.min(1, dt * 5);
     // Lock-on: keep the target valid and ease the view onto it.
     const t = this.target;
-    if (t) {
+    if (t && !this.helpless()) {
       const e = c.eye(this.e), ctr = this.centre(t, this.c), dx = ctr.x - e.x, dy = ctr.y - e.y, dz = ctr.z - e.z, L = Math.hypot(dx, dy, dz);
       if (!this.alive(t) || L > 42 || !c.playing()) { const next = this.alive(t) ? null : this.candidates()[0]; this.unlock(); if (next && L < 30) this.lock(next); return; }
       this.losT = L < 6 || this.visible(t) ? 0 : this.losT + dt; if (this.losT > 2.5) { this.unlock(); return; }
@@ -177,14 +308,28 @@ export class Combat {
     }
   }
   // After the camera is placed: the marker over the target.
-  draw() {
-    const t = this.target; if (!t) return;
-    const v = this.centre(t, this.pv).project(this.ctx.camera);
+  draw(dt = 0.016) {
+    const t = this.target, cam = this.ctx.camera;
+    // Floating bars over things you've recently hit (not the locked one: it has its own).
+    let i = 0;
+    for (const [m, st] of this.hits) {
+      if (i >= BARS) break; if (m === t) continue;
+      const h = this.health(m); if (!h) continue;
+      const v = this.pv.set(m.pos.x, m.pos.y + (m.h || 1.6) + 0.35, m.pos.z).project(cam);
+      if (v.z > 1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1) continue;
+      const b = this.bars[i++]; b.el.style.display = 'block'; b.el.style.opacity = st.t > 3.4 ? 0 : 1;
+      b.el.style.left = ((v.x * 0.5 + 0.5) * innerWidth) + 'px'; b.el.style.top = ((-v.y * 0.5 + 0.5) * innerHeight) + 'px';
+      if (b.m !== m) { b.m = m; b.w = b.lw = -1; }
+      this.paint(b.b, st, h, dt, false);
+    }
+    for (; i < BARS; i++) if (this.bars[i].el.style.display !== 'none') { this.bars[i].el.style.display = 'none'; this.bars[i].m = null; }
+    if (!t) return;
+    const v = this.centre(t, this.pv).project(cam);
     if (v.z > 1 || Math.abs(v.x) > 1.2 || Math.abs(v.y) > 1.2) { this.el.style.display = 'none'; return; }
     this.el.style.display = 'block';
     this.el.style.left = ((v.x * 0.5 + 0.5) * innerWidth) + 'px'; this.el.style.top = ((-v.y * 0.5 + 0.5) * innerHeight) + 'px';
-    const max = t.maxHp || (t.info && t.info.hp) || 0, hp = t.hp;
-    if (max && hp !== undefined) { this.elHpBox.style.display = ''; const w = Math.max(0, Math.min(100, hp / max * 100)).toFixed(0) + '%'; if (this.elHp.style.width !== w) this.elHp.style.width = w; }
-    else this.elHpBox.style.display = 'none';
+    const h = this.health(t);
+    this.elBar.box.style.display = h ? '' : 'none'; this.elBar.num.style.display = h ? '' : 'none';
+    if (h) { if (this.lockSt?.m !== t) this.lockSt = { m: t }; this.paint(this.elBar, this.lockSt, h, dt, !!t.isBoss); }
   }
 }

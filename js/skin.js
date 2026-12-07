@@ -689,6 +689,35 @@ export class PlayerModel {
         this.tilt.rotation.x = f * PI * 2;
         P.rightArm.rotation.set(-0.6, 0, -0.5); P.leftArm.rotation.set(-0.6, 0, 0.5);
         P.rightLeg.rotation.x = -1.6 * Math.sin(f * PI); P.leftLeg.rotation.x = -1.6 * Math.sin(f * PI); break; }
+      // ---------- getting launched (js/combat.js) ----------
+      case 'ragdoll': { // knocked flying: limp tumble, limbs flung by the spin and flailing, slowing as it goes
+        if (k === 0) a.rag = 0;
+        const spin = 9 * Math.exp(-k * 1.1) + 2.5, ang = (a.rag = (a.rag || 0) + spin * dt) * -sg;
+        this.tilt.rotation.set(ang, 0, Math.sin(k * 5.3) * 0.35);
+        const fl = (o, amp) => Math.sin(t * 13 + o) * amp + Math.sin(t * 7.7 + o * 2) * amp * 0.5;
+        P.rightArm.rotation.set(-2.2 + fl(0, 0.6), 0, -1.1 + fl(1, 0.4)); P.leftArm.rotation.set(-2.0 + fl(2, 0.6), 0, 1.2 + fl(3, 0.4));
+        P.rightLeg.rotation.set(-0.5 + fl(4, 0.7), 0, 0.35 + fl(5, 0.2)); P.leftLeg.rotation.set(0.3 + fl(6, 0.7), 0, -0.35 + fl(7, 0.2));
+        P.head.rotation.set(0.5 * sg + fl(8, 0.3), fl(9, 0.3), 0); P.body.rotation.x = 0.15 * sg; break; }
+      case 'downed': { // landed: flat on the back, limbs splayed, a bounce on impact settling out
+        const b = Math.exp(-k * 9) * Math.abs(Math.sin(k * 22));
+        this.tilt.rotation.set(-PI / 2 * sg, 0, 0.12); this.tilt.position.y = 0.2 + b * 0.25;
+        P.rightArm.rotation.set(-2.6 + b, 0, -0.9); P.leftArm.rotation.set(-2.2 - b, 0, 0.7);
+        P.rightLeg.rotation.set(-0.15 + b * 0.4, 0, 0.35); P.leftLeg.rotation.set(0.1, 0, -0.25); P.head.rotation.set(-0.3 * sg + b * 0.5, 0.4, 0); break; }
+      case 'getup': { // kip-up: legs swing, push off the hands, land in a crouch, stand
+        const f = ease(Math.min(1, k / 0.45)), arc = Math.sin(f * PI);
+        this.tilt.rotation.set(-PI / 2 * sg * (1 - f), 0, 0); this.tilt.position.y = 0.2 + 0.7 * f - 0.25 * arc;
+        P.rightArm.rotation.set(-2.6 * (1 - f) - 0.6 * arc, 0, -0.4 * (1 - f)); P.leftArm.rotation.set(-2.6 * (1 - f) - 0.6 * arc, 0, 0.4 * (1 - f));
+        P.rightLeg.rotation.set(-1.7 * arc, 0, 0.05); P.leftLeg.rotation.set(-1.4 * arc, 0, -0.05); P.head.rotation.x = 0.4 * arc; break; }
+      case 'rush': { // homing dash: lean hard into it, rear fist cocked, then it fires as you arrive
+        const f = ease(Math.min(1, k / 0.1));
+        this.tilt.rotation.set(0.85 * f, 0, 0); P.head.rotation.x = -0.75 * f;
+        P.rightArm.rotation.set(0.9 * f, 0, -0.35); P.leftArm.rotation.set(-1.2 * f, 0, 0.2);
+        P.rightLeg.rotation.set(0.6 * f, 0, 0.05); P.leftLeg.rotation.set(-0.5 * f, 0, -0.05); break; }
+      case 'rushhit': { // the strike at the end of the dash: full-extension straight punch
+        const f = ease(Math.min(1, k / 0.06)), back = ease(Math.max(0, (k - 0.16) / 0.2));
+        this.tilt.rotation.set(0.35 * (1 - back), 0.2 * (1 - back), 0); P.body.rotation.y = 0.35 * f * (1 - back);
+        P.rightArm.rotation.set(-1.62 * f * (1 - back), 0, 0); P.leftArm.rotation.set(-0.9 * (1 - back), 0, 0.4 * (1 - back));
+        P.rightLeg.rotation.x = 0.35 * (1 - back); P.leftLeg.rotation.x = -0.5 * (1 - back); break; }
       // ---------- dodges (js/combat.js, 0.32 s) ----------
       case 'roll': { // forward roll: tuck, go over the shoulder, come up on your feet
         const f = ease(k / 0.3), arc = Math.sin(f * PI);

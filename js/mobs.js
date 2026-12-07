@@ -2191,6 +2191,12 @@ export class MobManager {
     m.root.visible = !camPos || camD < 48;
     if (!m.root.visible) return;
     m.root.rotation.set(0, m.yaw, 0);
+    // Knocked flying by a big hit: a limp tumble around its middle until it lands.
+    if (m.tumbleT > 0 && m.deadT < 0) {
+      m.tumbleT -= dt; m.tumA = (m.tumA || 0) + dt * (4 + 10 * Math.min(1, m.tumbleT * 1.5)) * (m.tumS || 1);
+      const a = m.tumA * Math.min(1, m.tumbleT * 4), hh = m.h * 0.5;
+      m.root.rotation.x = a; m.root.position.y += hh * (1 - Math.cos(a)); m.root.position.z -= hh * Math.sin(a);
+    } else m.tumA = 0;
     if (m.shattered) { m.root.visible = false; return; }
     if (m.status && m.status.freeze && m.deadT < 0) { this.frozenPose(m, dt); return; }
     if (m.iceSnap) this.thaw(m);
@@ -2582,6 +2588,7 @@ export class MobManager {
     if (m.deadT >= 0) return;
     if (m.type === 'alien') { m.hurtT = 0.2; this.ctx.npcHurt && this.ctx.npcHurt(m); return; }
     m.hp -= dmg; m.hurtT = 0.35;
+    if (knock >= 7 && from && !m.riderLocal) { m.tumbleT = Math.min(1.2, 0.45 + knock * 0.04); m.tumS = Math.random() < 0.5 ? -1 : 1; }
     if (from) { const dx = m.pos.x - from.x, dz = m.pos.z - from.z, l = Math.hypot(dx, dz) || 1; const kk = m.info.hostile ? knock * 0.7 : knock; m.vel.x += dx / l * kk; m.vel.z += dz / l * kk; m.vel.y = Math.min(8, 4 + kk * 0.4); }
     if (m.info.hostile || m.type === 'villager') {
       if (m.info.hostile && m.state !== 'charge') m.state = m.type === 'shade' ? 'chase' : 'stalk';
@@ -2735,7 +2742,7 @@ export class MobManager {
   stateCode(m) { return m.deadT >= 0 ? 5 : m.state === 'chase' || m.state === 'charge' || m.state === 'attack' || m.state === 'butt' || m.state === 'fight' ? 10 : m.state === 'graze' ? 2 : m.state === 'flee' ? 3 : m.love > 0 ? 4 : m.state === 'sleep' || m.state === 'sit' || m.state === 'gaze' ? 6 : m.state === 'root' || m.state === 'scratch' ? 7 : m.state === 'freeze' || m.state === 'hide' || m.state === 'still' ? 8 : m.state === 'dust' ? 9 : m.state === 'work' ? 11 : m.state === 'chat' ? 12 : m.state === 'hang' ? 13 : m.state === 'swing' ? 14 : m.state === 'climb' ? 15 : m.state === 'peek' ? 16 : m.state === 'roar' ? 17 : m.state === 'howl' ? 18 : m.state === 'ram' ? 19 : m.state === 'wave' ? 20 : m.state === 'perch' ? 21 : m.state === 'snap' ? 22 : m.state === 'dig' ? 23 : m.state === 'cower' || m.state === 'alarm' ? 24 : 0; }
   snapshot() {
     const out = [];
-    for (const m of this.mobs.values()) out.push([m.id, MOB_TYPES.indexOf(m.type), +m.pos.x.toFixed(2), +m.pos.y.toFixed(2), +m.pos.z.toFixed(2), +m.yaw.toFixed(2), this.stateCode(m), (m.baby ? 1 : 0) | (m.sheared ? 2 : 0) | (m.hurtT > 0 ? 4 : 0) | (m.status.freeze ? 8 : 0) | (m.status.web ? 16 : 0) | (m.status.burn ? 32 : 0) | (m.status.stun ? 64 : 0), m.woolIdx, m.rider || 0, m.rm === 'rick' ? 1 : m.rm === 'morty' ? 2 : 0]);
+    for (const m of this.mobs.values()) out.push([m.id, MOB_TYPES.indexOf(m.type), +m.pos.x.toFixed(2), +m.pos.y.toFixed(2), +m.pos.z.toFixed(2), +m.yaw.toFixed(2), this.stateCode(m), (m.baby ? 1 : 0) | (m.sheared ? 2 : 0) | (m.hurtT > 0 ? 4 : 0) | (m.status.freeze ? 8 : 0) | (m.status.web ? 16 : 0) | (m.status.burn ? 32 : 0) | (m.status.stun ? 64 : 0) | (m.tumbleT > 0.1 ? 128 : 0), m.woolIdx, m.rider || 0, m.rm === 'rick' ? 1 : m.rm === 'morty' ? 2 : 0]);
     return out;
   }
   applySnapshot(list, myId) {
@@ -2750,6 +2757,7 @@ export class MobManager {
       m.netState = st; m.state = ['idle', 'idle', 'graze', 'flee', 'idle', 'idle', 'sleep', m.type === 'boar' ? 'root' : 'scratch', 'freeze', 'dust', m.type === 'shade' ? 'chase' : FIGHTERS.has(m.type) ? 'attack' : 'charge', 'work', 'chat', 'hang', 'swing', 'climb', 'peek', 'roar', 'howl', 'ram', 'wave', 'perch', 'snap', 'dig', 'cower'][st] || 'idle';
       if (st === 5 && m.deadT < 0) m.deadT = 0;
       if ((fl & 4) && m.hurtT <= 0) m.hurtT = 0.3;
+      if ((fl & 128) && !(m.tumbleT > 0)) { m.tumbleT = 0.6; m.tumS = id % 2 ? 1 : -1; }
       m.status = {}; if (fl & 8) m.status.freeze = 1; if (fl & 16) m.status.web = 1; if (fl & 32) m.status.burn = 1; if (fl & 64) m.status.stun = 1;
       const baby = !!(fl & 1), sh = !!(fl & 2);
       if (baby !== m.baby || sh !== m.sheared) { m.baby = baby; m.sheared = sh; m.applyLook(); }

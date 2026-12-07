@@ -450,3 +450,6 @@ body.touch .screen button { min-height: 0; }
 
 /* Settings can be taller than the window (the Rick & Morty box): let it scroll so Done is always reachable. */
 #scrSettings { overflow-y: auto; justify-content: safe center; padding: 14px 0; box-sizing: border-box; }
+/* Superman's Mach readout while flying fast */
+#machHud { position: fixed; left: 50%; top: 18%; transform: translateX(-50%); font: 800 18px/1 system-ui, sans-serif; letter-spacing: 3px; color: #eaf3ff; text-shadow: 0 0 8px #7fb4ff, 0 2px 3px #0008; opacity: 0; transition: opacity .25s; pointer-events: none; z-index: 30; }
+#machHud.hot { color: #ffd9a8; text-shadow: 0 0 10px #ff7a2a, 0 0 22px #ff5a10, 0 2px 3px #0008; }

@@ -22,6 +22,10 @@ function addCss() {
   #pvpHud .fill{height:100%;background:linear-gradient(#ff6b6b,#c81e1e);transition:width .15s}
   #pvpHud .lag{position:relative;top:-10px;height:10px;background:rgba(255,230,150,.7);transition:width .6s .25s}
   #pvpHud .st{position:absolute;right:0;top:0;color:#ffd54a}
+  #pvpHud .bar{height:14px;position:relative} #pvpHud .lag{top:-14px;height:14px}
+  #pvpHud.low .fill{background:linear-gradient(#ff8a7a,#e0201a);animation:pvplow .45s ease-in-out infinite alternate}
+  #pvpHud.mid .fill{background:linear-gradient(#ffe27a,#e0a21c)} #pvpHud .fill{background:linear-gradient(#7dff8a,#2fb24a);position:relative;z-index:1}
+  @keyframes pvplow{to{filter:brightness(1.7)}}
   #hitMark{position:fixed;left:50%;top:50%;width:22px;height:22px;margin:-11px 0 0 -11px;pointer-events:none;z-index:7;opacity:0;transition:opacity .15s}
   #hitMark:before,#hitMark:after{content:'';position:absolute;left:10px;top:-2px;width:2px;height:26px;background:#fff;box-shadow:0 0 2px #000}
   #hitMark:before{transform:rotate(45deg)}#hitMark:after{transform:rotate(-45deg)}
@@ -201,6 +205,7 @@ export class Arena {
     // HUD.
     const fill = this.hud.querySelector('.fill'), lag = this.hud.querySelector('.lag'), stl = this.hud.querySelector('.st');
     fill.style.width = (this.hp / MAX_HP * 100) + '%'; lag.style.width = (this.hp / MAX_HP * 100) + '%';
+    const band = this.hp <= MAX_HP * 0.25 ? 'low' : this.hp <= MAX_HP * 0.5 ? 'mid' : ''; if (this.hud.className !== band) this.hud.className = band;
     this.hud.firstChild.textContent = `HP ${Math.ceil(this.hp)}/${MAX_HP}${this.ko ? `   KOs ${this.ko}` : ''}`;
     const sk = Object.keys(this.st).find(k => this.st[k] > 0); stl.textContent = this.shield > 0 ? 'SHIELDED' : sk ? sk.toUpperCase() : '';
     // Other players: health bars over their heads, status visuals, hurt flashes.
@@ -216,10 +221,17 @@ export class Arena {
     if (!r.hpBar) {
       const g = new THREE.Group(), bg = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.1), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.6, depthTest: false }));
       const fg = new THREE.Mesh(new THREE.PlaneGeometry(0.86, 0.06), new THREE.MeshBasicMaterial({ color: 0xff3b3b, depthTest: false }));
-      fg.position.z = 0.001; bg.renderOrder = 10; fg.renderOrder = 11; g.add(bg, fg); g.userData.fg = fg; r.hpBar = g; this.ctx.scene.add(g);
+      // A pale chunk behind the fill shows the damage just taken, then drains away.
+      const lg = new THREE.Mesh(new THREE.PlaneGeometry(0.86, 0.06), new THREE.MeshBasicMaterial({ color: 0xfff3c4, depthTest: false }));
+      lg.position.z = 0.0005; fg.position.z = 0.001; bg.renderOrder = 10; lg.renderOrder = 11; fg.renderOrder = 12; g.add(bg, lg, fg); g.userData.fg = fg; g.userData.lg = lg; r.hpBar = g; this.ctx.scene.add(g);
     }
-    const hp = Math.max(0, Math.min(MAX_HP, +a.hp || 0)), fg = r.hpBar.userData.fg;
-    fg.scale.x = Math.max(0.001, hp / MAX_HP); fg.position.x = -0.43 * (1 - hp / MAX_HP);
+    const hp = Math.max(0, Math.min(MAX_HP, +a.hp || 0)), fg = r.hpBar.userData.fg, lg = r.hpBar.userData.lg, f = hp / MAX_HP;
+    fg.scale.x = Math.max(0.001, f); fg.position.x = -0.43 * (1 - f);
+    if (r.hpLag === undefined || f > r.hpLag) r.hpLag = f;
+    if (r.lastHp !== undefined && hp < r.lastHp) r.lagHold = 0.45; else r.lagHold = Math.max(0, (r.lagHold || 0) - dt);
+    if (r.lagHold <= 0) r.hpLag += (f - r.hpLag) * Math.min(1, dt * 4);
+    lg.scale.x = Math.max(0.001, r.hpLag); lg.position.x = -0.43 * (1 - r.hpLag);
+    r.hpBar.scale.setScalar(f <= 0.25 ? 1 + 0.08 * Math.abs(Math.sin(performance.now() / 120)) : 1); // low health throbs
     fg.material.color.setHex(a.sh ? 0x66ccff : hp > 10 ? 0x4cd04c : hp > 5 ? 0xffc23b : 0xff3b3b);
     r.hpBar.visible = !a.ko; r.hpBar.position.set(r.pos.x, r.pos.y + 2.45 * r.model.root.scale.x, r.pos.z); r.hpBar.quaternion.copy(this.ctx.camera.quaternion);
     if (r.lastHp !== undefined && hp < r.lastHp) this.flashModel(r);

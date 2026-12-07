@@ -158,7 +158,7 @@ const TOOLS = [
   { name: 'give_player', description: 'Hand the player any block or item in the game from your stash (tools like diamond_pickaxe, food, materials, rocket_fuel, building blocks...). Short cooldown. Boss trophies can only be earned.', input_schema: obj({ item: str('Item or block name, e.g. "iron_sword", "rocket_fuel", "oak_planks", "torch", "golden_apple".'), count: num('How many, 1 to 64.') }) },
   { name: 'place_blocks', description: 'Fill a box of blocks between two corners (inclusive), e.g. walls, floors, towers, statues. Up to 400 blocks per call, within 48 blocks of you. Use "air" to clear or dig. Never fills the space the player is standing in.', input_schema: obj({ block: str('Any block name in the game, e.g. "stone_bricks", "glass", "oak_planks", "glow", "air".'), x1: num('x1'), y1: num('y1'), z1: num('z1'), x2: num('x2'), y2: num('y2'), z2: num('z2') }) },
   { name: 'build', description: 'Build a whole finished structure in one go at a spot on the ground (x, z is its front-center / start). house: walls, floor, roof, windows, door. tower: tall square tower with battlements. pyramid. bridge: goes forward in the facing direction (over water or gaps) at the start ground height. wall. platform: a floor raised to height. stairs: climb height blocks in the facing direction.', input_schema: obj({ kind: en(BUILDS, 'What to build.'), x: num('x'), z: num('z'), size: num('Width (house/tower/pyramid/platform 3 to 21) or length (bridge/wall 3 to 48).'), height: num('Height (walls/tower/stairs/platform), 2 to 30.'), block: str('Main block, e.g. "stone_bricks", "oak_planks", "sandstone", "bricks".'), facing: en(Object.keys(FACING), 'Which way the door / bridge / stairs face.') }) },
-  { name: 'take_player_to', description: 'Open a portal and bring the player somewhere: a real place in their Earth world (found for them), another planet, or back home. bring: "me" (you come along and follow them), "both" (Rick and Morty come), "nobody".', input_schema: obj({ place: en(Object.keys(TRAVEL), Object.entries(TRAVEL).map(([k, v]) => `${k}: ${v}`).join('; ')), bring: en(['me', 'both', 'nobody'], 'Who of you two comes along (single-player; in multiplayer you always stay with the host).'), who: en(['player', 'everyone'], 'Move just the player you are talking to, or every player (multiplayer).') }) },
+  { name: 'take_player_to', description: 'Open a portal and bring the player somewhere: a real place in their Earth world (found for them), another planet, or back home. bring: "me" (you come along and follow them), "both" (Rick and Morty come), "nobody".', input_schema: obj({ place: en(Object.keys(TRAVEL), Object.entries(TRAVEL).map(([k, v]) => `${k}: ${v}`).join('; ')), bring: en(['me', 'both', 'nobody'], 'Who of you two comes along (single-player; in multiplayer you follow whoever talked to you last, into any world).'), who: en(['player', 'everyone'], 'Move just the player you are talking to, or every player (multiplayer).') }) },
   { name: 'find_place', description: "Find the nearest place of a kind in the player's Earth world: its coordinates, distance and compass direction from the player. Use it to give directions.", input_schema: obj({ place: en(Object.keys(EARTH_SPOTS), 'What to find.') }) },
   { name: 'go_home', description: "Portal yourself back home to your garage on Junkhalo (stop travelling with the player).", input_schema: obj({}) },
   { name: 'game_guide', description: "Read a page of the game's official guide (exact controls, hero powers, journey steps, bosses, survival, villagers, secrets).", input_schema: obj({ topic: en(GUIDE_TOPICS, 'Which page.') }) },
@@ -204,14 +204,14 @@ class Agent {
     this.messages = []; this.inbox = []; this.busy = false; this.nextT = 4 + Math.random() * 4; this.giveCD = 0; this.healCD = 0; this.offT = 3 + Math.random() * 5;
   }
   get ctx() { return this.sys.ctx; }
-  mob() { return this.ctx.findMob(this.id); }
+  mob() { return this.sys.runs(this.id) ? this.ctx.findMob(this.id) : null; } // elsewhere you only see a copy
   other() { return this.sys.agents[this.id === 'rick' ? 'morty' : 'rick']; }
   hear(from, text, direct) { this.inbox.push({ from, text, direct }); if (this.inbox.length > 12) this.inbox.shift(); }
   drain() { const l = this.inbox.splice(0); return l.length ? l.map(h => `${h.from} said${h.direct ? ' to you' : ''}: "${h.text}"`).join('\n') : ''; }
   speak(text) {
     const m = this.mob(); if (!m) return;
     text = String(text).slice(0, 240); m.talkT = 1.5 + text.length * 0.04;
-    this.ctx.say(m, text); this.ctx.netSay(m.id, text); this.sys.log(this.name, text);
+    this.ctx.say(m, text); this.ctx.netSay(m.id, text); this.sys.log(this.name, text, true);
     const o = this.other(); if (o && o.mob() && o.mob().pos.distanceTo(m.pos) < 24) o.hear(this.name, text, false);
     this.ctx.tone(this.id === 'rick' ? 150 : 260, 0.05, 'square', 0.02);
     // Talking to your partner (banter, or naming them) gets a reply from them, a few lines at most.
@@ -372,12 +372,12 @@ class Agent {
         if (typeof r === 'string' && r.startsWith('error')) return r;
         if (!ctx.online()) { for (const k of bring) this.sys.companions.add(k); if (a.place === 'garage') this.sys.companions.clear(); this.sys.saveWith(); }
         ctx.portalFx(m.pos.x, m.pos.y, m.pos.z);
-        return `portal opened for ${who.map(q => q.name).join(', ')}. ${r || ''}${ctx.online() ? ' In multiplayer Rick and Morty stay in whatever world the host is in.' : bring.length && a.place !== 'garage' ? ` ${bring.map(k => this.sys.agents[k].name).join(' and ')} will come out next to the player and follow them.` : ''}`;
+        return `portal opened for ${who.map(q => q.name).join(', ')}. ${r || ''}${ctx.online() ? ' In multiplayer you follow the player you are dealing with into whatever world they go to.' : bring.length && a.place !== 'garage' ? ` ${bring.map(k => this.sys.agents[k].name).join(' and ')} will come out next to the player and follow them.` : ''}`;
       }
       case 'find_place': { const p = this.fp(); const r = ctx.findPlace(a.place, p && p.id); return r || 'none found within range of the player; they need to explore further'; }
       case 'go_home': {
         if (this.sys.home()) return 'you are already home';
-        if (ctx.online()) return 'in multiplayer you stay with the host, in whatever world they are in';
+        if (ctx.online()) return 'in multiplayer you follow the player you are dealing with, in whatever world they are in';
         this.sys.companions.delete(this.id); this.sys.saveWith(); ctx.portalFx(m.pos.x, m.pos.y, m.pos.z); await sleep(300); ctx.removeMob(m);
         return 'you portaled home to the garage';
       }
@@ -459,11 +459,55 @@ export class Agents {
   home() { return this.ctx.dim() === 'rick'; }
   saveWith() { localStorage.setItem(WITH, JSON.stringify([...this.companions])); }
   // Rick and/or Morty travelling with the player: they appear next to them in whatever world they're in.
-  // In multiplayer they're run by the host and always stay in the host's world (players can be in different worlds).
+  // In multiplayer each of them follows whoever talked to them last, into any world. Their brain (and their Claude
+  // conversation) moves to the game of whoever runs that world's creatures (see runs / handoff).
   with(id) { return this.ctx.online() || this.companions.has(id); }
   companionSpots(dim, pl) {
-    if (dim === 'rick' || dim === 'space' || !pl.length || !this.ctx.isAuthority()) return [];
-    return ['rick', 'morty'].filter(k => this.with(k)).map(k => ({ type: 'alien', vid: k, woolIdx: ALIENS[k].col, x: Math.floor(pl[0].x) + (k === 'rick' ? -3 : 3), z: Math.floor(pl[0].z) + 3 }));
+    if (dim === 'rick' || dim === 'space' || !pl.length) return [];
+    return ['rick', 'morty'].filter(k => this.with(k) && this.runs(k)).map(k => { const f = this.agents[k].fp() || pl[0]; return { type: 'alien', vid: k, woolIdx: ALIENS[k].col, x: Math.floor(f.pos ? f.pos.x : f.x) + (k === 'rick' ? -3 : 3), z: Math.floor(f.pos ? f.pos.z : f.z) + 3 }; });
+  }
+  // ---- multiplayer: who runs Rick / Morty ----
+  // a.w is the world they're in. Whoever leads that world (runs its mobs) also runs them. Everyone knows a.w.
+  runs(k) { const a = this.agents[k]; if (!this.ctx.online()) return true; if (!a.w && this.ctx.isHost()) a.w = this.ctx.dim(); return !!a.w && a.w === this.ctx.dim() && this.ctx.isLead(); }
+  resetNet() { for (const a of Object.values(this.agents)) { a.w = null; a.focus = 'me'; a.lostT = 0; } } // new online game: learn where they are
+  absId(f) { return f === 'me' ? this.ctx.myId() : f; }
+  relId(f) { return f === this.ctx.myId() ? 'me' : f; }
+  // Send them (brain, focus and conversation) to world w: whoever leads it picks them up.
+  handoff(a, w) {
+    const m = this.ctx.findMob(a.id); if (m && this.runs(a.id)) this.ctx.removeMob(m);
+    a.w = w; a.busy = false; a.wake = null;
+    this.ctx.netSend({ t: 'rmhand', id: a.id, w, f: this.absId(a.focus), msgs: a.messages, inbox: a.inbox });
+  }
+  onHand(o) {
+    const a = this.agents[o.id]; if (!a) return;
+    a.w = String(o.w); a.focus = this.relId(o.f);
+    let msgs = Array.isArray(o.msgs) ? o.msgs : [];
+    // A turn cut off mid-way: drop a dangling tool call so the conversation can carry on.
+    while (msgs.length && msgs[msgs.length - 1].role === 'assistant' && Array.isArray(msgs[msgs.length - 1].content) && msgs[msgs.length - 1].content.some(b => b.type === 'tool_use')) msgs = msgs.slice(0, -1);
+    a.messages = msgs; a.inbox = Array.isArray(o.inbox) ? o.inbox.slice(-12) : []; a.busy = false; a.nextT = 3;
+    if (a.inbox.some(h => h.direct)) a.wake = 'you just portaled after the player who talked to you; answer what they said';
+  }
+  onState(o) { const a = this.agents[o.id]; if (!a || this.runs(o.id)) return; a.w = String(o.w); a.focus = this.relId(o.f); }
+  // Before you leave a world: Rick/Morty you run go where their player is going (or stay for whoever leads next).
+  beforeLeave(to) {
+    if (!this.ctx.online()) return;
+    for (const a of Object.values(this.agents)) if (this.runs(a.id)) this.handoff(a, a.focus === 'me' ? to : this.ctx.worldOf(a.focus) || a.w);
+  }
+  netTick(dt) {
+    if (!this.ctx.online()) return;
+    this.stT = (this.stT || 0) - dt; const tick = this.stT <= 0; if (tick) this.stT = 2;
+    for (const a of Object.values(this.agents)) {
+      if (this.runs(a.id)) {
+        // Their player went to another world: portal after them.
+        const fw = this.ctx.worldOf(a.focus);
+        if (fw && fw !== a.w) { const m = this.ctx.findMob(a.id); if (m) this.ctx.portalFx(m.pos.x, m.pos.y, m.pos.z); this.handoff(a, fw); continue; }
+        if (tick) this.ctx.netSend({ t: 'rmst', id: a.id, w: a.w, f: this.absId(a.focus) });
+      } else if (this.ctx.isHost() && tick && a.w) {
+        // Nobody left in their world (that player quit): the host takes them back.
+        if (!this.ctx.worldHasPlayers(a.w)) { if ((a.lostT = (a.lostT || 0) + 2) >= 6) { a.lostT = 0; a.w = this.ctx.dim(); a.focus = 'me'; a.messages = []; } }
+        else a.lostT = 0;
+      }
+    }
   }
   // Your own key, if it's a real API key that works; otherwise the game's built-in server.
   get ownKey() { return this.cfg.key && this.cfg.key.startsWith('sk-ant-api') && !this.keyBad ? this.cfg.key : ''; }
@@ -472,8 +516,8 @@ export class Agents {
   briefOutage() { return (!!this.cfg.key || this.proxy) && this.failT > 0 && this.failT < 1e8; }
   memory(id) { try { return (JSON.parse(localStorage.getItem(MEM) || '{}')[id] || []); } catch { return []; } }
   remember(id, note) { let all = {}; try { all = JSON.parse(localStorage.getItem(MEM) || '{}'); } catch { } all[id] = [...(all[id] || []), note].slice(-20); localStorage.setItem(MEM, JSON.stringify(all)); }
-  log(who, text, netWho = who, except) {
-    if (this.ctx.isAuthority()) this.ctx.netLog(netWho, text, except);
+  log(who, text, share = false) {
+    if (share && this.ctx.online()) this.ctx.netLog(who, text);
     this.recent.push(`${who}: "${text}"`); if (this.recent.length > 20) this.recent.shift();
     const el = this.logEl; if (!el) return; const d = document.createElement('div'); d.className = 'rmLine ' + who.toLowerCase(); d.textContent = `${who}: ${text}`; el.appendChild(d); while (el.children.length > 8) el.firstChild.remove(); el.scrollTop = 1e9;
   }
@@ -525,23 +569,26 @@ export class Agents {
   playerSays(text, to, from = { id: 'me', name: this.ctx.playerName() }) {
     if (!['rick', 'morty', 'both'].includes(to)) to = 'rick';
     const who = to === 'both' ? ['rick', 'morty'] : [to], line = (to === 'both' ? '' : `(to ${this.agents[to].name}) `) + text;
-    if (!this.ctx.isAuthority()) { this.log('You', line); this.ctx.sendTalk(text, to); return; }
-    this.log(from.id === 'me' ? 'You' : from.name, line, from.name, from.id === 'me' ? null : from.id);
+    // Online, every game hears every line; whoever runs Rick / Morty (wherever they are) acts on it. Talking to one
+    // of them makes them follow you, into your world if you're somewhere else.
+    this.log(from.id === 'me' ? 'You' : from.name, line);
+    if (from.id === 'me' && this.ctx.online()) this.ctx.sendTalk(text, to);
     for (const k of ['rick', 'morty']) {
+      if (!this.runs(k)) continue;
       const a = this.agents[k], direct = who.includes(k); a.hear(from.name, text, direct); if (direct) a.focus = from.id;
       if (direct && this.live) { if (a.busy) continue; a.nextT = 0; a.wake = 'the player just talked to you'; }
     }
   }
   hurt(m, from = { id: 'me', name: this.ctx.playerName() }) {
     const a = this.agents[m.rm]; if (!a) return;
-    if (!this.ctx.isAuthority()) { this.ctx.sendHurt(m.rm); return; }
+    if (!this.runs(m.rm)) { if (from.id === 'me') this.ctx.sendHurt(m.rm); return; }
     a.focus = from.id; a.hear('(event)', `${from.name} just punched you!`, true);
     if (this.live) { a.nextT = 0; a.wake = 'you just got punched by the player'; } else a.speak(m.rm === 'rick' ? 'Ow! Do that again and you\'re getting portaled into a sun.' : 'Ow! W-why would you do that?!');
   }
   update(dt) {
     this.failT -= dt;
     for (const a of Object.values(this.agents)) { a.giveCD -= dt; a.healCD -= dt; }
-    if (!this.ctx.isAuthority()) return;
+    this.netTick(dt);
     const home = this.home();
     this.maybeBanter(dt);
     for (const a of Object.values(this.agents)) {
@@ -629,7 +676,7 @@ export class Agents {
   }
   openChat(to) {
     this.chatTo = to; this.chatOpen = true; this.chatEl.classList.remove('hidden'); this.chatEl.querySelector('#rmTo').value = to;
-    this.chatEl.querySelector('#rmHint').textContent = !this.ctx.isAuthority() ? 'Multiplayer: Rick and Morty run on the host\'s game (smart if the host added a Claude key in Settings). Everyone can talk to them.' : this.live ? `Claude (${this.proxy ? 'Claude Sonnet 5.5, built in' : AI_MODELS.find(m => m[0] === this.cfg.model)?.[1] || this.cfg.model}) is playing Rick and Morty. Ask them to do anything.` : 'No Claude key: they\'re running on a simple script. Add a key in Settings to make them really smart.';
+    this.chatEl.querySelector('#rmHint').textContent = this.ctx.online() ? 'Multiplayer: Rick and Morty follow whoever talked to them last, into any world. Everyone can talk to them from anywhere.' : this.live ? `Claude (${this.proxy ? 'Claude Sonnet 5.5, built in' : AI_MODELS.find(m => m[0] === this.cfg.model)?.[1] || this.cfg.model}) is playing Rick and Morty. Ask them to do anything.` : 'No Claude key: they\'re running on a simple script. Add a key in Settings to make them really smart.';
     this.ctx.releasePointer(); setTimeout(() => this.chatEl.querySelector('#rmIn').focus(), 30);
   }
   closeChat() { if (!this.chatOpen) return; this.chatOpen = false; this.chatEl.classList.add('hidden'); this.chatEl.querySelector('#rmIn').blur(); this.ctx.relock(); }

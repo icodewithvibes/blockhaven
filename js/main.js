@@ -150,6 +150,9 @@ const combat = new Combat({
   player: () => G.player, playing: () => G.state === 'playing', camMode: () => G.camMode, eye: out => eyePos(out), world: () => G.world,
   mobsNear: (x, y, z, r) => powerCtx.mobsNear(x, y, z, r), camera, get model() { return localModel; }, afterImages, color: () => myColor(), fx,
   shake: a => powerCtx.shake(a), fovKick: a => { G.fovKick += a; }, toast: t => toast(t), overlay: (n, on) => setOverlay(n, on), riding: () => G.riding,
+  space: () => G.dim === 'space',
+  // The blow at the end of a rush: your punch, harder, and it knocks them flying.
+  strike: (m, mul) => { if (!arena.canAct()) return; const p = G.player, pu = powers.punch(), cm = combat.counter(); powers.lastAbility = 'rush'; powerCtx.hitMob(m, pu.dmg * mul * cm, Math.max(8, pu.knock * 1.6) * (cm > 1 ? 1.5 : 1), [p.pos.x, p.pos.y, p.pos.z]); swing(); surv.exhaust(0.2); },
 });
 let shakeAmt = 0;
 const eggHandGeo = new THREE.IcosahedronGeometry(0.22, 1).scale(1, 1.28, 1);
@@ -181,7 +184,7 @@ const powerCtx = {
     for (const m of mobs.mobs.values()) if (m.deadT < 0 && Math.hypot(m.pos.x - x, m.pos.y + (m.h || 1) / 2 - y, m.pos.z - z) < r + 0.4) out.push(m);
     return out.concat(bosses.near(x, y, z, r), arena.near(x, y, z, r), ufos.near(x, y, z, r), xenos.near(x, y, z, r));
   },
-  hitMob: (m, dmg, knock, from) => (dmg >= 10 && combat.hitstop(Math.min(0.1, 0.03 + dmg * 0.004)), m.ufoCrew) ? ufos.hit(m, dmg, from) : m.xeno ? xenos.hit(m, dmg, from, knock) : m.isPlayer ? arena.hit(m, dmg, knock, from) : (m.isBoss ? bossAct : mobAct)(m, 'hit', { dmg, knock, from }),
+  hitMob: (m, dmg, knock, from) => (dmg >= 10 && combat.hitstop(Math.min(0.1, 0.03 + dmg * 0.004)), combat.noteHit(m), m.ufoCrew) ? ufos.hit(m, dmg, from) : m.xeno ? xenos.hit(m, dmg, from, knock) : m.isPlayer ? arena.hit(m, dmg, knock, from) : (m.isBoss ? bossAct : mobAct)(m, 'hit', { dmg, knock, from }),
   statusMob: (m, st, t) => m.ufoCrew || m.xeno ? null : m.isPlayer ? arena.status(m, st, t) : (m.isBoss ? bossAct : mobAct)(m, 'status', { s: st, t }),
   pullMob: (m, to) => { if (m.isPlayer) arena.pull(m, to); else if (!m.isBoss && !m.ufoCrew && !m.xeno) mobAct(m, 'pull', { to: [to.x, to.y, to.z] }); },
   canAct: () => arena.canAct(),
@@ -215,7 +218,7 @@ const arena = new Arena({
   me: () => G.player, myName: () => settings.name || 'Player', remotes: () => G.remotes, scene, fx, camera, powers,
   mode: () => G.mode, state: () => G.state,
   hurtSurvival: (n, why) => { G.deathWhy = why; damage(n); },
-  knockLocal: (from, knock) => { const p = G.player, dx = p.pos.x - from.x, dz = p.pos.z - from.z, l = Math.hypot(dx, dz) || 1; p.vel.x += dx / l * knock; p.vel.z += dz / l * knock; p.vel.y = Math.max(p.vel.y, Math.min(12, knock * 0.45)); const h = Math.hypot(p.vel.x, p.vel.z); if (h > 20) { p.vel.x *= 20 / h; p.vel.z *= 20 / h; } p.ballistic = true; },
+  knockLocal: (from, knock) => { combat.launch(from, knock); const p = G.player, dx = p.pos.x - from.x, dz = p.pos.z - from.z, l = Math.hypot(dx, dz) || 1; p.vel.x += dx / l * knock; p.vel.z += dz / l * knock; p.vel.y = Math.max(p.vel.y, Math.min(12, knock * 0.45)); const h = Math.hypot(p.vel.x, p.vel.z); if (h > 20) { p.vel.x *= 20 / h; p.vel.z *= 20 / h; } p.ballistic = true; },
   shake: a => powerCtx.shake(a), toast: m => toast(m), chat: t => addChat(null, t),
   spawnPoint: () => { const s = G.world.findSpawn(); return new THREE.Vector3(s.x + (Math.random() - 0.5) * 16, s.y + 1, s.z + (Math.random() - 0.5) * 16); },
 });
@@ -300,7 +303,7 @@ function hurtLocal(n, from, knock) {
   if (combat.absorb(n, from)) return; // mid-dodge: it misses
   n = powers.takeDamage(n, from);
   if (G.mask && n > 0) { n *= 0.6; maskZap(from); }
-  if (from && knock) { const dx = p.pos.x - from.x, dz = p.pos.z - from.z, l = Math.hypot(dx, dz) || 1; p.vel.x += dx / l * knock * 0.7; p.vel.z += dz / l * knock * 0.7; p.vel.y = Math.max(p.vel.y, knock * 0.4); p.ballistic = true; }
+  if (from && knock) { combat.launch(from, knock); const dx = p.pos.x - from.x, dz = p.pos.z - from.z, l = Math.hypot(dx, dz) || 1; p.vel.x += dx / l * knock * 0.7; p.vel.z += dz / l * knock * 0.7; p.vel.y = Math.max(p.vel.y, knock * 0.4); p.ballistic = true; }
   if (n <= 0) return;
   powerCtx.shake(Math.min(0.6, n * 0.08));
   if (G.mode === 'survival') damage(n);
@@ -472,7 +475,7 @@ const net = new Net({
     return true;
   },
   chat: (name, text) => addChat(name, text),
-  onWelcome: m => { G.pendingWelcome = m; G.pendingEdits = {}; G.dim = 'earth'; clearRemotes(); for (const p of m.players) { addRemote(p.id, p.name, p.skin, p.slim); if (p.st) net.h.remoteState(p.id, p.st); } },
+  onWelcome: m => { G.pendingWelcome = m; G.pendingEdits = {}; G.dim = 'earth'; agents.resetNet(); clearRemotes(); for (const p of m.players) { addRemote(p.id, p.name, p.skin, p.slim); if (p.st) net.h.remoteState(p.id, p.st); } },
   onEdits: (e, d) => { const l = G.pendingEdits[d] ||= []; for (const v of e) l.push(v); },
   onReady: () => {
     const m = G.pendingWelcome; if (!m) return;
@@ -511,10 +514,13 @@ function updateLead(dt) {
   if (lead !== !!G.lead) setLead(lead);
 }
 function setLead(on) {
+  // Handing a world over: Rick / Morty you ran go to the new leader with their conversation.
+  const ran = net.online && G.lead && !on ? Object.values(agents.agents).filter(a => agents.runs(a.id)) : [];
   G.lead = on; mobs.authority = on; bosses.authority = on;
+  for (const a of ran) agents.handoff(a, a.w);
   // Taking over: villagers and aliens copied from snapshots don't know who they are (no name or id), so drop them
-  // and the world puts the real ones back right away. Rick and Morty are the host's, so a client drops those too.
-  if (on) for (const m of [...mobs.mobs.values()]) if ((m.info.npc && (!m.vid || m.vid === 'alien')) || (m.rm && net.role === 'client' && G.dim !== 'rick')) mobs.remove(m);
+  // and the world puts the real ones back right away. Copies of Rick and Morty go too unless you now run them.
+  if (on) for (const m of [...mobs.mobs.values()]) if ((m.info.npc && (!m.vid || m.vid === 'alien')) || (m.rm && !agents.runs(m.rm))) mobs.remove(m);
 }
 // Leader → everyone in the same world (a client's goes through the host, which passes it on).
 function leadSend(m) { if (!net.online || !G.lead) return; m.wd = G.dim; if (net.role === 'host') net.broadcast({ ...m, from: 'host' }); else net.sendCustom(m); }
@@ -539,12 +545,16 @@ function onCustom(m, from) {
     case 'say': if (here && typeof m.text === 'string') bossSay(m.text.slice(0, 200)); return true;
     case 'bossdown': onBossDown(m.type); return true;
     // Rick & Morty in multiplayer: the host runs them; everyone else talks to them through the host.
-    case 'rmtalk': if (net.role === 'host' && typeof m.text === 'string') { const r = G.remotes.get(from); agents.playerSays(m.text.slice(0, 300), m.to, { id: from, name: r ? r.name : 'Player' }); } return false;
-    case 'rmhurt': if (net.role === 'host') { const a = agents.agents[m.rm], mob = a && a.mob(), r = G.remotes.get(from); if (mob) agents.hurt(mob, { id: from, name: r ? r.name : 'Player' }); } return false;
-    case 'rmsay': if (net.role === 'client' && here && typeof m.text === 'string') { const mob = mobs.mobs.get(m.id); if (mob) { say(mob, m.text.slice(0, 240)); mob.talkT = 1.5 + m.text.length * 0.04; } } return false;
-    case 'rmlog': if (net.role === 'client') agents.log(String(m.who).slice(0, 20), String(m.text).slice(0, 300)); return false;
-    case 'rmfx': if (net.role === 'client' && here && Array.isArray(m.a)) agentFx(+m.a[0], +m.a[1], +m.a[2], String(m.k)); return false;
-    case 'rmdo': if (net.role === 'client' && m.to === net.myId) agentDo(m.act, m.o || {}); return false;
+    // Rick & Morty in multiplayer: whoever runs the world they're in runs them (see agents.runs); everyone else
+    // sends talk and punches to everyone, and gets their speech, effects and orders back. All of it is passed on.
+    case 'rmtalk': if (typeof m.text === 'string') { const r = G.remotes.get(from); agents.playerSays(m.text.slice(0, 300), m.to, { id: from, name: r ? r.name : 'Player' }); } return true;
+    case 'rmhurt': { const a = agents.agents[m.rm], mob = a && a.mob(), r = G.remotes.get(from); if (mob) agents.hurt(mob, { id: from, name: r ? r.name : 'Player' }); return true; }
+    case 'rmsay': if (here && typeof m.text === 'string') { const mob = mobs.mobs.get(m.id); if (mob) { say(mob, m.text.slice(0, 240)); mob.talkT = 1.5 + m.text.length * 0.04; } } return true;
+    case 'rmlog': agents.log(String(m.who).slice(0, 20), String(m.text).slice(0, 300)); return true;
+    case 'rmfx': if (here && Array.isArray(m.a)) agentFx(+m.a[0], +m.a[1], +m.a[2], String(m.k)); return true;
+    case 'rmdo': if (m.to === net.myId) { agentDo(m.act, m.o || {}); return false; } return true;
+    case 'rmhand': agents.onHand(m); return true;
+    case 'rmst': agents.onState(m); return true;
     case 'summon': if (here && bosses.authority && ['golem', 'queen', 'doom'].includes(m.kind)) bosses.summon(m.kind, m.x | 0, m.y | 0, m.z | 0); return host && !(here && bosses.authority);
   }
   return false;
@@ -702,7 +712,7 @@ function finishLoading() {
 
 function quitToTitle(save = true) {
   if (save) saveWorld();
-  net.close(); clearRemotes(); friends.clear(); mobs.clear(); bosses.clear(); watchers.clear(); clearOverlays(); G.riding = null; beacon.visible = false;
+  net.close(); agents.resetNet(); clearRemotes(); friends.clear(); mobs.clear(); bosses.clear(); watchers.clear(); clearOverlays(); G.riding = null; beacon.visible = false;
   if (G.world) { G.world.dispose(); G.world = null; }
   G.isClient = false; G.state = 'title';
   $('hud').classList.add('hidden'); localModel.root.visible = false;
@@ -1107,7 +1117,7 @@ function agentDo(act, o) {
   if (act === 'travel') return travelTo(String(o.place));
   return 'error: unknown';
 }
-const agentsFx = (x, y, z, k) => { agentFx(x, y, z, k); if (net.role === 'host') net.sendCustom({ t: 'rmfx', a: [+x.toFixed(2), +y.toFixed(2), +z.toFixed(2)], k }); };
+const agentsFx = (x, y, z, k) => { agentFx(x, y, z, k); if (net.online) net.sendCustom({ t: 'rmfx', a: [+x.toFixed(2), +y.toFixed(2), +z.toFixed(2)], k }); };
 const agents = new Agents({
   findMob: id => { for (const m of mobs.mobs.values()) if (m.vid === id && m.deadT < 0) return m; return null; },
   mobById: n => mobs.mobs.get(n) || null,
@@ -1123,9 +1133,13 @@ const agents = new Agents({
     for (const r of G.remotes.values()) if (r.seen) out.push({ id: r.id, name: r.name, pos: r.pos, health: null, isPlayer: true });
     return out;
   },
-  act: (pid, act, o) => (pid === 'me' ? agentDo(act, o) : (net.sendTo(pid, { t: 'rmdo', to: pid, act, o, from: 'host' }), act === 'travel' ? 'the portal opened on their screen' : 'ok')),
-  netSay: (id, text) => { if (net.role === 'host') net.sendCustom({ t: 'rmsay', id, text }); },
-  netLog: (who, text, except) => { if (net.role === 'host') net.broadcast({ t: 'rmlog', who, text, from: 'host' }, except || undefined); },
+  act: (pid, act, o) => (pid === 'me' ? agentDo(act, o) : (net.sendCustom({ t: 'rmdo', to: pid, act, o }), act === 'travel' ? 'the portal opened on their screen' : 'ok')),
+  netSay: (id, text) => { if (net.online) net.sendCustom({ t: 'rmsay', id, text }); },
+  netLog: (who, text) => { if (net.online) net.sendCustom({ t: 'rmlog', who, text }); },
+  netSend: m => { if (net.online) net.sendCustom(m); },
+  isHost: () => net.role === 'host', isLead: () => !!G.lead && !!G.world && G.state !== 'title', myId: () => net.myId,
+  worldOf: id => (id === 'me' ? G.dim : (G.remotes.get(id) || {}).dim || null),
+  worldHasPlayers: w => G.dim === w || [...G.remotes.values()].some(r => r.dim === w),
   sendTalk: (text, to) => net.sendCustom({ t: 'rmtalk', text, to }),
   sendHurt: rm => net.sendCustom({ t: 'rmhurt', rm }),
   isAuthority: () => !net.online || net.role === 'host',
@@ -1263,9 +1277,10 @@ document.addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey) { e.preventDefault(); return; }
   if (!e.repeat) {
     const now = performance.now();
-    // Double-tap A / S / D to dodge that way (and W while locked on; otherwise double-tap W sprints).
+    // Double-tap A / S / D to dodge that way (W while locked on rushes the target; otherwise double-tap W sprints).
     const dodgeDir = { w: [1, 0], s: [-1, 0], a: [0, -1], d: [0, 1], arrowup: [1, 0], arrowdown: [-1, 0], arrowleft: [0, -1], arrowright: [0, 1] }[k];
-    if (dodgeDir && (k !== 'w' && k !== 'arrowup' || combat.target) && lastTap.k === k && now - lastTap.t < 260) { combat.dodge(dodgeDir[0], dodgeDir[1]); lastTap.t = 0; lastW = 0; }
+    // Double-tap W while locked on: rush straight at the target and hit it.
+    if (dodgeDir && (k !== 'w' && k !== 'arrowup' || combat.target) && lastTap.k === k && now - lastTap.t < 260) { if (dodgeDir[0] > 0) combat.rush(); else combat.dodge(dodgeDir[0], dodgeDir[1]); lastTap.t = 0; lastW = 0; }
     else if (dodgeDir) { lastTap.k = k; lastTap.t = now; }
     if (k === 'w' && !combat.target) { if (now - lastW < 280) G.player.sprint = true; lastW = now; }
     if (k === 'tab') combat.cycle();
@@ -2084,16 +2099,17 @@ function frame(now) {
   if (G.state === 'playing' || G.state === 'dead') {
     G.time = (G.time + dt / 900) % 1;
     const active = G.state === 'playing' && (document.pointerLockElement === canvas || G.testInput || pad.active || tc.active);
-    const input = arena.filterInput(active ? (G.testKeys || withPad(readInput())) : { fwd: 0, strafe: 0, jump: false, sneak: false, sprint: false });
+    const input = arena.filterInput(active && !combat.helpless() ? (G.testKeys || withPad(readInput())) : { fwd: 0, strafe: 0, jump: false, sneak: false, sprint: false });
     arena.update(dt);
     if (G.state === 'playing') ufos.drive(dt, input); // walking around inside a UFO, or flying one
-    if (w.isLoaded(p.pos.x, p.pos.z) && G.state === 'playing') {
-      if (G.mode !== 'creative' && !p.canFly) p.flying = false;
+    const inSpace = G.dim === 'space'; // no ground in space: powers and combat still run, voyage.fly moves you
+    if ((inSpace || w.isLoaded(p.pos.x, p.pos.z)) && G.state === 'playing') {
+      if (G.mode !== 'creative' && !p.canFly && !inSpace) p.flying = false;
       if (G.mode === 'survival' && !surv.canSprint()) { input.sprint = false; p.sprint = false; }
       rocketThrust(dt, input); reentry(dt);
       powers.update(dt, input);
       combat.update(dt);
-      if (!ufos.aboard && !(G.riding && updateRiding(dt, input))) p.update(dt, w, input, G.mode === 'survival');
+      if (!inSpace && !ufos.aboard && !(G.riding && updateRiding(dt, input))) p.update(dt, w, input, G.mode === 'survival');
       if (p.pos.y < -40) { if (G.mode === 'survival') damage(100); else { p.pos.y = H; p.vel.set(0, 0, 0); } }
     }
     if (G.dim === 'space' && G.state === 'playing' && !ufos.aboard) spaceFly(dt, input);
@@ -2119,7 +2135,7 @@ function frame(now) {
   }
 
   updateCamera(); ufos.camera(camera, G.camMode, eyePos);
-  camera.rotation.z += combat.roll; combat.draw();
+  camera.rotation.z += combat.roll; combat.draw(dt);
   updateSky(dt);
   spaceView.update(dt, camera, G.dim, { alt: G.dim === 'earth' ? G.alt || 0 : 0 });
   ufos.update(dt, camera, { alt: G.dim === 'earth' ? G.alt || 0 : 0, night: dayAmount() < 0.25 });
@@ -2233,7 +2249,7 @@ const GUIDE = {
   },
   Controls: () => `
     <h3>Moving</h3><p><b>WASD</b> move · <b>Space</b> jump / swim up · <b>Shift</b> sneak / fly down · <b>Double-tap W</b> or hold <b>R</b> to sprint · <b>Double-tap Space</b> to fly (Creative, or heroes who fly)</p>
-    <h3>Combat</h3><p><b>Tab</b> or <b>middle click</b> locks on to the nearest enemy you're facing (Tab again switches target) · <b>Double-tap A / S / D</b> to dodge (W too while locked on); you can't be hit mid-dodge · dodge right as a hit lands for a <b>Perfect Dodge</b>: the world slows down and your next punch counters for double damage</p>
+    <h3>Combat</h3><p><b>Tab</b> or <b>middle click</b> locks on to the nearest enemy you're facing (Tab again switches target) · <b>Double-tap A / S / D</b> to dodge; you can't be hit mid-dodge · <b>Double-tap W while locked on</b> to rush straight at your target and land a heavy strike · dodge right as a hit lands for a <b>Perfect Dodge</b>: the world slows down and your next punch counters for double damage · a big hit sends you (or them) tumbling · all of it works in space too</p>
     <h3>Breaking &amp; placing (Chromebook friendly)</h3>
     <p><b>Click</b> breaks blocks and attacks. To place blocks or use things (feed animals, open chests, ride horses, wake altars) you can:</p>
     <p>• press <b>Z</b> to switch to <b>Place mode</b>: now a normal one-finger click places. Press <b>Z</b> again to go back to Break mode (the corner shows which mode you're in), or</p>
@@ -2309,7 +2325,8 @@ function npcSpots(pl) {
   for (const sp of extraNpcSpots(pl)) out.push(sp);
   return out;
 }
-const extraNpcSpots = pl => [...alienSpots(G.dim, G.world, pl), ...agents.companionSpots(G.dim, pl)];
+// Online, Rick and Morty's home-planet bodies only appear when they're actually at home (they may be out following someone).
+const extraNpcSpots = pl => [...alienSpots(G.dim, G.world, pl).filter(sp => !agents.agents[sp.vid] || agents.runs(sp.vid)), ...agents.companionSpots(G.dim, pl)];
 const itemMats = new Map(), itemQuad = new THREE.PlaneGeometry(0.42, 0.42);
 function itemMesh(id) {
   let m = itemMats.get(id);
@@ -2422,6 +2439,7 @@ function switchDim(dim, pos, o = {}) {
   const p = G.player, from = G.dim;
   // Online: someone already in that world runs its mobs, so wait for theirs; an empty world is yours to run.
   const others = net.online && [...G.remotes.values()].some(r => r.dim === dim);
+  agents.beforeLeave(dim); // Rick / Morty you run go with whoever they're following
   G.dimEdits[from] = G.world.serializeEdits();
   if (from === 'earth') { G.dimMobs.earth = mobs.serialize(); G.earthPos = { x: p.pos.x, z: p.pos.z }; }
   talk.close(); mobs.clear(); bosses.clear(); watchers.clear(); G.riding = null; G.mining = null;
