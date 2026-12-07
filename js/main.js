@@ -35,6 +35,7 @@ import { Friends } from './friends.js';
 import { Minimap } from './minimap.js';
 import { HeroSelect } from './heroselect.js';
 import { Ufos } from './ufo.js';
+import { Junkship } from './junkship.js';
 import { Debris } from './physics.js';
 import { Combat } from './combat.js';
 import { SpaceView, PLANETS, SPACE_Y, GRAVITY, DIM_NAMES, alienPos, alienSpots, alienProfile, alienTree, planetSky, spaceGuideHTML } from './space.js';
@@ -443,7 +444,8 @@ const net = new Net({
   getState: () => {
     const p = G.player;
     const s = { p: [+p.pos.x.toFixed(2), +p.pos.y.toFixed(2), +p.pos.z.toFixed(2)], y: +p.yaw.toFixed(3), pi: +p.pitch.toFixed(3), sn: p.sneak ? 1 : 0, sw: G.swingCount,
-      tk: powers.trailKind(p), po: G.riding ? 'sit' : combat.pose() || emotes.pose() || powers.pose(p), pr: powers.prop(), ar: arena.netState(), mk: G.mask ? 1 : 0, c: myColor().map(v => +v.toFixed(2)), h: heldItemId(), sz: +((p.sizeMul || 1) * (powers.formScale || 1)).toFixed(2), d: G.dim, ld: G.lead ? 1 : 0 };
+      tk: powers.trailKind(p), po: G.riding || junk.aboard ? 'sit' : combat.pose() || emotes.pose() || powers.pose(p), pr: powers.prop(), ar: arena.netState(), mk: G.mask ? 1 : 0, c: myColor().map(v => +v.toFixed(2)), h: heldItemId(), sz: +((p.sizeMul || 1) * (powers.formScale || 1)).toFixed(2), d: G.dim, ld: G.lead ? 1 : 0 };
+    if (junk.aboard) s.js = junk.netState();
     if (G.riding) { const m = G.riding; s.rd = [m.id, +m.pos.x.toFixed(2), +m.pos.y.toFixed(2), +m.pos.z.toFixed(2), +m.yaw.toFixed(2)]; }
     return s;
   },
@@ -461,6 +463,7 @@ const net = new Net({
     r.t.set(s.p[0], s.p[1], s.p[2]); r.yaw = s.y; r.pitch = s.pi; r.sneak = !!s.sn;
     if (s.sw !== r.sw) { r.sw = s.sw; r.swingNow = true; }
     if (!r.seen) { r.pos.copy(r.t); r.seen = true; }
+    r.js = Array.isArray(s.js) && s.js.length >= 4 && s.js.every(Number.isFinite) ? s.js : null; // flying Rick's ship (junkship.js draws it)
     r.tk = s.tk || null; r.pose = s.po || null; r.prop = s.pr || null; r.ar = s.ar && typeof s.ar === 'object' ? s.ar : null;
     const now = performance.now(); if (r.lastT) { const dtr = Math.max(0.03, (now - r.lastT) / 1000); r.tv = (r.tv || new THREE.Vector3()).set((s.p[0] - r.prevP[0]) / dtr, (s.p[1] - r.prevP[1]) / dtr, (s.p[2] - r.prevP[2]) / dtr); if (r.tv.length() > 60) r.tv.set(0, 0, 0); } r.lastT = now; r.prevP = s.p.slice(); r.mask = !!s.mk; r.col = Array.isArray(s.c) ? s.c : [1, 1, 1]; r.holding = s.h || 0;
     const sz = Math.max(0.1, Math.min(4, +s.sz || 1)); if (r.model.root.scale.x !== sz) r.model.root.scale.setScalar(sz);
@@ -650,7 +653,7 @@ function saveWorld() {
   const dims = { ...G.dimEdits, [G.dim]: G.world.serializeEdits() };
   data.edits = dims.earth || []; delete dims.earth; delete dims.space; data.dims = dims;
   // Saved while floating in space? You'll come back falling gently toward home.
-  const ufoSpot = G.dim !== 'space' && ufos.safeSpot(G.world); if (ufoSpot) Object.assign(data.player, ufoSpot); // saved aboard a UFO: land on the ground below
+  const ufoSpot = G.dim !== 'space' && (ufos.safeSpot(G.world) || junk.safeSpot(G.world)); if (ufoSpot) Object.assign(data.player, ufoSpot); // saved aboard a UFO: land on the ground below
   if (G.dim === 'space') { const e = G.earthPos || { x: 8, z: 8 }; data.dim = 'earth'; data.player.x = e.x; data.player.y = SPACE_Y - 20; data.player.z = e.z; data.reentry = true; }
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(data)); } catch { toast('Could not save (storage full)'); }
 }
@@ -659,7 +662,7 @@ function startWorld(o) {
   if (G.world) G.world.dispose();
   G.seed = o.seed >>> 0; G.mode = o.mode || 'creative'; G.time = o.time ?? 0.3;
   G.dim = o.dim && o.dim !== 'space' ? o.dim : 'earth'; G.dimEdits = { ...(o.dims || {}), earth: o.edits || [] }; G.dimMobs = {}; G.earthPos = o.earthPos || null; G.reentry = !!o.reentry; G.reentryT = 0; G.transT = 0;
-  talk.close(); talk.load(o.talk); journey.load(o.journey); ufos.reset(); setMask(!!o.mask, true);
+  talk.close(); talk.load(o.talk); journey.load(o.journey); ufos.reset(); junk.reset(); setMask(!!o.mask, true);
   G.world = new World(G.seed, scene, mats, G.dim);
   G.world.renderDist = settings.renderDist;
   G.world.loadEdits(G.dimEdits[G.dim]);
@@ -1038,7 +1041,7 @@ const pad = new Pad({
   setBreak: v => { G.mouseL = v; if (v) G.breakCD = 0; },
   setPlace: v => { G.mouseR = v; if (v) G.placeCD = 0; },
   slot: d => selectSlot((G.inv.sel + (d > 0 ? 1 : 8)) % 9),
-  inventory: () => { if (ufos.tipText) ufos.key(); else openInventory(); },
+  inventory: () => { if (junk.tipText) junk.key(); else if (ufos.tipText) ufos.key(); else openInventory(); },
   transform: () => powers.transform(),
   camera: () => cycleCamera(),
   map: () => { minimap.big = !minimap.big; minimap.setSize(); minimap.center = null; },
@@ -1312,7 +1315,7 @@ document.addEventListener('keydown', e => {
     if (k === 'e') { openInventory(); e.preventDefault(); return; }
     if (k === 't' || k === '/') { openChat(k === '/' ? '/' : ''); e.preventDefault(); return; }
     if (k === 'v') cycleCamera();
-    if (k === 'h') ufos.key();
+    if (k === 'h' && !junk.key()) ufos.key();
     if (k === 'j') { emotes.toggle(); e.preventDefault(); return; }
     if (k === 'b') doomBolt();
     if (k === 'q') { G.keyPlace = true; G.placeCD = 0; }
@@ -2143,7 +2146,7 @@ function frame(now) {
     const active = G.state === 'playing' && (document.pointerLockElement === canvas || G.testInput || pad.active || tc.active);
     const input = arena.filterInput(active && !combat.helpless() ? (G.testKeys || withPad(readInput())) : { fwd: 0, strafe: 0, jump: false, sneak: false, sprint: false });
     arena.update(dt);
-    if (G.state === 'playing') ufos.drive(dt, input); // walking around inside a UFO, or flying one
+    if (G.state === 'playing') { junk.drive(dt, input); ufos.drive(dt, input); } // driving Rick's ship; walking around inside a UFO, or flying one
     const inSpace = G.dim === 'space'; // no ground in space: powers and combat still run, voyage.fly moves you
     if ((inSpace || w.isLoaded(p.pos.x, p.pos.z)) && G.state === 'playing') {
       if (G.mode !== 'creative' && !p.canFly && !inSpace) p.flying = false;
@@ -2151,11 +2154,11 @@ function frame(now) {
       rocketThrust(dt, input); reentry(dt);
       powers.update(dt, input);
       combat.update(dt);
-      if (!inSpace && !ufos.aboard && !(G.riding && updateRiding(dt, input))) p.update(dt, w, input, G.mode === 'survival');
+      if (!inSpace && !ufos.aboard && !junk.aboard && !(G.riding && updateRiding(dt, input))) p.update(dt, w, input, G.mode === 'survival');
       // Falling out of the world (not in space: Junkhalo and Emberwake sit far below y 0 out there).
       if (!inSpace && p.pos.y < -40) { if (G.mode === 'survival') damage(100); else { p.pos.y = H; p.vel.set(0, 0, 0); } }
     }
-    if (G.dim === 'space' && G.state === 'playing' && !ufos.aboard) spaceFly(dt, input);
+    if (G.dim === 'space' && G.state === 'playing' && !ufos.aboard && !junk.aboard) spaceFly(dt, input);
     checkSpace(dt);
     talk.update(dt); updateBubbles(dt); chatter(dt); renderQuests(dt); journey.update(dt);
     updateInteraction(dt);
@@ -2181,17 +2184,17 @@ function frame(now) {
   // goes to friends in one message.
   G.world.flushRemesh(p.pos.x, p.pos.z);
   if (debrisOut.length) { if (net.online) net.sendCustom({ t: 'fx', k: 'vb', l: debrisOut.splice(0, 12) }); if (debrisOut.length > 24) debrisOut.length = 24; }
-  updateCamera(); ufos.camera(camera, G.camMode, eyePos);
+  updateCamera(); ufos.camera(camera, G.camMode, eyePos); junk.camera(camera, G.camMode, eyePos);
   camera.rotation.z += combat.roll; combat.draw(dt);
   updateSky(dt);
   spaceView.update(dt, camera, G.dim, { alt: G.dim === 'earth' ? G.alt || 0 : 0 });
-  ufos.update(dt, camera, { alt: G.dim === 'earth' ? G.alt || 0 : 0, night: dayAmount() < 0.25 });
+  ufos.update(dt, camera, { alt: G.dim === 'earth' ? G.alt || 0 : 0, night: dayAmount() < 0.25 }); junk.update(dt);
   updateSpaceHud();
   // Local model (visible in 3rd person, always animated so it's ready).
   localModel.root.visible = G.camMode !== 0;
   localModel.root.position.copy(p.pos);
   if (combat.dodging()) localModel.anim.bodyYaw = p.yaw; // dodges keep facing the way you look
-  localModel.animate(dt, { yaw: p.yaw, pitch: p.pitch, speed: combat.dodging() ? 0 : p.speed, moveYaw: p.moveYaw, sneak: p.sneak, swinging: G.wantSwing, pose: G.riding ? 'sit' : combat.pose() || emotes.pose() || powers.pose(p), prop: powers.prop(), mask: !!G.mask });
+  localModel.animate(dt, { yaw: p.yaw, pitch: p.pitch, speed: combat.dodging() ? 0 : p.speed, moveYaw: p.moveYaw, sneak: p.sneak, swinging: G.wantSwing, pose: G.riding || junk.aboard ? 'sit' : combat.pose() || emotes.pose() || powers.pose(p), prop: powers.prop(), mask: !!G.mask });
   maskTick(dt);
   if (G.riding) localModel.anim.bodyYaw = G.riding.yaw + Math.PI;
   localTrail.update(dt, G.state === 'playing' ? powers.trailKind(p) : null, p.pos, p.speed, myColor(), localModel);
@@ -2483,10 +2486,16 @@ const ufos = new Ufos(scene, {
   give: (id, n) => giveOrDrop({ id, count: n }), hurt: (n, from) => hurtLocal(n, from, 3), fovKick: n => { G.fovKick = Math.max(G.fovKick, n); },
   keyLabel: () => (tc.active ? 'Tap here' : pad.active ? '△' : 'H'),
 });
+// Rick's ship (junkship.js): a junk saucer you can drive, fly, and take to space.
+const junk = new Junkship(scene, {
+  player: () => G.player, world: () => G.world, dim: () => G.dim, state: () => G.state, seed: () => G.seed, talkOpen: () => talk.open, voyaging: () => !!voyage.seq,
+  remotes: () => G.remotes, flags: () => talk.state.flags, toast, tone: playTone, fx, fovKick: n => { G.fovKick = Math.max(G.fovKick, n); },
+  keyLabel: () => (tc.active ? 'Tap here' : pad.active ? '△' : 'H'),
+});
 // Flight and the trips down to planets and back up (voyage.js); each world's wild aliens (xeno.js).
-const voyage = new Voyage({ G: () => G, flags: () => talk.state.flags, quests: () => talk.state.quests, talkOpen: () => talk.open, aboard: () => ufos.aboard, switchDim: (d, pos, o) => switchDim(d, pos, o), returnEarth: () => returnEarth(), faceToward: v => faceToward(v), lookDir: v => lookDir(v), toast, questSound, fx, tone: playTone });
+const voyage = new Voyage({ G: () => G, flags: () => talk.state.flags, quests: () => talk.state.quests, talkOpen: () => talk.open, aboard: () => ufos.aboard || junk.aboard, switchDim: (d, pos, o) => switchDim(d, pos, o), returnEarth: () => returnEarth(), faceToward: v => faceToward(v), lookDir: v => lookDir(v), toast, questSound, fx, tone: playTone });
 const xenos = new Xenos(scene, { player: () => G.player, world: () => G.world, dim: () => G.dim, playing: () => G.state === 'playing', flags: () => talk.state.flags, fx, toast, tone: playTone, hurt: (n, from, knock) => hurtLocal(n, from, knock), drop: (id, n, x, y, z) => mobs.dropItem(id, n, x, y, z, true) });
-window.__bh.voyage = voyage; window.__bh.xenos = xenos;
+window.__bh.voyage = voyage; window.__bh.xenos = xenos; window.__bh.junk = junk;
 function fadeFlash() { const f = $('fade'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go'); }
 function switchDim(dim, pos, o = {}) {
   const p = G.player, from = G.dim;

@@ -444,7 +444,7 @@ function stampAmora(world, cx, cz, data) {
   HEART.forEach((row, i) => [...row].forEach((c, j) => { if (c === 'X') { put(j - 4, fy + 9 - i, -10, B.WOOL_RED); put(j - 4, fy + 9 - i, -11, B.GLOW); } }));
 }
 // ---------- Junkhalo (Rick & Morty's garage) ----------
-// A grey junkyard world: a garage lab with a workbench, scrap piles everywhere, and a parked flying car.
+// A grey junkyard world: a garage lab with a workbench, scrap piles everywhere, and Rick's junk saucer (junkship.js).
 function generateRick(world, cx, cz, data) {
   const ox = cx * CS, oz = cz * CS, s = world.seed;
   for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
@@ -483,27 +483,7 @@ function stampGarage(world, cx, cz, data) {
   [B.CRAFTING_TABLE, B.FURNACE, B.FURNACE, B.CHEST, B.CRAFTING_TABLE, B.BOOKSHELF, B.BOOKSHELF, B.CHEST, B.ALIEN_METAL, B.CRAFTING_TABLE, B.FURNACE].forEach((b, i) => put(-5 + i, fy + 1, -11, b));
   for (let i = -5; i <= 5; i++) put(i, fy + 2, -11, i % 2 ? B.BOOKSHELF : B.CRYSTAL);
   for (const [x, z] of [[-6, -6], [6, -6], [-6, -9], [6, -9]]) { put(x, fy + 1, z, B.ALIEN_METAL); put(x, fy + 2, z, B.LANTERN); }
-  // Their ship, parked out front: a silver, rounded flying car. A smooth oval hull of silver panels over a
-  // darker underside, an open top with a raised rim all the way round, two black seats side by side behind a
-  // clear windscreen and dashboard, a cargo deck at the back, headlights up front and twin glowing thrusters
-  // at the tail. Nose points +x.
-  { const sx = 10, sz = 6, inO = (dx, dz, a, b) => (dx * dx) / (a * a) + (dz * dz) / (b * b) <= 1;
-    for (let dx = -6; dx <= 6; dx++) for (let dz = -4; dz <= 4; dz++) {
-      const X = sx + dx, Z = sz + dz;
-      if (inO(dx, dz, 4.2, 2.0)) put(X, fy + 1, Z, B.STONE);                          // dark underside
-      if (inO(dx, dz, 5.6, 3.1)) {
-        put(X, fy + 2, Z, B.ALIEN_METAL);                                           // hull
-        if (!inO(dx, dz, 4.6, 2.1)) put(X, fy + 3, Z, B.ALIEN_METAL);               // the raised rim
-      }
-    }
-    for (let dz = -2; dz <= 2; dz++) put(sx + 3, fy + 4, sz + dz, B.GLASS);        // windscreen, sitting on the rim line
-    for (let dz = -1; dz <= 1; dz++) put(sx + 3, fy + 3, sz + dz, B.GLASS);
-    put(sx + 2, fy + 3, sz, B.ALIEN_METAL); put(sx + 2, fy + 3, sz - 1, B.STONE); put(sx + 2, fy + 3, sz + 1, B.STONE); // dashboard
-    for (const dz of [-1, 1]) { put(sx, fy + 3, sz + dz, B.WOOL_BLACK); put(sx - 1, fy + 3, sz + dz, B.WOOL_BLACK); put(sx - 1, fy + 4, sz + dz, B.WOOL_BLACK); } // two seats
-    put(sx - 3, fy + 3, sz - 1, B.CHEST); put(sx - 3, fy + 3, sz + 1, B.STONE);    // cargo deck
-    for (const dz of [-1, 1]) put(sx + 5, fy + 2, sz + dz, B.GLOW);                // headlights
-    for (const dz of [-1, 1]) { put(sx - 6, fy + 2, sz + dz, B.STONE); put(sx - 7, fy + 2, sz + dz, B.GLOW); } // thrusters
-  }
+  // Their ship is parked out front at (10, 6): a real model now, not blocks (see junkship.js).
   // Scrap piles around the yard.
   for (const [x, z, n] of [[-12, 4, 3], [-10, 9, 2], [11, -9, 3], [-13, -5, 2], [4, 12, 2]]) for (let i = 1; i <= n; i++) { put(x, fy + i, z, i === n ? B.ALIEN_METAL : B.IRON); put(x + 1, fy + 1, z, B.COBBLE); }
 }
