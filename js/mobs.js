@@ -592,6 +592,23 @@ function partGeometry(boxes) {
 
 const geoCache = new Map();
 const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true });
+// Rick and Morty's fight moves and victory poses, keyframed in Blender (models/rm_moves.blend → rm_moves.json,
+// every joint's curve sampled at 60 fps). They play over the walk cycle, fading in and out so nothing snaps.
+let RM_MOVES = null;
+fetch(new URL('../models/rm_moves.json', import.meta.url)).then(r => r.json()).then(j => { RM_MOVES = j; }).catch(() => { });
+export const rmMove = n => (RM_MOVES && RM_MOVES.moves[n]) || null;
+const GUN_MOVES = new Set(['rick_blast', 'rick_drop', 'rick_blink', 'morty_shot']);
+export const RM_POSES = ['', 'think', 'build', 'fight', 'guide', 'talk'];
+// The portal gun they hold (pixel units of the arm, barrel down the arm so it points where the arm points).
+function rmGun() {
+  const g = new THREE.Group(), grey = new THREE.MeshLambertMaterial({ color: 0xd9dee0 }), dark = new THREE.MeshLambertMaterial({ color: 0x5b6266 }), green = new THREE.MeshBasicMaterial({ color: 0x8dff3a, toneMapped: false });
+  const add = (geo, mat, x, y, z) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); g.add(o); return o; };
+  add(new THREE.BoxGeometry(2.6, 6.5, 3.2), grey, 0, -12.5, 2.2);        // body
+  add(new THREE.BoxGeometry(1.8, 2.4, 2.2), dark, 0, -10.2, 0.3);        // handle
+  add(new THREE.CylinderGeometry(0.95, 0.95, 4.6, 8), green, 0, -12.6, 4.4); // the green tube on top
+  g.tip = add(new THREE.BoxGeometry(1.7, 1.5, 1.7), green, 0, -16.3, 2.2); // muzzle
+  g.visible = false; return g;
+}
 // The Mwahri: short, round and pink, with heart eyes, heart antennae and one long, proud pinky on each hand.
 function pinkyModel(look) {
   const [g, g2, c3] = PINKY_COLORS[look.alienCol % PINKY_COLORS.length], E = '#ff2a6a', T = '#ff3a7a', M = '#7a1a3a', CH = '#ff6a9a';
@@ -2536,10 +2553,70 @@ export class MobManager {
       else if (m.pinky) this.animPinky(m, P, dt); else this.animSmoker(m, P, dt);
       if (m.talkT > 0) P.head.rotation.x += Math.sin(m.age * 6) * 0.05;
       if (m.react) this.animReact(m, P, dt);
+      if (m.rm) this.animRM(m, P, dt);
     }
   }
 
   // ----- villager body language: their trade, chatting, sleeping, and how each civilization carries itself -----
+  // Rick and Morty: a held pose for what they're doing or thinking (eased in and out), the portal gun when it's
+  // out, and their Blender-keyframed moves played on top.
+  animRM(m, P, dt) {
+    if (!P.armR || !P.armL) return;
+    const want = m.pose || (m.talkT > 0 && !m.move ? 'talk' : ''), K = m.poseK || (m.poseK = { think: 0, build: 0, fight: 0, guide: 0, talk: 0 }), t = m.age, morty = m.rm === 'morty';
+    for (const k in K) K[k] += ((want === k ? 1 : 0) - K[k]) * Math.min(1, dt * 4.5);
+    const L = (o, c, to, w) => { o.rotation[c] += (to - o.rotation[c]) * w; }, still = 1 - Math.min(1, m.speedVis || 0);
+    let w = K.think; // hand on chin, other arm folded under it, head tilted and slowly turning: working it out
+    if (w > 0.01) {
+      L(P.armL, 'x', -2.05, w); L(P.armL, 'z', 0.55, w); L(P.armR, 'x', -1.15, w); L(P.armR, 'z', 0.7, w);
+      P.head.rotation.x += 0.16 * w; P.head.rotation.z += (0.18 + Math.sin(t * 1.6) * 0.05) * w; P.head.rotation.y += Math.sin(t * 0.7) * 0.22 * w;
+      if (morty) P.armL.rotation.z += Math.sin(t * 9) * 0.03 * w; // nervous tapping
+    }
+    w = K.build; // gun hand out and steady, little flicks as blocks go down, eyes on the work
+    if (w > 0.01) {
+      m.buildP = Math.max(0, (m.buildP || 0) - dt * 5);
+      L(P.armR, 'x', -1.45 - Math.sin(t * 6) * 0.06 - m.buildP * 0.45, w); L(P.armR, 'z', 0.08, w); L(P.armL, 'x', -0.45, w); L(P.armL, 'z', 0.25, w);
+      P.head.rotation.x += 0.14 * w; P.body.rotation.y += Math.sin(t * 1.2) * 0.14 * w;
+    }
+    w = K.guide; // pointing the way, leaning into it
+    if (w > 0.01) { L(P.armL, 'x', -1.7 + Math.sin(t * 2.4) * 0.07, w); L(P.armL, 'z', -0.12, w); P.head.rotation.y += 0.12 * w; P.body.rotation.y -= 0.1 * w; P.body.rotation.x += 0.05 * w; }
+    w = K.talk; // talking with their hands
+    if (w > 0.01) { L(P.armL, 'x', -0.7 + Math.sin(t * 4.3) * 0.35, w); L(P.armR, 'x', -0.5 + Math.sin(t * 3.7 + 2) * 0.4, w); P.head.rotation.z += Math.sin(t * 2.6) * 0.07 * w; }
+    w = K.fight; // ready stance: knees bent, weight bouncing, gun up (Morty clutching it two-handed, jittery)
+    if (w > 0.01) {
+      const b = Math.sin(t * (morty ? 10 : 5.5));
+      if (morty) { L(P.armR, 'x', -1.25 + b * 0.07, w); L(P.armL, 'x', -1.15 - b * 0.07, w); L(P.armL, 'z', -0.3, w); L(P.armR, 'z', 0.3, w); P.head.rotation.y += Math.sin(t * 3.1) * 0.18 * w; }
+      else { L(P.armR, 'x', -0.95 + b * 0.04, w); L(P.armR, 'z', 0.05, w); L(P.armL, 'x', -0.3, w); L(P.armL, 'z', 0.3, w); }
+      const ws = w * still; L(P.legL, 'x', -0.2, ws); L(P.legR, 'x', 0.2, ws);
+      m.inner.position.y += (-0.05 + Math.abs(b) * 0.03) * ws; P.body.rotation.x += 0.08 * w;
+    }
+    if (m.aimAt) { const dx = m.aimAt.x - m.pos.x, dz = m.aimAt.z - m.pos.z, dy = m.aimAt.y - (m.pos.y + 1.4); P.head.rotation.x += Math.max(-0.5, Math.min(0.5, -Math.atan2(dy, Math.hypot(dx, dz)) * 0.6)) * Math.max(K.fight, K.build); }
+    // the move itself
+    let fwd = 0, side = 0;
+    const mv = m.move, info = mv && rmMove(mv.n);
+    if (mv && !info && !RM_MOVES) { mv.t += dt; if (mv.t > 2) m.move = null; } // the curves haven't loaded yet
+    else if (mv && !info) m.move = null;
+    else if (mv) {
+      mv.t += dt;
+      if (mv.t >= info.dur) {
+        const c = info.ch; fwd = c['inner.fwd'] ? c['inner.fwd'][c['inner.fwd'].length - 1] : 0; side = c['inner.side'] ? c['inner.side'][c['inner.side'].length - 1] : 0;
+        if ((fwd || side) && !m.copy) { m.pos.x += Math.sin(m.yaw) * fwd + Math.cos(m.yaw) * side; m.pos.z += Math.cos(m.yaw) * fwd - Math.sin(m.yaw) * side; } // they really moved
+        fwd = side = 0; m.move = null;
+      } else {
+        const f = mv.t * RM_MOVES.fps, i = Math.floor(f), fr = f - i, w2 = Math.max(0, Math.min(1, mv.t / 0.07, (info.dur - mv.t) / 0.12));
+        for (const ch in info.ch) {
+          const c = info.ch[ch], a0 = c[Math.min(i, c.length - 1)], v = a0 + (c[Math.min(i + 1, c.length - 1)] - a0) * fr, dot = ch.indexOf('.'), part = ch.slice(0, dot), comp = ch.slice(dot + 1);
+          if (part === 'inner') { if (comp === 'lift') m.inner.position.y += v * m.scale; else if (comp === 'fwd') fwd = v; else if (comp === 'side') side = v; continue; }
+          const o = P[part]; if (o) o.rotation[comp] += (v - o.rotation[comp]) * w2;
+        }
+      }
+    }
+    m.inner.position.x = side; m.inner.position.z = fwd;
+    if (!m.gun) { m.gun = rmGun(); P.armR.add(m.gun); }
+    const gunOut = (m.move && GUN_MOVES.has(m.move.n)) || want === 'fight' || want === 'build';
+    if (gunOut !== m.gun.visible) { m.gun.visible = gunOut; m.gunPop = 0; }
+    if (m.gun.visible) { m.gunPop = Math.min(1, (m.gunPop || 0) + dt * 6); const k = m.gunPop, sc = k < 1 ? 0.4 + 0.6 * k + Math.sin(k * Math.PI) * 0.25 : 1; m.gun.scale.setScalar(sc); m.gun.tip.material.color.setHSL(0.27, 1, 0.5 + Math.sin(t * 7) * 0.08); }
+  }
+
   animVillager(m, P, s, a, dt) {
     const t = m.age, still = a < 0.1, near = this._cam ? this._cam.distanceTo(m.pos) < 14 : false;
     if (m.civ === 1) { // cave folk: knuckle-dragging swagger, big arm swings, a bobbing head
@@ -2838,12 +2915,12 @@ export class MobManager {
   stateCode(m) { return m.deadT >= 0 ? 5 : m.state === 'chase' || m.state === 'charge' || m.state === 'attack' || m.state === 'butt' || m.state === 'fight' ? 10 : m.state === 'graze' ? 2 : m.state === 'flee' ? 3 : m.love > 0 ? 4 : m.state === 'sleep' || m.state === 'sit' || m.state === 'gaze' ? 6 : m.state === 'root' || m.state === 'scratch' ? 7 : m.state === 'freeze' || m.state === 'hide' || m.state === 'still' ? 8 : m.state === 'dust' ? 9 : m.state === 'work' ? 11 : m.state === 'chat' ? 12 : m.state === 'hang' ? 13 : m.state === 'swing' ? 14 : m.state === 'climb' ? 15 : m.state === 'peek' ? 16 : m.state === 'roar' ? 17 : m.state === 'howl' ? 18 : m.state === 'ram' ? 19 : m.state === 'wave' ? 20 : m.state === 'perch' ? 21 : m.state === 'snap' ? 22 : m.state === 'dig' ? 23 : m.state === 'cower' || m.state === 'alarm' ? 24 : 0; }
   snapshot() {
     const out = [];
-    for (const m of this.mobs.values()) if (!m.local) out.push([m.id, MOB_TYPES.indexOf(m.type), +m.pos.x.toFixed(2), +m.pos.y.toFixed(2), +m.pos.z.toFixed(2), +m.yaw.toFixed(2), this.stateCode(m), (m.baby ? 1 : 0) | (m.sheared ? 2 : 0) | (m.hurtT > 0 ? 4 : 0) | (m.status.freeze ? 8 : 0) | (m.status.web ? 16 : 0) | (m.status.burn ? 32 : 0) | (m.status.stun ? 64 : 0) | (m.tumbleT > 0.1 ? 128 : 0), m.woolIdx, m.rider || 0, m.rm === 'rick' ? 1 : m.rm === 'morty' ? 2 : 0, m.info.npc && !m.rm && m.vid ? m.vid : 0]); // who they are, so friends can talk to the same villager
+    for (const m of this.mobs.values()) if (!m.local) out.push([m.id, MOB_TYPES.indexOf(m.type), +m.pos.x.toFixed(2), +m.pos.y.toFixed(2), +m.pos.z.toFixed(2), +m.yaw.toFixed(2), this.stateCode(m), (m.baby ? 1 : 0) | (m.sheared ? 2 : 0) | (m.hurtT > 0 ? 4 : 0) | (m.status.freeze ? 8 : 0) | (m.status.web ? 16 : 0) | (m.status.burn ? 32 : 0) | (m.status.stun ? 64 : 0) | (m.tumbleT > 0.1 ? 128 : 0), m.woolIdx, m.rider || 0, m.rm === 'rick' ? 1 : m.rm === 'morty' ? 2 : 0, m.info.npc && !m.rm && m.vid ? m.vid : 0, m.rm ? Math.max(0, RM_POSES.indexOf(m.pose || '')) : 0]); // who they are, so friends can talk to the same villager
     return out;
   }
   applySnapshot(list, myId) {
     const seen = new Set();
-    for (const [id, ti, x, y, z, yaw, st, fl, wool, rider, rmv, nv] of list) {
+    for (const [id, ti, x, y, z, yaw, st, fl, wool, rider, rmv, nv, pz] of list) {
       seen.add(id);
       let m = this.mobs.get(id);
       if (!m) { m = this.add(new Mob(MOB_TYPES[ti], x, y, z, { id, woolIdx: wool, baby: !!(fl & 1), sheared: !!(fl & 2), yaw, ...(rmv ? { vid: rmv === 1 ? 'rick' : 'morty' } : nv ? { vid: nv } : {}) })); m.copy = true; }
@@ -2859,6 +2936,7 @@ export class MobManager {
       const baby = !!(fl & 1), sh = !!(fl & 2);
       if (baby !== m.baby || sh !== m.sheared) { m.baby = baby; m.sheared = sh; m.applyLook(); }
       m.rider = rider || null;
+      if (m.rm) m.pose = RM_POSES[pz | 0] || ''; // what they're up to on the computer running them
     }
     for (const m of [...this.mobs.values()]) if (!seen.has(m.id) && m.deadT < 0 && !m.riderLocal && !m.local) this.remove(m);
   }

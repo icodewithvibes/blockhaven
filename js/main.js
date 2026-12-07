@@ -55,6 +55,7 @@ const canvas = $('game');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' });
 renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
 renderer.setPixelRatio(1);
+renderer.localClippingEnabled = true; // Rick and Morty half-through a portal
 renderer.info.autoReset = false;
 
 const scene = new THREE.Scene();
@@ -569,6 +570,7 @@ function onCustom(m, from) {
     case 'rmsay': if (here && typeof m.text === 'string') { const mob = mobs.mobs.get(m.id); if (mob) { say(mob, m.text.slice(0, 240)); mob.talkT = 1.5 + m.text.length * 0.04; } } return true;
     case 'rmlog': agents.log(String(m.who).slice(0, 20), String(m.text).slice(0, 300)); return true;
     case 'rmfx': if (here && Array.isArray(m.a)) agentFx(+m.a[0], +m.a[1], +m.a[2], String(m.k)); return true;
+    case 'rmmv': if (here) { const mob = mobs.mobs.get(m.id); if (mob && mob.rm) mob.move = { n: String(m.n), t: 0 }; } return true;
     case 'rmdo': if (m.to === net.myId) { agentDo(m.act, m.o || {}); return false; } return true;
     case 'rmev': if (host) agents.gameEvent(String(m.text || '').slice(0, 200), !!m.urgent); return false;
     case 'jstep': if (host) agents.stepDone((G.remotes.get(from) || {}).name || 'A friend', from, String(m.title || '').slice(0, 60), String(m.next || '').slice(0, 60)); return false;
@@ -1194,10 +1196,22 @@ function agentDo(act, o) {
   if (act === 'travel') return travelTo(String(o.place));
   if (act === 'journey') { // Rick or Morty did your current objective for you
     const s = journey.current; if (!s) return 'their Journey is already complete';
+    if (o.id && s.id !== o.id) return `their current step is "${s.title}" now`;
     if (s.boss) { journey.bossDown(s.boss); const tr = { golem: 111, queen: 112, doom: 113 }[s.boss]; if (tr) giveOrDrop({ id: tr, count: 1 }); } else journey.complete(s.id);
     return `done: "${s.title}"`;
   }
   if (act === 'ride') return startRide(o);
+  if (act === 'altar') { // Rick works an altar for you (wakes a boss / opens Doom's rift) exactly like you would
+    const x = o.x | 0, y = o.y | 0, z = o.z | 0, id = G.world && G.world.getBlock(x, y, z);
+    if (!ALTARS[id]) return 'no altar there'; useAltar({ id, x, y, z }); return 'ok';
+  }
+  if (act === 'rift') { if (G.dim !== 'earth' || !rift.earthRift()) return 'no rift open'; rift.enter(); return 'ok'; }
+  if (act === 'prepdoom') { // what the throne wants in Survival: topped up so the fight can start
+    if (G.mode !== 'survival') return 'ok';
+    const got = []; const need = [[ITEM_DOOM_SHARD, 3, 'Doom Shards'], [111, 1, 'the Golem Heart'], [112, 1, "the Queen's Fang"]];
+    for (const [id, n, name] of need) { const have = G.inv.count(id); if (have < n) { G.inv.add(id, n - have); got.push(name); } }
+    return got.length ? 'gave them ' + got.join(', ') : 'ok';
+  }
   if (act === 'tp' && Array.isArray(o.p)) { G.player.pos.set(+o.p[0], +o.p[1], +o.p[2]); G.player.vel.set(0, 0, 0); return 'ok'; } // Rick or Morty's run_commands
   return 'error: unknown';
 }
@@ -1248,7 +1262,10 @@ const agentsFx = (x, y, z, k) => { agentFx(x, y, z, k); if (net.online) net.send
 const agents = new Agents({
   findMob: id => { for (const m of mobs.mobs.values()) if (m.vid === id && m.deadT < 0 && !m.local && !m.leaving) return m; return null; },
   // Arriving and leaving through a real portal they step in and out of (timing keyframed in Blender).
-  portalIn: (m, toward) => { pgun.portalIn(m, toward); if (net.online) net.sendCustom({ t: 'rmfx', a: [+m.pos.x.toFixed(2), +m.pos.y.toFixed(2), +m.pos.z.toFixed(2)], k: 'portal' }); },
+  portalIn: (m, toward) => {
+    if (m.rm && G.state === 'playing' && G.player.pos.distanceTo(m.pos) < 48) { const q = arrivalSpot(m); if (q) { m.pos.set(q.x + 0.5, q.y, q.z + 0.5); toward = null; } } // somewhere you'll see them come through
+    const v = pgun.portalIn(m, toward); if (!v && net.online) net.sendCustom({ t: 'rmfx', a: [+m.pos.x.toFixed(2), +m.pos.y.toFixed(2), +m.pos.z.toFixed(2)], k: 'portal' });
+  },
   mobById: n => mobs.mobs.get(n) || null,
   alive: m => m.deadT < 0 && mobs.mobs.get(m.id) === m,
   player: () => G.player, playerName: () => settings.name || 'Player', mode: () => G.mode,
@@ -1264,6 +1281,26 @@ const agents = new Agents({
   restore: (x, z, r) => restoreArea(x, z, r),
   playerLook: pid => playerLook(pid),
   spawnSoon: () => { mobs.spawnT = Math.min(mobs.spawnT || 0, 0.2); }, // a phone call: they show up right away
+  // Doing quests for real: the player's current Journey step, where things are, the bosses, their own moves.
+  questStep: pid => {
+    const s = pid === 'me' ? journey.current : (() => { const r = G.remotes.get(pid); if (!r) return undefined; if (!r.jc) return r.jd >= JOURNEY_STEPS.length ? null : undefined; return JOURNEY_STEPS.find(q => q.id === r.jc); })();
+    return s ? { id: s.id, title: s.title, where: s.where, boss: s.boss || '', hint: s.hint } : s;
+  },
+  spotOf: (kind, pid) => earthSpot(kind, earthOrigin(pid || 'me')),
+  playerDim: pid => (pid === 'me' ? G.dim : (G.remotes.get(pid) || {}).dim || G.dim),
+  bossList: () => [...bosses.list.values()].filter(b => b.deadT < 0),
+  hitBoss: (b, dmg, from) => bossAct(b, 'hit', { dmg, from: from ? [from.x, from.y, from.z] : null, knock: 2 }),
+  summonBoss: (kind, x, y, z) => { if (bosses.authority) return bosses.summon(kind, x, y, z); net.sendCustom({ t: 'summon', kind, x, y, z }); return null; },
+  beam: (a, b, col, w) => bosses.vis('beam', [a.x, a.y, a.z, b.x, b.y, b.z, col || [0.55, 1, 0.3], w || 0.18, 0.3]),
+  boom: (x, y, z, col) => { bosses.vis('explode', [x, y, z, col || [0.55, 1, 0.3]]); },
+  shake: a => powerCtx.shake(a),
+  move: (m, n) => { if (!m) return; m.move = { n, t: 0 }; if (net.online) net.sendCustom({ t: 'rmmv', id: m.id, n }); },
+  villagers: () => [...mobs.mobs.values()].filter(v => v.type === 'villager' && v.deadT < 0),
+  npcName: v => { try { return talk.profile(v).name; } catch { return 'a villager'; } },
+  floorAt: (x, z, fromY) => { for (let y = Math.floor(fromY); y > 1; y--) if (SOLID[G.world.getBlock(x, y - 1, z)] && !SOLID[G.world.getBlock(x, y, z)] && !SOLID[G.world.getBlock(x, y + 1, z)]) return y; return null; },
+  findBlock: (id, cx, cz, r, y0, y1) => { let best = null, bd = 1e9; for (let x = cx - r; x <= cx + r; x++) for (let z = cz - r; z <= cz + r; z++) for (let y = y0 || 1; y <= (y1 || H - 2); y++) if (G.world.getBlock(x, y, z) === id) { const d = Math.hypot(x - cx, z - cz); if (d < bd) { bd = d; best = { x, y, z }; } } return best; },
+  ALTAR: { golem: B.ALTAR_GOLEM, queen: B.ALTAR_QUEEN, doom: B.ALTAR_DOOM },
+  online: () => net.online,
   online: () => net.online,
   players: () => {
     const out = G.state !== 'title' && G.world ? [{ id: 'me', name: settings.name || 'Player', pos: G.player.pos, health: G.player.health ?? 20, isPlayer: true }] : [];
@@ -2616,6 +2653,38 @@ function npcHurt(m) {
   else { talk.bump(m, -2); say(m, talk.hurtLine(m)); }
 }
 const bubbles = [], tmpB = new THREE.Vector3();
+// Where Rick or Morty comes through a portal: in front of you, a bit to the side, on open ground you can see.
+function arrivalSpot(m) {
+  if (G.state !== 'playing' || !G.world) return null;
+  const P = G.player, look = Math.atan2(-Math.sin(P.yaw), -Math.cos(P.yaw)), side = m.rm === 'morty' ? 1 : -1, cam = camera.position, w = G.world;
+  const free = (x, y, z) => { const id = w.getBlock(x, y, z); return !SOLID[id] && TYPE[id] !== LIQUID; };
+  for (const [d, a] of [[6.5, 0.38], [5.5, 0.22], [8, 0.5], [4.5, 0.55], [6.5, -0.3], [4, 0.9], [3.5, 0]]) {
+    const ang = look + a * side, x = Math.floor(P.pos.x + Math.sin(ang) * d), z = Math.floor(P.pos.z + Math.cos(ang) * d);
+    let y = null; for (let yy = Math.floor(P.pos.y) + 3; yy >= Math.floor(P.pos.y) - 5; yy--) if (SOLID[w.getBlock(x, yy - 1, z)] && free(x, yy, z) && free(x, yy + 1, z) && free(x, yy + 2, z)) { y = yy; break; }
+    if (y === null) continue;
+    const tx = x + 0.5 - cam.x, ty = y + 1.2 - cam.y, tz = z + 0.5 - cam.z, L = Math.hypot(tx, ty, tz); let seen = true;
+    for (let k = 0.6; k < L - 0.6; k += 0.4) if (SOLID[w.getBlock(Math.floor(cam.x + tx / L * k), Math.floor(cam.y + ty / L * k), Math.floor(cam.z + tz / L * k))]) { seen = false; break; }
+    if (seen) return { x, y, z };
+  }
+  return null;
+}
+const rmTags = new Map(), RM_DOING = { think: '💭 thinking', build: '🔨 building', fight: '⚔ fighting', guide: '👉 leading the way', talk: '' };
+function updateTags() {
+  const live = new Set();
+  if (G.state === 'playing' && !cutscene.active) for (const m of mobs.mobs.values()) {
+    if (!m.rm || m.deadT >= 0 || !m.root || !m.root.visible) continue;
+    const d = camera.position.distanceTo(m.pos); if (d > 48) continue;
+    const v = tmpB.set(m.pos.x, m.pos.y + m.info.h + 0.28, m.pos.z).project(camera); if (v.z >= 1) continue;
+    live.add(m.id);
+    let t = rmTags.get(m.id);
+    if (!t) { t = document.createElement('div'); t.className = 'rmtag ' + m.rm; t.innerHTML = `<b>${m.rm === 'rick' ? 'Rick' : 'Morty'}</b><i></i>`; $('bubbles').appendChild(t); rmTags.set(m.id, t); }
+    const doing = m.arriving ? '🌀 portaling in' : RM_DOING[m.pose] || '';
+    if (t.dataset.doing !== doing) { t.dataset.doing = doing; t.lastChild.textContent = doing; }
+    t.style.left = ((v.x * 0.5 + 0.5) * innerWidth) + 'px'; t.style.top = ((-v.y * 0.5 + 0.5) * innerHeight) + 'px';
+    t.style.opacity = d > 34 ? Math.max(0, (48 - d) / 14) : 1; t.style.transform = `translate(-50%, -100%) scale(${Math.max(0.7, Math.min(1, 9 / Math.max(d, 1)))})`;
+  }
+  for (const [id, t] of rmTags) if (!live.has(id)) { t.remove(); rmTags.delete(id); }
+}
 // Rick and Morty's eyes: a real picture of the world from a spot (their head, or a vantage point over a build),
 // sent to Claude as an image. Rendered into a small offscreen target, so the player's screen never flickers.
 const EYE_W = 640, EYE_H = 384, eyeRT = new THREE.WebGLRenderTarget(EYE_W, EYE_H), eyeCam = new THREE.PerspectiveCamera(75, EYE_W / EYE_H, 0.1, 300);
@@ -2646,10 +2715,11 @@ function say(m, text) {
   b.el.textContent = text; b.t = 2.5 + text.length * 0.05;
 }
 function updateBubbles(dt) {
+  updateTags();
   for (let i = bubbles.length - 1; i >= 0; i--) {
     const b = bubbles[i], m = b.m; b.t -= dt;
     if (b.t <= 0 || m.deadT >= 0 || (!mobs.mobs.has(m.id) && !m.ufoCrew) || (talk.open && talk.mob === m)) { b.el.remove(); bubbles.splice(i, 1); continue; }
-    const v = tmpB.set(m.pos.x, m.pos.y + m.info.h * (m.kid ? 0.62 : 1) + 0.45, m.pos.z).project(camera);
+    const v = tmpB.set(m.pos.x, m.pos.y + m.info.h * (m.kid ? 0.62 : 1) + (m.rm ? 0.85 : 0.45), m.pos.z).project(camera); // over Rick and Morty's name tags
     const vis = v.z < 1 && camera.position.distanceTo(m.pos) < 22;
     b.el.style.display = vis ? '' : 'none';
     if (vis) {
@@ -2716,7 +2786,7 @@ const pgun = new PortalGun(scene, {
   player: () => G.player, dim: () => G.dim, eye: v => eyePos(v), look: v => lookDir(v), raycast: (o, d, m) => G.world.raycast(o, d, m),
   groundAt: (x, z) => { for (let y = H - 2; y > 0; y--) if (SOLID[G.world.getBlock(x, y, z)] && !SOLID[G.world.getBlock(x, y + 1, z)]) return y + 1; return 0; },
   toast, tone: (f, d, t, v) => playTone(f, d, t, v), fx, camPos: () => camera.position, hand: () => powerCtx.handPos().clone(),
-  send: m => { if (net.online) net.sendCustom(m); }, flash: () => fadeFlash(), travel: place => travelTo(place),
+  send: m => { if (net.online) net.sendCustom(m); }, flash: () => fadeFlash(), travel: place => travelTo(place), mob: id => mobs.mobs.get(id) || null,
   teleport: (pos, yaw, vel) => { const p = G.player; p.pos.copy(pos); p.yaw = yaw; p.vel.copy(vel); p.maxFallY = null; },
   holding: () => G.state === 'playing' && heldItemId() === IT.PORTAL_GUN && !cutscene.active,
   relock: () => { try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => { }); } catch { } },

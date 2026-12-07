@@ -300,6 +300,11 @@ button.play.on:disabled { background: #24401f; color: #b9f5a9; box-shadow: none;
 .bubble[data-who]::before { content: attr(data-who); display: block; font-size: 11px; font-weight: bold; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 2px; }
 .bubble.rick { border-color: #5fb4dc; } .bubble.rick::before { color: #2a7fb0; }
 .bubble.morty { border-color: #e0c23a; } .bubble.morty::before { color: #a07c00; }
+/* Rick and Morty's name tags, with what they're doing right now */
+.rmtag { position: absolute; transform: translate(-50%, -100%); pointer-events: none; text-align: center; white-space: nowrap; font-size: 13px; line-height: 1.15; text-shadow: 0 1px 2px #000, 0 0 3px #000; transition: opacity 0.2s; }
+.rmtag b { display: inline-block; padding: 1px 7px; border-radius: 3px; background: rgba(0,0,0,0.45); letter-spacing: 0.04em; }
+.rmtag.rick b { color: #8fd8ff; } .rmtag.morty b { color: #ffe066; }
+.rmtag i { display: block; font-style: normal; font-size: 11px; color: #e6f0e6; } .rmtag i:empty { display: none; }
 #questLog { position: fixed; top: 70px; left: 10px; z-index: 6; pointer-events: none; max-width: 260px; text-shadow: 2px 2px 0 #222; }
 #questLog h4 { margin: 0 0 4px; color: #ffe066; font-size: 15px; }
 #questLog div { background: rgba(0,0,0,0.35); padding: 3px 8px; margin-bottom: 3px; font-size: 13px; }

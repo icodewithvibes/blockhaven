@@ -9,6 +9,7 @@
 // api.anthropic.com. Calls are billed to that key's Claude Console account. Without a key they run on a
 // small scripted brain instead, so the planet is never empty.
 import { B, BLOCKS as BLOCK_DEFS, CREATIVE_LIST } from './blocks.js';
+import { rmMove } from './mobs.js';
 import { IT, ITEMS, ITEM_LIST, nameOf } from './items.js';
 import { RECIPES, SMELT, ingredients } from './craft.js';
 import { ALIENS } from './space.js';
@@ -41,7 +42,8 @@ You are both total PROS at Blockhaven: you know every place, boss, recipe, contr
 - Your flying saucer-car is real: ride_ship picks the player up and you fly them anywhere yourself (any place, planet, dimension or coordinates), you at the wheel, them in the passenger seat. Use it when they want a ride, a lift, a drive, or to go somewhere with you in style.
 - You know the player's Journey progress (in the observation) and you're told the moment they finish an objective: cheer them on in one line and help with the next one.
 - If anything in the world got broken or changed (an altar, a stone henge, a temple, a village house, the citadel, a path...), repair_area puts every block in a circle back exactly as the world first built it. Use find_place to get the spot first. After it you get a picture to check it.
-- When the player asks you to do an objective for them ("do this for me"), do_objective does their current Journey step right away (boss steps also hand them the trophy). If they'd rather play it themselves, help them do it instead.
+- Journey quests: do_objective does them FOR REAL, like a player would: portal there, talk to the villager, wake the boss at its altar and fight it (you and your partner, with your signature moves; the boss drops its trophy), take them to Doom's throne and into the Doom fight. "Do every quest" → all true. "Do every quest and take me to Doom" → all true too: the Doom step brings them to the throne and starts the fight, and they fight him with you two backing them up. If they'd rather play it themselves ("help me", "show me", "guide me"), mode "guide": you take them there, point at exactly what to do, and back them up in the fight. If they talk to you mid-quest it pauses so you can answer; then call it again to carry on (or switch mode if they ask). A boss fight keeps going while you talk.
+- fight_boss: jump into any boss fight near the player (Golem King, Hive Queen, Doom and his pylons, the void wyrm) with your signature moves. Rick: Portal Blast, Flask Toss, and Portal Drop (a portal over the enemy dumps junk on it). Morty: Laser Shot and the Panic Flurry (eyes shut, windmilling punches). It runs in the background until the boss is down; stop:true to stop.
 - You can invent whole new dimensions with create_dimension (terrain, ground blocks, sky, light, gravity, sea, features), then portal or fly the player there. Make them vivid and fitting to what the player asked for.
 Quick facts: the Journey goes village → talk to a villager → alien crash site (Zorp) → stone henge (Golem King, drops Golem Heart) → jungle hive (Hive Queen, drops Queen's Fang) → Doom's Citadel (~620 blocks from spawn, under a green beam) → beat DOOM → fly to Lumen, Earth's moon. To fight DOOM in Survival you use his throne in the citadel holding 3 Doom Shards (from treasure chests in towers, temples, hives, henges, dungeons, libraries) plus the Golem Heart and the Queen's Fang; that opens a rift to Doom's Domain; break the 6 pylon crystals first. Space: hold Rocket Fuel and hold jump (or fly) straight up past the clouds. Bosses wake when you use their altar (Place mode Z / right-click / Q).
 
@@ -231,7 +233,7 @@ function recipeText(q) {
 
 // Every action a character can take. strict + additionalProperties:false so inputs always match the schema.
 // The API allows at most 20 strict tools, so the simplest ones skip it (exec checks their inputs anyway).
-const LOOSE = new Set(['build_blueprint', 'save_blueprint', 'sense_blocks', 'find_blocks', 'see_player', 'repair_area', 'do_objective', 'look', 'scan_area', 'look_around', 'go_home', 'wait', 'remember', 'emote', 'look_at', 'ride_ship', 'create_dimension', 'portal_player']);
+const LOOSE = new Set(['fight_boss', 'build_blueprint', 'save_blueprint', 'sense_blocks', 'find_blocks', 'see_player', 'repair_area', 'do_objective', 'look', 'scan_area', 'look_around', 'go_home', 'wait', 'remember', 'emote', 'look_at', 'ride_ship', 'create_dimension', 'portal_player']);
 const obj = (props, desc) => ({ type: 'object', properties: props, required: Object.keys(props), additionalProperties: false, ...(desc ? { description: desc } : {}) });
 const num = d => ({ type: 'number', description: d }), str = d => ({ type: 'string', description: d }), en = (vals, d) => ({ type: 'string', enum: vals, description: d });
 const TOOLS = [
@@ -286,7 +288,8 @@ Build smart: flatten first, build the shell with fill/walls/cylinder, then detai
   { name: 'find_blocks', description: 'Find the nearest blocks of a type around you (ores, chests, water, lava, glow, any block) with exact coordinates.', input_schema: { type: 'object', properties: { block: str('Block name'), radius: num('4 to 48 blocks') }, required: ['block'], additionalProperties: false } },
   { name: 'see_player', description: 'Look closely at a player: a photo of them from the front, their skin texture up close, and their hero and gear. Use it whenever someone asks how they look, who they look like, what they are wearing, or you want to describe them.', input_schema: { type: 'object', properties: { target: str('"player" (the one talking to you) or a player name') }, additionalProperties: false } },
   { name: 'repair_area', description: 'Repair anything broken: put every block in a circle back exactly the way the world originally built it (altars, henges, temples, village houses, the citadel, terrain). Player builds inside the circle are undone too, so keep the radius tight.', input_schema: { type: 'object', properties: { x: num('Center x'), z: num('Center z'), radius: num('Radius in blocks, 2 to 32 (12 is a good size for an altar or henge)') }, required: ['x', 'z'], additionalProperties: false } },
-  { name: 'do_objective', description: "Do the player's current Journey objective for them, right now (it ticks off on their screen; boss objectives also give them the boss trophy). Only when they ask you to do it for them.", input_schema: { type: 'object', properties: {}, additionalProperties: false } },
+  { name: 'do_objective', description: "Do the player's Journey objectives for real, the way a player would (it takes a while): portal them there, talk to a villager, wake the boss at its altar and fight it with them (it drops its trophy), take them to Doom's throne and start the Doom fight. mode 'do' = you do the actions; 'guide' = you take them there, show them exactly where and what, and back them up while THEY do it. Pauses if the player talks to you: answer, then call it again to carry on.", input_schema: { type: 'object', properties: { mode: { type: 'string', enum: ['do', 'guide'], description: "'do' (default) or 'guide'" }, all: { type: 'boolean', description: 'Keep going objective after objective (e.g. "do every quest")' }, stop_before: { type: 'string', description: 'Optional step id to stop before: village, talk, crash, henge, golem, hive, queen, citadel, doom, moon' } }, additionalProperties: false } },
+  { name: 'fight_boss', description: 'Fight the boss near the player alongside them, you and your partner, with your signature moves (Doom: his pylons first). Runs in the background until it is down; you can keep talking meanwhile. stop: true to stop fighting.', input_schema: { type: 'object', properties: { stop: { type: 'boolean', description: 'Stop fighting' } }, additionalProperties: false } },
   { name: 'look_around', description: 'Get a fresh observation of everything around you right now.', input_schema: obj({}) },
   { name: 'look', description: 'SEE with your own eyes: a real picture of what is in front of you right now, or toward someone or a spot. Use it to understand your surroundings (terrain, buildings, water, creatures, where the player is) and to check how your builds really look. Pictures cost a little, so look when it helps you decide.', input_schema: { type: 'object', properties: { target: str('Optional: "player", "rick", "morty", a player name or a creature id to look toward.'), x: num('Optional spot to look at: x'), y: num('y'), z: num('z'), from_above: { type: 'boolean', description: 'View it from up high (about 14 blocks back and 10 up) instead of from your eyes: good for checking a whole build.' } }, additionalProperties: false } },
   { name: 'wait', description: 'Do nothing for a bit (let something happen, wait for the player).', input_schema: obj({ seconds: num('1 to 15.') }) },
@@ -436,10 +439,11 @@ class Agent {
       for (let i = 0; i < (big ? 16 : 8); i++) {
         if (!this.mob() || !this.sys.canCall(this.engaged)) break;
         this.messages = dropOldPictures(this.messages); // only the latest pictures stay (they're big)
-        let res;
+        let res; const mm = this.mob(); if (mm && !this.sys.fightJob) mm.pose = 'think'; // hand on chin while Claude thinks
         try { res = await this.sys.call(this.id, this.messages, model, big); }
         catch (e) { if (!/signature|thinking/i.test(String(e && e.message))) throw e; this.messages = stripThinking(this.messages); res = await this.sys.call(this.id, this.messages, model, big); } // history changed: retry once without old thinking
         this.messages.push({ role: 'assistant', content: res.content });
+        { const q = this.mob(); if (q && q.pose === 'think') q.pose = ''; }
         if (res.stop_reason !== 'tool_use') {
           const txt = res.content.filter(b => b.type === 'text').map(b => b.text).join(' ').trim();
           if (txt && res.stop_reason !== 'refusal' && !this.said && txt.length < 160) this.speak(txt); // a wrap-up note to itself isn't dialogue
@@ -447,7 +451,10 @@ class Agent {
         }
         const results = [];
         for (const b of res.content) if (b.type === 'tool_use') {
+          const POSE = { build: 'build', place_blocks: 'build', fill: 'build', run_commands: 'build', build_blueprint: 'build', repair_area: 'build', attack: 'fight', walk_to: '', take_player_to: 'guide', find_place: 'guide' };
+          { const q = this.mob(); if (q && b.name in POSE && !this.sys.fightJob) q.pose = POSE[b.name]; }
           let out; try { out = await this.exec(b.name, b.input || {}); } catch (e) { out = 'error: ' + e.message; }
+          { const q = this.mob(); if (q && b.name in POSE && !this.sys.fightJob) q.pose = ''; }
           const I = b.input || {};
           if (b.name === 'run_commands' && this.lastBox && typeof out === 'string') { const q = this.lastBox; this.lastBox = null; const pic = this.picture({ x: (q[0] + q[3]) / 2, y: (q[1] + q[4]) / 2, z: (q[2] + q[5]) / 2 }, true, out.slice(0, 1500) + '\n'); if (pic) out = pic; }
           if (['build', 'place_blocks', 'repair_area', 'build_blueprint'].includes(b.name) && typeof out === 'string' && !/^(too|unknown|error|can't|you are|nothing|repairing)/i.test(out)) { // look at what you just built
@@ -619,6 +626,148 @@ class Agent {
     if (!cmd.done) cmd.done = 'timed out';
     const r = cmd.done; m.cmd = null; return `${r}. You are now at (${m.pos.x.toFixed(0)}, ${m.pos.z.toFixed(0)}).`;
   }
+  // ---- Journey quests, done for real ----
+  async quest(a) {
+    const ctx = this.ctx, S = this.sys, p0 = this.fp(); if (!p0) return 'the player is not here';
+    const pid = p0.id, guide = a.mode === 'guide', all = !!a.all, stop = String(a.stop_before || '').toLowerCase().trim(), log = [];
+    this.cut = false;
+    for (const k of ['rick', 'morty']) S.companions.add(k); S.saveWith(); ctx.spawnSoon && ctx.spawnSoon(); // both come along
+    for (let n = 0; n < (all ? 12 : 1); n++) {
+      const st = ctx.questStep(pid);
+      if (st === null) { log.push('Their whole Journey is complete!'); break; }
+      if (!st) { log.push("You can't read their Journey right now."); break; }
+      if (stop && (st.id === stop || st.title.toLowerCase().includes(stop))) { log.push(`Stopped before "${st.title}" as asked.`); break; }
+      let r; try { r = await this.questStep(pid, st, guide); } catch (e) { r = 'error: ' + e.message; }
+      log.push(`${st.title}: ${r}`);
+      const m = this.mob(); if (m && !S.fightJob) m.pose = '';
+      if (this.cut) { log.push(`PAUSED: the player is talking to you. Answer them now; call do_objective again to carry on (mode "guide" if they want to do it themselves).${S.fightJob ? ' The boss fight is still going: you two keep fighting while you talk.' : ''}`); break; }
+      const after = ctx.questStep(pid); if (after && after.id === st.id) break; // not done yet: the line above says why
+      await sleep(900);
+    }
+    return log.join('\n');
+  }
+  async questStep(pid, st, guide) {
+    const ctx = this.ctx, S = this.sys, R = this.id === 'rick';
+    const ticked = () => { const c = ctx.questStep(pid); return !c || c.id !== st.id; };
+    const waitTick = async sec => { for (let i = 0; i < sec * 5; i++) { if (ticked()) return true; if (this.cut) return false; await sleep(200); } return ticked(); };
+    const finish = () => { if (!ticked()) ctx.act(pid, 'journey', { id: st.id }); };
+    const line = (r, m) => this.speak(R ? r : m);
+    const go = async place => { // portal the player there; Rick and Morty portal in next to them
+      const p = this.fp(); if (!p) return 'the player left';
+      ctx.portalFx(p.pos.x, p.pos.y, p.pos.z); this.mob() && ctx.move(this.mob(), R ? 'rick_blast' : 'morty_shot'); // fires the portal open
+      const r = ctx.act(pid, 'travel', { place }); if (typeof r === 'string' && r.startsWith('error')) return r;
+      await sleep(1800);
+      for (let i = 0; i < 48 && !this.cut; i++) { const q = this.fp(), m = this.mob(); if (q && m && q.pos.distanceTo(m.pos) < 30 && !m.arriving) break; await sleep(250); }
+      return 'ok';
+    };
+    const near = (kind, r) => { const q = this.fp(), t = ctx.spotOf(kind, pid); return q && t && ctx.playerDim(pid) === 'earth' && Math.hypot(t.x - q.pos.x, t.z - q.pos.z) < r; };
+    const walkTo = async (x, z, stop, pose) => { const m = this.mob(); if (!m) return; if (pose) m.pose = pose; await this.waitCmd(m, { kind: 'walk', x, z, run: true, stop }, 14); const q = this.mob(); if (q) q.yaw = Math.atan2(x - q.pos.x, z - q.pos.z); };
+    // Fly to the moon
+    if (st.id === 'moon') {
+      if (guide) { line("Grab Rocket Fuel from Zorp, hold it, hold jump and go straight up. Lumen's the gray one. Don't get lost, I'm not coming for you.", "Okay so you hold the Rocket Fuel and jump and just... keep going up! Lumen's the gray moon!"); return (await waitTick(120)) ? 'they made it to Lumen' : 'waiting for them to fly up to Lumen'; }
+      line('Moon. Portal. Go.', "Th-the moon! Here we go!"); const r = await go('moon'); if (r !== 'ok') return r; await waitTick(10); finish(); return 'took them to Lumen';
+    }
+    // Talk to a villager
+    if (st.id === 'talk') {
+      if (!near('village', 70)) { line("Villagers live in villages, genius. Portal's open.", "L-let's find some villagers!"); const r = await go('village'); if (r !== 'ok') return r; }
+      let v = null;
+      for (let i = 0; i < 50 && !v && !this.cut; i++) { const q = this.fp(); if (q) v = ctx.villagers().filter(x => x.pos.distanceTo(q.pos) < 60).sort((x, y) => x.pos.distanceTo(q.pos) - y.pos.distanceTo(q.pos))[0] || null; if (!v) await sleep(200); }
+      if (!v) return 'no villagers showed up near them yet';
+      const name = ctx.npcName(v);
+      await walkTo(v.pos.x, v.pos.z, 2.2, 'guide');
+      if (guide) {
+        line(`This is ${name}. Click on them and talk. Ask about rumors, ask if they need help. Riveting stuff.`, `This is ${name}! Click on them to talk. Ask if they need help, they're super nice!`);
+        return (await waitTick(90)) ? `they talked to ${name}` : `${name} is right there waiting for them to click and talk`;
+      }
+      const m = this.mob(); if (m) m.pose = 'talk';
+      line(`Hey, ${name}. My friend here says hi. Got any rumors? Quests? No? Great talk.`, `H-hi ${name}! This is my friend, they wanted to say hi!`);
+      v.talkT = 3; v.lookAt = m; await sleep(1800);
+      ctx.say(v, pick(['Oh! Hello there, traveller!', 'Well met! Welcome to our village.', 'Greetings! Strange friends you have...'])); ctx.netSay(v.id, 'Hello there, traveller!');
+      await sleep(1500); finish(); return `talked to ${name} for them`;
+    }
+    // Boss fights at their altars
+    if (st.boss === 'golem' || st.boss === 'queen') {
+      const place = st.where;
+      if (!near(place, 45)) { line(st.boss === 'golem' ? 'Stone henge. Big rock man lives under it. Portal.' : 'Jungle hive. Spiders. Lots of spiders. Portal.', st.boss === 'golem' ? "The henge! Where the Golem King sleeps..." : "Oh man, the hive. I hate spiders, Rick!"); const r = await go(place); if (r !== 'ok') return r; }
+      const t = ctx.spotOf(place, pid); let alt = null;
+      for (let i = 0; i < 30 && !alt && !this.cut; i++) { alt = t && ctx.findBlock(ctx.ALTAR[st.boss], Math.round(t.x), Math.round(t.z), 22); if (!alt) await sleep(400); }
+      if (!alt) return `could not find the altar there (it may be broken: repair_area at ${t ? `${t.x}, ${t.z}` : 'the place'} fixes it)`;
+      await walkTo(alt.x + 0.5, alt.z + 0.5, 2.6, 'guide');
+      const name = st.boss === 'golem' ? 'the Golem King' : 'the Hive Queen';
+      if (!ctx.bossList().some(b => b.type === st.boss)) {
+        if (guide) {
+          line(`That glowing thing's the altar. Right-click it and ${name} wakes up. I've got your back. Probably.`, `That's the altar! Right-click it to wake ${name}. W-we'll help you fight!`);
+          for (let i = 0; i < 450 && !this.cut && !ctx.bossList().some(b => b.type === st.boss); i++) await sleep(200);
+          if (!ctx.bossList().some(b => b.type === st.boss)) return this.cut ? 'paused at the altar' : `waiting for them to wake ${name} at the altar (${alt.x}, ${alt.z})`;
+        } else {
+          line(`Wakey wakey, ${name}.`, `O-okay, waking ${name} up... oh geez.`);
+          const m = this.mob(); if (m) { m.yaw = Math.atan2(alt.x + 0.5 - m.pos.x, alt.z + 0.5 - m.pos.z); ctx.move(m, R ? 'rick_blast' : 'morty_shot'); } await sleep(450);
+          ctx.act(pid, 'altar', { x: alt.x, y: alt.y, z: alt.z }); await sleep(800);
+        }
+      }
+      const job = S.startFight(200);
+      while (S.fightJob && !this.cut) await sleep(250);
+      if (this.cut) return `fighting ${name}`;
+      const out = await job; await waitTick(8);
+      if (ticked()) { line(`Done. Grab the trophy before something else does.`, `We did it! Grab the trophy it dropped!`); return `${name} is down (${out}); the trophy dropped where it fell` }
+      return `the fight ended without ${name} going down: ${out}`;
+    }
+    // DOOM
+    if (st.boss === 'doom') return this.doomStep(pid, st, guide, { ticked, waitTick, line, go, walkTo, near });
+    // Finding a place: portal there (guide: show the way)
+    const place = st.where === 'citadel' ? 'citadel' : st.where;
+    if (!near(place, place === 'citadel' ? 80 : 30)) {
+      line(pick(["Portal's open. Step through, I'm not holding it all day.", 'There. Go. Science.']), pick(["Here we go! Through the portal!", "Ooh, the portal! Come on!"]));
+      const r = await go(place); if (r !== 'ok') return r;
+    }
+    if (await waitTick(guide ? 4 : 5)) return 'they are there';
+    const t = ctx.spotOf(place, pid);
+    if (guide && t) { const m = this.mob(); await walkTo(t.x, t.z, 3, 'guide'); line("It's right here. Walk in.", "It's right over here! Come on!"); return (await waitTick(60)) ? 'they walked in' : `showed them the way (x ${t.x}, z ${t.z})`; }
+    finish(); return 'took them there';
+  }
+  async doomStep(pid, st, guide, h) {
+    const ctx = this.ctx, S = this.sys, R = this.id === 'rick', { ticked, waitTick, line, go, walkTo } = h;
+    const doomUp = () => ctx.bossList().some(b => b.type === 'doom');
+    if (!doomUp() && ctx.playerDim(pid) !== 'domain') {
+      if (!h.near('citadel', 90)) { line("Doom's Citadel. Big green beam, bigger ego. Let's go.", "D-Doom's castle?! Okay, okay. Let's do this."); const r = await go('citadel'); if (r !== 'ok') return r; }
+      const c = ctx.spotOf('citadel', pid); let th = null;
+      for (let i = 0; i < 40 && !th && !this.cut; i++) { th = c && ctx.findBlock(ctx.ALTAR.doom, Math.round(c.x), Math.round(c.z), 40); if (!th) await sleep(400); }
+      if (!th) return "could not find Doom's throne (if it's broken, repair_area at the citadel fixes it)";
+      // Into the throne hall, in front of the dais.
+      const fy = ctx.floorAt(th.x, th.z - 5, th.y + 1) ?? th.y - 1;
+      ctx.portalFx(th.x + 0.5, fy, th.z - 4.5); ctx.act(pid, 'tp', { p: [th.x + 0.5, fy, th.z - 4.5] });
+      await sleep(700); { const m = this.mob(); if (m) { m.pos.set(th.x + (R ? -2.5 : 2.5), fy, th.z - 3.5); m.vel && m.vel.set(0, 0, 0); ctx.portalIn(m, { x: th.x + 0.5, z: th.z - 6 }); } }
+      await sleep(2000);
+      const prep = ctx.act(pid, 'prepdoom', {});
+      if (guide) {
+        line(`That's his throne. ${typeof prep === 'string' && prep.startsWith('gave') ? 'I slipped you what it wants. ' : ''}Right-click it when you're ready. Then we fight.`, "Th-that's his throne! Right-click it when you're ready. We're right behind you!");
+        for (let i = 0; i < 600 && !this.cut && !doomUp() && ctx.playerDim(pid) !== 'domain'; i++) await sleep(200);
+        if (this.cut) return 'paused at the throne';
+      } else {
+        line(`${typeof prep === 'string' && prep.startsWith('gave') ? 'Throne wants shards, I brought shards. ' : ''}Knock knock, Doom.`, "Oh geez, oh geez, here we go...");
+        const m = this.mob(); if (m) { m.yaw = Math.atan2(th.x + 0.5 - m.pos.x, th.z + 0.5 - m.pos.z); ctx.move(m, R ? 'rick_blast' : 'morty_shot'); } await sleep(450);
+        ctx.act(pid, 'altar', { x: th.x, y: th.y, z: th.z }); await sleep(2600);
+      }
+      if (!ctx.online() && !doomUp() && ctx.playerDim(pid) === 'earth') { // single player: his throne opened a rift to his Domain
+        line('Rift. Into it. Doom lives in there now. Dramatic guy.', 'W-we have to go IN there?!');
+        await sleep(1500); const r = ctx.act(pid, 'rift', {}); if (r !== 'ok') return 'the rift did not open: ' + r;
+      }
+    }
+    if (ctx.playerDim(pid) === 'domain' && !doomUp()) {
+      for (let i = 0; i < 50 && !this.mob() && !this.cut; i++) await sleep(200);
+      line('Across the causeway. He wakes up when you walk into his arena.', 'Across the bridge! D-don\'t look down!');
+      for (let i = 0; i < 100 && !doomUp() && !this.cut; i++) { const m = this.mob(); if (m && !m.cmd) m.cmd = { kind: 'walk', x: 0, z: -66, run: true, stop: 3 }; await sleep(200); }
+      if (!doomUp() && !this.cut) { const q = this.fp(); if (q) { ctx.portalFx(q.pos.x, q.pos.y, q.pos.z); ctx.act(pid, 'tp', { p: [0.5, 36, -64.5] }); } } // help them across
+      for (let i = 0; i < 75 && !doomUp() && !this.cut; i++) await sleep(200);
+    }
+    if (!doomUp()) return this.cut ? 'paused on the way to Doom' : 'Doom has not woken up yet';
+    line('Pylons first, they shield him. Then hit him with everything.', 'Shoot the glowing pylons first! They protect him!');
+    const job = S.startFight(420);
+    while (S.fightJob && !this.cut) await sleep(250);
+    if (this.cut) return 'fighting Doom with them';
+    const out = await job; await waitTick(10);
+    return ticked() ? `DOOM IS DOWN (${out})` : `the fight ended: ${out}`;
+  }
   // Build a blueprint from the library with its @ origin one block above the ground at (x, z).
   async buildBlueprint(name, x, z, block, opts = {}) {
     const bp = getBlueprint(name); if (!bp) return `unknown blueprint "${name}". Have: ${blueprintNames().join(', ')}`;
@@ -786,7 +935,12 @@ class Agent {
         out.push({ type: 'text', text: L.text + ' Describe what you really see, and say who or what they look like if they ask.' });
         return out;
       }
-      case 'do_objective': { const p = this.fp(); if (!p) return 'the player is not here'; const r = ctx.act(p.id, 'journey', {}); ctx.fxAt(p.pos.x, p.pos.y + 1, p.pos.z, 'sparks'); return typeof r === 'string' && r.startsWith('done') ? `You did their objective (${r.slice(6)}). It ticked off on their screen. Tell them.` : r === 'ok' ? 'You did their current objective; it ticked off on their screen. Tell them.' : r; }
+      case 'do_objective': return this.quest(a);
+      case 'fight_boss': {
+        if (a.stop) { if (!this.sys.fightJob) return 'you were not fighting'; this.sys.fightJob.stop = true; return 'stopped fighting'; }
+        if (!ctx.bossList().length) return 'there is no boss awake near the player';
+        this.sys.startFight(240); await sleep(400); return 'you and your partner are in the fight now, with your moves; it keeps going in the background until the boss is down. Cheer them on.';
+      }
       case 'repair_area': {
         if (!ctx.restore) return 'repairing is not available here';
         const x = Math.round(+a.x || 0), z = Math.round(+a.z || 0), r = clamp(Math.round(+a.radius || 12), 2, 32);
@@ -905,6 +1059,86 @@ export class Agents {
     }
   }
   // A Journey step got done (here or on a friend's computer): tell whoever is running, and let one react.
+  // Rick and Morty fight a boss together: circling at their own range, dodging, Blender-keyframed moves with
+  // hits timed to the frames, a signature move now and then, barks. Runs in the background (they can talk).
+  startFight(maxT = 240) {
+    if (this.fightJob) return this.fightJob.p;
+    const job = { stop: false };
+    job.p = this.fightLoop(job, maxT).finally(() => { if (this.fightJob === job) this.fightJob = null; });
+    this.fightJob = job; return job.p;
+  }
+  async fightLoop(job, maxT) {
+    const ctx = this.ctx, t0 = performance.now(), st = {}, hits = { rick: 0, morty: 0 }, now = () => (performance.now() - t0) / 1000;
+    const BARK = {
+      rick: ['Eat portal, ya big dummy!', 'Wubba lubba dub dub!', "I've fought scarier things in my sock drawer.", 'Morty, shoot the thing! Not me, the THING!', 'This is gonna leave a mark. On you.', 'Science, Morty! SCIENCE!'],
+      morty: ['Oh geez, oh geez, oh geez!', 'I-I hit it! Rick, I hit it!', 'Why is it always the big ones?!', "I'm doing it! I'm actually doing it!", 'AAAAAAH!', 'Take that! ...please?'],
+    };
+    const dmgOf = { rick_blast: [5], rick_flask: [9], rick_drop: [3, 13], morty_shot: [4], morty_flurry: [2.5, 2.5, 2.5, 2.5] };
+    let won = false;
+    while (!job.stop && now() < maxT) {
+      const p = this.agents.rick.fp() || this.agents.morty.fp();
+      const all = ctx.bossList(), live = all.filter(b => { const ref = p ? p.pos : null; return !ref || Math.hypot(b.pos.x - ref.x, b.pos.z - ref.z) < 80; });
+      const t = now();
+      if (!live.length) { if (!job.emptyT) job.emptyT = t; if (t - job.emptyT > 1.5) { won = true; break; } await sleep(100); continue; } job.emptyT = 0;
+      const hit = live.filter(b => b.state !== 'burrow' && b.state !== 'hide'); // dug in or hiding: wait it out, ready
+      for (const k of ['rick', 'morty']) {
+        if (!this.runs(k)) continue;
+        const m = ctx.findMob(k); if (!m || m.arriving) continue;
+        const s = st[k] || (st[k] = { cd: 0.6 + (k === 'morty' ? 0.7 : 0), sig: t + (k === 'rick' ? 5 : 7), side: k === 'rick' ? 1 : -1, nextWalk: 0, bark: t + 3 + Math.random() * 4, pend: [], flurry: false, dodge: 0 });
+        m.pose = 'fight';
+        // timed hits from the move that's playing
+        for (const h of [...s.pend]) if (t >= h.at) { s.pend.splice(s.pend.indexOf(h), 1); h.fn(); }
+        if (!hit.length) { m.cmd = null; continue; }
+        const pyl = hit.filter(b => b.type === 'pylon'), bosses = hit.filter(b => b.boss || b.type === 'doom' || b.type === 'golem' || b.type === 'queen' || b.type === 'wyrm');
+        const pool = pyl.length ? pyl : bosses.length ? bosses : hit;
+        const tg = pool.reduce((a, b) => (Math.hypot(a.pos.x - m.pos.x, a.pos.z - m.pos.z) < Math.hypot(b.pos.x - m.pos.x, b.pos.z - m.pos.z) ? a : b));
+        const th = tg.h || 2, aim = { x: tg.pos.x, y: tg.pos.y + th * 0.55, z: tg.pos.z }; m.aimAt = aim;
+        const dx = tg.pos.x - m.pos.x, dz = tg.pos.z - m.pos.z, d = Math.hypot(dx, dz), face = Math.atan2(dx, dz);
+        const big = tg.w ? tg.w / 2 : 1.2, range = (k === 'rick' ? 8 : 6) + big;
+        if (m.move) { m.yaw = face; m.cmd = null; continue; } // planted while a move plays
+        s.cd -= 0.1;
+        // too close to something that hits hard: dodge
+        if (d < big + 2.2 && t > s.dodge && !s.flurry) { s.dodge = t + 3.5; m.yaw = face; ctx.move(m, k === 'rick' ? 'rick_blink' : 'morty_dodge'); if (k === 'rick') ctx.fxAt(m.pos.x, m.pos.y + 1, m.pos.z, 'portal'); continue; }
+        // Morty's signature: run in close, then the flurry
+        if (k === 'morty' && t > s.sig && !pyl.length) s.flurry = true;
+        const want = s.flurry ? big + 1.6 : range, canHit = s.cd <= 0 && d <= range + 6 && !(s.flurry && d > big + 2.8);
+        if (!canHit) { // circle round it at their own distance; portal-hop if the ground won't let them
+          if (t > s.nextWalk) {
+            s.nextWalk = t + 0.6 + Math.random() * 0.5; const ang = Math.atan2(m.pos.x - tg.pos.x, m.pos.z - tg.pos.z) + s.side * (s.flurry ? 0 : 0.35);
+            if (Math.random() < 0.08) s.side *= -1;
+            const gx = tg.pos.x + Math.sin(ang) * want, gz = tg.pos.z + Math.cos(ang) * want;
+            if (s.last && m.pos.distanceTo(s.last) < 0.3 && Math.abs(d - want) > 2 && !s.hopping) { s.hopping = true; this.agents[k].hop(m, gx, gz, 0.5).finally(() => { s.hopping = false; }); }
+            else m.cmd = { kind: 'walk', x: gx, z: gz, run: true, stop: 0.7 };
+            s.last = m.pos.clone();
+          }
+          continue;
+        }
+        m.cmd = null; m.yaw = face;
+        let mv;
+        if (k === 'rick') mv = t > s.sig ? 'rick_drop' : Math.random() < 0.3 ? 'rick_flask' : 'rick_blast';
+        else mv = s.flurry && d < big + 2.6 ? 'morty_flurry' : 'morty_shot';
+        if (mv === 'rick_drop') s.sig = t + 9 + Math.random() * 4;
+        if (mv === 'morty_flurry') { s.flurry = false; s.sig = t + 10 + Math.random() * 4; }
+        ctx.move(m, mv);
+        const info = rmMove(mv), times = info ? info.hits : [0.4], dmg = dmgOf[mv] || [4];
+        s.cd = (info ? info.dur : 1) + (k === 'rick' ? 0.35 : 0.6) + Math.random() * 0.3;
+        times.forEach((ht, i) => s.pend.push({ at: t + ht, fn: () => {
+          if (tg.deadT >= 0) return;
+          const hand = { x: m.pos.x + Math.sin(m.yaw) * 0.7, y: m.pos.y + 1.3, z: m.pos.z + Math.cos(m.yaw) * 0.7 };
+          if (mv === 'rick_drop' && i === 0) { ctx.fxAt(aim.x, tg.pos.y + th + 3.2, aim.z, 'portal'); ctx.beam(hand, { x: aim.x, y: tg.pos.y + th + 3.2, z: aim.z }, [0.6, 1, 0.3], 0.14); }
+          else if (mv === 'rick_drop') { ctx.boom(aim.x, aim.y + 0.5, aim.z, [0.7, 0.7, 0.75]); ctx.boom(aim.x, aim.y, aim.z); ctx.shake(0.35); ctx.tone(60, 0.5, 'sawtooth', 0.1); }
+          else if (mv === 'rick_flask') { ctx.boom(aim.x, aim.y, aim.z, [0.4, 1, 0.9]); ctx.tone(300, 0.2, 'square', 0.05); }
+          else if (mv === 'morty_flurry') { ctx.fxAt(aim.x, aim.y, aim.z, 'sparks'); ctx.tone(180 + i * 40, 0.06, 'square', 0.05); }
+          else { ctx.beam(hand, aim, k === 'rick' ? [0.55, 1, 0.3] : [1, 0.9, 0.3], k === 'rick' ? 0.2 : 0.15); ctx.fxAt(aim.x, aim.y, aim.z, 'sparks'); }
+          ctx.hitBoss(tg, dmg[i] || dmg[0], m.pos); hits[k]++;
+        } }));
+        if (t > s.bark && Math.random() < 0.5) { s.bark = t + 7 + Math.random() * 6; const line = pick(BARK[k]); ctx.say(m, line); ctx.netSay(m.id, line); }
+      }
+      await sleep(100);
+    }
+    for (const k of ['rick', 'morty']) { const m = ctx.findMob(k); if (!m) continue; m.pose = ''; m.aimAt = null; m.cmd = null; if (won && this.runs(k)) { ctx.move(m, k + '_win'); const l = k === 'rick' ? pick(["And THAT'S how you do it. *burp*", 'Too easy. Next.', 'Another one for the trophy shelf.']) : pick(['We won! We actually won!', 'Oh man, oh man, we did it!', "Haha! Yes! Did you see that, Rick?!"]); ctx.say(m, l); ctx.netSay(m.id, l); } }
+    return won ? `it is down (Rick landed ${hits.rick} hits, Morty ${hits.morty})` : job.stop ? 'you stopped fighting' : 'the fight ran too long; the boss is still up';
+  }
   stepDone(who, pid, title, next) {
     const line = `${who} just completed the Journey objective "${title}"${next ? `; their next goal is "${next}"` : ' and finished the whole Journey'}.`;
     let woke = false;

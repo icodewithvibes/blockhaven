@@ -4,6 +4,15 @@
 // The gun itself is a Blender model (models/portalgun.blend, exported to models/portalgun.json).
 import * as THREE from '../vendor/three.module.min.js';
 import { DIM_NAMES } from './space.js';
+import { rmMove } from './mobs.js';
+
+// How Rick and Morty come through a portal: each entrance is keyframed in Blender (models/rm_moves.blend, the
+// in_* moves). Whatever is still behind the portal is clipped away, so an arm or a head can poke through alone.
+const ARRIVALS = {
+  rick: [['in_stroll', 3], ['in_arm', 2], ['in_backout', 2], ['in_drop', 2], ['in_tumble', 1]],
+  morty: [['in_peek', 2], ['in_arm', 1], ['in_faceplant', 2], ['in_run', 2], ['in_tumble', 1], ['in_splat', 2]],
+};
+const sampleCh = (c, t, fps) => { if (!c) return null; const f = Math.max(0, t) * fps, i = Math.floor(f); if (i >= c.length - 1) return c[c.length - 1]; return c[i] + (c[i + 1] - c[i]) * (f - i); };
 
 const DESTS = ['pair', 'earth', 'c137', 'cronen', 'rick', 'moon', 'rubra', 'amora', 'glacia', 'verdant', 'ember', 'velorum', 'kessa', 'tumble', 'halo'];
 // What the gun's little screen reads for each place.
@@ -247,14 +256,79 @@ export class PortalGun {
   }
   // Rick or Morty steps OUT of a portal: it tears open at (x, y, z) facing `toward` (or the camera), they come
   // through it with a hop and a lean (Blender-timed), then it snaps shut behind them.
-  portalIn(m, toward) {
-    if (!m || !m.root) return;
+  portalIn(m, toward, o = {}) {
+    if (!m || !m.root) return null;
+    if (m.rm && rmMove('in_stroll')) return this.arrive(m, toward, o);
     const x = m.pos.x, y = m.pos.y, z = m.pos.z, t = toward || this.ctx.camPos();
     const n = new THREE.Vector3(t.x - x, 0, t.z - z); if (n.lengthSq() < 0.01) n.set(0, 0, 1); n.normalize();
     const c = new THREE.Vector3(x, y + H / 2 - 0.1, z);
     this.open({ k: 'pin:' + m.id + ':' + Math.random(), owner: 'fx', dest: 'blink', c, n, upright: true, wd: this.ctx.dim(), life: 1.25, loud: true });
     (this.steps || (this.steps = [])).push({ m, base: new THREE.Vector3(x, y, z), n, t: 0, out: true, s0: m.root.scale.x || 1 });
     m.cineHide = true; m.vel && m.vel.set(0, 0, 0); m.cmd = null;
+  }
+  // A Blender-keyframed entrance (a different one most times): see ARRIVALS.
+  arrive(m, toward, o) {
+    const list = ARRIVALS[m.rm], last = (this.lastIn || (this.lastIn = {}))[m.rm];
+    let v = o.v && rmMove(o.v) ? o.v : null;
+    if (!v) { const opts = list.filter(([k]) => k !== last), tot = opts.reduce((a, [, w]) => a + w, 0); let r = Math.random() * tot; for (const [k, w] of opts) { r -= w; if (r <= 0) { v = k; break; } } v = v || opts[0][0]; }
+    this.lastIn[m.rm] = v;
+    const info = rmMove(v), base = o.b ? new THREE.Vector3(...o.b) : m.pos.clone();
+    let n = o.n ? new THREE.Vector3(...o.n) : null;
+    if (!n) { const t = toward || this.ctx.camPos(); n = new THREE.Vector3(t.x - base.x, 0, t.z - base.z); if (n.lengthSq() < 0.01) n.set(0, 0, 1); n.normalize(); }
+    const sky = info.portal === 'sky';
+    const c = sky ? new THREE.Vector3(base.x, base.y + 3.75, base.z) : new THREE.Vector3(base.x, base.y + H / 2 - 0.1, base.z), pn = sky ? new THREE.Vector3(0, -1, 0) : n;
+    const P = this.open({ k: 'pin:' + m.id + ':' + Math.random(), owner: 'fx', dest: 'blink', c, n: pn, upright: !sky, wd: this.ctx.dim(), life: info.dur + 0.4, loud: true });
+    const plane = new THREE.Plane(pn.clone(), -pn.dot(c)), mats = new Set();
+    m.root.traverse(q => { if (q.isMesh) for (const mt of [].concat(q.material)) mats.add(mt); });
+    if (m.skinMats) for (const mt of m.skinMats) mats.add(mt);
+    for (const mt of mats) { mt.clippingPlanes = [plane]; mt.needsUpdate = true; }
+    (this.steps || (this.steps = [])).push({ m, base, n, t: 0, v, info, P, plane, mats, ev: 0, s0: m.root.scale.x || 1, yaw0: Math.atan2(n.x, n.z) });
+    m.move = { n: v, t: 0 }; m.arriving = true; m.cineHide = false; m.vel && m.vel.set(0, 0, 0); m.cmd = null;
+    if (!o.b) this.ctx.send({ t: 'pgun', op: 'rmin', id: m.id, v, b: base.toArray().map(x => +x.toFixed(2)), n: n.toArray().map(x => +x.toFixed(3)) }); // friends see the same entrance
+    return v;
+  }
+  // Cues inside an entrance.
+  cue(S, what) {
+    const ctx = this.ctx, m = S.m, P = S.P, fx = ctx.fx;
+    if (what === 'close') this.close(P);
+    else if (what === 'goo') this.burst(P);
+    else if (what === 'shot') { // Rick fires back through the portal at whatever is chasing him
+      const f = new THREE.Vector3(Math.sin(m.yaw), 0, Math.cos(m.yaw)), a = m.pos.clone().addScaledVector(f, 0.7); a.y += 1.25;
+      for (let i = 0; i < 10; i++) { const k = i / 10; fx.emit({ x: a.x + f.x * k * 1.6, y: a.y, z: a.z + f.z * k * 1.6, vx: f.x * 9, vy: 0, vz: f.z * 9, life: 0.18, color: [0.6, 1, 0.3], grav: 0, glow: true, size: 0.16 }); }
+      ctx.tone(880, 0.07, 'square', 0.05); ctx.tone(220, 0.12, 'sawtooth', 0.04);
+    } else if (what === 'tentacle') S.tent = this.tentacle(P, S.plane);
+    else if (what === 'burp') {
+      const h = m.pos.clone(); h.y += 1.6; h.addScaledVector(new THREE.Vector3(Math.sin(m.yaw), 0, Math.cos(m.yaw)), 0.3);
+      for (let i = 0; i < 8; i++) fx.emit({ x: h.x, y: h.y, z: h.z, vx: (Math.random() - 0.5) * 0.8 + Math.sin(m.yaw) * 0.8, vy: 0.6 + Math.random() * 0.4, vz: (Math.random() - 0.5) * 0.8 + Math.cos(m.yaw) * 0.8, life: 0.9, color: [0.75, 0.95, 0.55], grav: -0.4, drag: 2, glow: false, size: 0.16 });
+      ctx.tone(95, 0.32, 'sawtooth', 0.06); ctx.tone(70, 0.4, 'square', 0.03);
+    } else if (what === 'thud') {
+      for (let i = 0; i < 14; i++) { const a = Math.random() * Math.PI * 2; fx.emit({ x: m.pos.x, y: m.pos.y + 0.1, z: m.pos.z, vx: Math.cos(a) * 2.5, vy: 0.8 + Math.random(), vz: Math.sin(a) * 2.5, life: 0.5, color: [0.55, 0.48, 0.38], grav: 4, drag: 2, glow: false, size: 0.13 }); }
+      ctx.tone(70, 0.18, 'sine', 0.12);
+    }
+  }
+  // Something on the other side reaches through after them... and gets its tip chopped off when the portal shuts.
+  tentacle(P, plane) {
+    const g = new THREE.Group(), mat = new THREE.MeshLambertMaterial({ color: 0x7a3fa0, clippingPlanes: [plane] }), tipMat = new THREE.MeshLambertMaterial({ color: 0x9be24a, clippingPlanes: [plane] });
+    const segs = []; let parent = g;
+    for (let i = 0; i < 7; i++) { const sz = 0.36 - i * 0.04, seg = new THREE.Group(), box = new THREE.Mesh(new THREE.BoxGeometry(sz, sz, 0.32), i >= 5 ? tipMat : mat); box.position.z = 0.16; seg.add(box); seg.position.z = i ? 0.3 : 0; parent.add(seg); segs.push(seg); parent = seg; }
+    g.position.copy(P.c).addScaledVector(P.n, -2.2); g.position.y -= 0.25; g.lookAt(g.position.clone().add(P.n));
+    this.scene.add(g); this.ctx.tone(160, 0.4, 'sawtooth', 0.04);
+    return { g, segs, t: 0, mats: [mat, tipMat], P };
+  }
+  tentStep(T, dt) {
+    T.t += dt; const ext = Math.min(2.4, T.t * 5);
+    T.g.position.copy(T.P.c).addScaledVector(T.P.n, -2.2 + ext); T.g.position.y -= 0.25;
+    T.segs.forEach((s, i) => { s.rotation.y = Math.sin(T.t * 9 + i * 0.9) * 0.3; s.rotation.x = Math.cos(T.t * 7 + i) * 0.22 - 0.05; });
+    if (!T.P.closing) return false;
+    // chop! the stub snaps back, the cut-off tip flops on the ground squirming
+    const tip = T.g.position.clone().addScaledVector(T.P.n, 0.6), fx = this.ctx.fx;
+    for (let i = 0; i < 22; i++) fx.emit({ x: tip.x, y: tip.y, z: tip.z, vx: (Math.random() - 0.5) * 4, vy: Math.random() * 3, vz: (Math.random() - 0.5) * 4, life: 0.6, color: i % 2 ? [0.5, 0.25, 0.65] : [0.6, 1, 0.3], grav: 6, glow: i % 2 === 0, size: 0.12 });
+    this.ctx.tone(1200, 0.05, 'square', 0.05); this.ctx.tone(300, 0.3, 'sawtooth', 0.05);
+    this.scene.remove(T.g); T.g.traverse(q => q.geometry && q.geometry.dispose());
+    const bit = this.tentacle(T.P, new THREE.Plane(new THREE.Vector3(0, 1, 0), 1e6)); bit.segs.slice(3).forEach(s => s.visible = false);
+    bit.g.position.copy(tip); bit.vel = T.P.n.clone().multiplyScalar(2.2).add(new THREE.Vector3(0, 2.8, 0)); bit.life = 2.2;
+    (this.debris || (this.debris = [])).push(bit);
+    return true;
   }
   // ...and INTO one when they leave: done() runs once they're gone.
   portalOut(m, done) {
@@ -266,9 +340,33 @@ export class PortalGun {
   }
   // After the creatures moved this frame: pose whoever is stepping through a portal.
   lateUpdate(dt) {
+    if (this.debris) for (const b of [...this.debris]) { // a chopped-off tentacle tip flopping about
+      b.life -= dt; b.vel.y -= 14 * dt; b.g.position.addScaledVector(b.vel, dt);
+      const gy = this.ctx.groundAt(Math.floor(b.g.position.x), Math.floor(b.g.position.z)); if (b.g.position.y < gy + 0.12) { b.g.position.y = gy + 0.12; b.vel.set(0, b.life > 1 && Math.random() < dt * 8 ? 2.5 : 0, 0); }
+      b.segs.forEach((s, i) => { s.rotation.y = Math.sin(b.life * 16 + i) * 0.6; }); b.g.rotation.x += dt * 3;
+      if (b.life <= 0) { this.scene.remove(b.g); b.g.traverse(q => q.geometry && q.geometry.dispose()); this.debris.splice(this.debris.indexOf(b), 1); }
+    }
     if (!this.steps || !this.steps.length) return;
     for (const S of [...this.steps]) {
       const m = S.m; S.t += dt;
+      if (S.info) { // a keyframed entrance
+        const I = S.info, c = I.ch, fps = 60, g = (k, d) => { const v = sampleCh(c[k], S.t, fps); return v === null ? d : v; };
+        const ev = I.ev || []; while (S.ev < ev.length && ev[S.ev][0] <= S.t) this.cue(S, ev[S.ev++][1]);
+        if (S.tent && this.tentStep(S.tent, dt)) S.tent = null;
+        const fwd = g('root.fwd', 0), lift = g('root.lift', 0), pitch = g('root.pitch', 0), spin = g('root.spin', 0), sy = g('root.sy', 1);
+        m.pos.copy(S.base).addScaledVector(S.n, fwd); m.pos.y = S.base.y + lift; if (m.vel) m.vel.set(0, 0, 0); m.cmd = null;
+        m.yaw = S.yaw0 + spin; m._ry = m.yaw;
+        if (m.root) { m.root.position.copy(m.pos); m.root.visible = true; m.root.rotation.order = 'YXZ'; m.root.rotation.set(pitch, m.yaw, 0); m.root.scale.set(S.s0, S.s0 * sy, S.s0); }
+        if (S.t >= I.dur || !m.root || m.deadT >= 0) {
+          this.steps.splice(this.steps.indexOf(S), 1);
+          for (const mt of S.mats) { mt.clippingPlanes = null; mt.needsUpdate = true; }
+          if (m.root) { m.root.rotation.order = 'XYZ'; m.root.rotation.set(0, m.yaw, 0); m.root.scale.setScalar(S.s0); }
+          m.pos.y = S.base.y + Math.max(0, lift); m.arriving = false;
+          if (S.tent) { this.scene.remove(S.tent.g); S.tent = null; }
+          if (!S.P.closing) this.close(S.P);
+        }
+        continue;
+      }
       const fin = () => { this.steps.splice(this.steps.indexOf(S), 1); if (m.root) { m.root.scale.setScalar(S.s0); m.root.rotation.x = 0; } };
       if (S.out) {
         const fwd = curve('out_fwd', S.t), hop = curve('out_hop', S.t), sc = curve('out_scale', S.t), lean = curve('out_lean', S.t);
@@ -286,6 +384,7 @@ export class PortalGun {
     }
   }
   onNet(m, from) {
+    if (m.op === 'rmin') { const mob = this.ctx.mob && this.ctx.mob(m.id); if (mob && Array.isArray(m.b) && Array.isArray(m.n)) this.portalIn(mob, null, { v: String(m.v), b: m.b.map(Number), n: m.n.map(Number) }); return; }
     const k = from + ':' + m.slot;
     if (m.op === 'close') { const P = this.portals.get(k); if (P) this.close(P); return; }
     if (m.op === 'open' && Array.isArray(m.c) && Array.isArray(m.n)) this.open({ k, owner: from, slot: String(m.slot), dest: String(m.dest), c: new THREE.Vector3(...m.c.map(Number)), n: new THREE.Vector3(...m.n.map(Number)), upright: !!m.up, wd: m.wd || this.ctx.dim() });
