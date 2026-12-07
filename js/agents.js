@@ -456,7 +456,7 @@ export class Agents {
   with(id) { return this.ctx.online() || this.companions.has(id); }
   companionSpots(dim, pl) {
     if (dim === 'rick' || dim === 'space' || !pl.length || !this.ctx.isAuthority()) return [];
-    return ['rick', 'morty'].filter(k => this.with(k)).map((k, i) => ({ type: 'alien', vid: k, woolIdx: ALIENS[k].col, x: Math.floor(pl[0].x) + 2 + i, z: Math.floor(pl[0].z) + 2 }));
+    return ['rick', 'morty'].filter(k => this.with(k)).map(k => ({ type: 'alien', vid: k, woolIdx: ALIENS[k].col, x: Math.floor(pl[0].x) + (k === 'rick' ? -3 : 3), z: Math.floor(pl[0].z) + 3 }));
   }
   // Your own key, if it's a real API key that works; otherwise the game's built-in server.
   get ownKey() { return this.cfg.key && this.cfg.key.startsWith('sk-ant-api') && !this.keyBad ? this.cfg.key : ''; }
@@ -535,8 +535,9 @@ export class Agents {
         if (!this.with(a.id)) { if (!a.busy) this.ctx.removeMob(m); continue; } // left behind in a save: send them home
         // Keep up with the player: portal over if they got far away, otherwise walk after them.
         const d = p.pos.distanceTo(m.pos);
-        if (d > 40) { const x = p.pos.x + 1.5 + (a.id === 'morty' ? 1 : 0), z = p.pos.z + 1.5; this.ctx.portalFx(m.pos.x, m.pos.y, m.pos.z); m.pos.set(x, this.ctx.groundY(x, z) + 1.05, z); m.vel.set(0, 0, 0); m.cmd = null; this.ctx.portalFx(m.pos.x, m.pos.y, m.pos.z); }
-        else if ((!m.cmd || m.cmd.done) && d > 5) m.cmd = { kind: 'follow', target: () => a.fp(), dur: 6, run: d > 10 };
+        if (!m.arrived) { m.arrived = true; this.ctx.portalFx(m.pos.x, m.pos.y, m.pos.z); } // they come through a portal, not out of thin air
+        if (d > 40) { const x = p.pos.x + (a.id === 'morty' ? 3 : -3), z = p.pos.z + 2; this.ctx.portalFx(m.pos.x, m.pos.y, m.pos.z); m.pos.set(x, this.ctx.groundY(x, z) + 1.05, z); m.vel.set(0, 0, 0); m.cmd = null; this.ctx.portalFx(m.pos.x, m.pos.y, m.pos.z); }
+        else if ((!m.cmd || m.cmd.done) && d > (a.id === 'rick' ? 9 : 7)) m.cmd = { kind: 'follow', target: () => a.fp(), dur: 6, run: d > 14 }; // they hang back a bit and catch up, not glued to you
       }
       if (!this.live) { a.offline(dt); continue; }
       if (a.busy) continue;

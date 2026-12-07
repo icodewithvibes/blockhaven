@@ -1919,13 +1919,23 @@ export class MobManager {
     let near = null, nd = 1e9;
     for (const p of players) { const d = p.pos.distanceTo(m.pos); if (d < nd) { nd = d; near = p; } }
     const face = (tx, tz, k = 4) => { m.yaw += wrap(Math.atan2(tx - m.pos.x, tz - m.pos.z) - m.yaw) * Math.min(1, dt * k); };
-    let wantX = 0, wantZ = 0, speed = 2.4;
+    // Rick strides, Morty scurries a little quicker, so they never move as one.
+    let wantX = 0, wantZ = 0, speed = m.rm === 'morty' ? 2.65 : 2.3;
     const c = m.cmd;
     if (c && !c.done) {
+      m.stroll = null;
       c.t = (c.t || 0) + dt;
       if (c.kind === 'walk' || c.kind === 'follow') {
         let tx = c.x, tz = c.z, stop = c.stop ?? 0.8;
-        if (c.kind === 'follow') { const e = c.target(); if (!e) c.done = 'target is gone'; else { tx = e.pos.x; tz = e.pos.z; stop = 2.2; } if (c.t > c.dur) c.done = 'done following'; }
+        if (c.kind === 'follow') {
+          const e = c.target(); if (!e) c.done = 'target is gone';
+          else if (e.rm) { tx = e.pos.x; tz = e.pos.z; stop = 2.2; }
+          else { // each heads for his own spot near you, Rick a bit to one side and Morty to the other
+            const back = Math.atan2(m.pos.x - e.pos.x, m.pos.z - e.pos.z) + (m.rm === 'morty' ? -0.5 : 0.5);
+            tx = e.pos.x + Math.sin(back) * 2.6; tz = e.pos.z + Math.cos(back) * 2.6; stop = 1.1;
+          }
+          if (c.t > c.dur) c.done = 'done following';
+        }
         if (!c.done) {
           const dx = tx - m.pos.x, dz = tz - m.pos.z, d = Math.hypot(dx, dz);
           if (d < stop) { if (c.kind === 'walk') c.done = 'arrived'; else face(tx, tz, 4); }
@@ -1934,8 +1944,23 @@ export class MobManager {
           if (c.kind === 'walk' && c.t > 30) c.done = 'gave up, too far';
         }
       } else if (c.kind === 'face') { face(c.x, c.z, 8); if (c.t > 0.5) c.done = 'ok'; }
-    } else if (near && nd < 10) face(near.pos.x, near.pos.z, 2);
-    m.lookAt = near && nd < 10 ? near : null;
+    } else {
+      // Nothing to do: each potters about on his own now and then (Rick paces, Morty fidgets around), otherwise watches you.
+      m.idleT = (m.idleT ?? 3 + Math.random() * 6) - dt;
+      if (!m.stroll && m.idleT <= 0 && m.talkT <= 0) { const a = Math.random() * Math.PI * 2, r = 1.5 + Math.random() * 2.5; m.stroll = { x: m.pos.x + Math.sin(a) * r, z: m.pos.z + Math.cos(a) * r, t: 0 }; }
+      if (m.stroll) {
+        const s = m.stroll, dx = s.x - m.pos.x, dz = s.z - m.pos.z, d = Math.hypot(dx, dz); s.t += dt;
+        if (d < 0.5 || s.t > 6 || (m.stuckT || 0) > 1) { m.stroll = null; m.stuckT = 0; m.idleT = (m.rm === 'morty' ? 4 : 7) + Math.random() * 8; }
+        else { face(s.x, s.z, 6); wantX = dx / d; wantZ = dz / d; speed *= 0.45; }
+      } else if (near && nd < 10) face(near.pos.x, near.pos.z, 2);
+    }
+    // Never stand inside each other.
+    for (const o of this.mobs.values()) {
+      if (o === m || !o.rm) continue;
+      const dx = m.pos.x - o.pos.x, dz = m.pos.z - o.pos.z, d = Math.hypot(dx, dz);
+      if (d < 1.3) { const k = d < 0.01 ? 1 : (1.3 - d) / 1.3, ux = d < 0.01 ? (m.rm === 'morty' ? 1 : -1) : dx / d, uz = d < 0.01 ? 0 : dz / d; wantX += ux * k * 1.5; wantZ += uz * k * 1.5; const l = Math.hypot(wantX, wantZ); if (l > 1) { wantX /= l; wantZ /= l; } }
+    }
+    m.lookAt = near && nd < 10 && !m.stroll ? near : null;
     return { wantX, wantZ, speed };
   }
 
