@@ -65,6 +65,7 @@ export class Journey {
     this.ctx.toast(next ? `Journey: ${s.title} ✓   Next: ${next.title}` : 'Journey complete! You have seen it all. ★');
     this.ctx.sound(true); this.el.classList.remove('flash'); void this.el.offsetWidth; this.el.classList.add('flash');
     this.found = {}; this.key = ''; this.ctx.save && this.ctx.save();
+    if (this.ctx.stepDone) this.ctx.stepDone(s, next); // Rick and Morty hear about it
   }
   bossDown(type) {
     const s = STEPS.find(q => q.boss === type); if (!s) return;

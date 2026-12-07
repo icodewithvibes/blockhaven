@@ -649,6 +649,13 @@ export class World {
     stampCrash(this, cx, cz, data);
     return this.finishChunk(cx, cz, data);
   }
+  // How a chunk looked when the world first made it (no edits): used to repair broken structures.
+  pristine(cx, cz) {
+    const k = this.key(cx, cz), ed = this.edits.get(k), ch = this.chunks.get(k);
+    this.edits.delete(k);
+    try { return this.generate(cx, cz).data; }
+    finally { if (ed) this.edits.set(k, ed); if (ch) this.chunks.set(k, ch); else this.chunks.delete(k); }
+  }
   finishChunk(cx, cz, data) {
     const ed = this.edits.get(this.key(cx, cz));
     if (ed) for (const [i, id] of ed) data[i] = id;

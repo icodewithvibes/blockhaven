@@ -453,6 +453,7 @@ const net = new Net({
     const p = G.player;
     const s = { p: [+p.pos.x.toFixed(2), +p.pos.y.toFixed(2), +p.pos.z.toFixed(2)], y: +p.yaw.toFixed(3), pi: +p.pitch.toFixed(3), sn: p.sneak ? 1 : 0, sw: G.swingCount,
       tk: powers.trailKind(p), po: G.riding || junk.aboard ? 'sit' : combat.pose() || emotes.pose() || powers.pose(p), pr: powers.prop(), ar: arena.netState(), mk: G.mask ? 1 : 0, c: myColor().map(v => +v.toFixed(2)), h: heldItemId(), sz: +((p.sizeMul || 1) * (powers.formScale || 1)).toFixed(2), d: G.dim, ld: G.lead ? 1 : 0 };
+    s.jd = journey.done.size; s.jc = (journey.current || {}).id || ''; // Journey progress, so the host's Rick and Morty know it
     if (junk.aboard) s.js = junk.netState();
     if (G.riding) { const m = G.riding; s.rd = [m.id, +m.pos.x.toFixed(2), +m.pos.y.toFixed(2), +m.pos.z.toFixed(2), +m.yaw.toFixed(2)]; }
     return s;
@@ -464,7 +465,7 @@ const net = new Net({
   remoteState: (id, s) => {
     const r = G.remotes.get(id); if (!r || !s || !s.p) return;
     // Which world they're in. Players in other worlds are hidden (parked out of sight) and skipped by everything else.
-    const d = s.d || 'earth'; r.ld = !!s.ld;
+    const d = s.d || 'earth'; r.ld = !!s.ld; r.jd = s.jd; r.jc = s.jc;
     if (r.dim !== d) { const was = r.dim; r.dim = d; if (was && G.state !== 'title') addChat(null, `${r.name} ${d === 'earth' ? 'is back on Earth' : d === 'space' ? 'flew out into space' : 'landed on ' + (DIM_NAMES[d] || d)}`); }
     if (d !== G.dim) { hideRemote(r); if (mobs.authority) for (const m of mobs.mobs.values()) if (m.rider === id) m.rider = null; return; }
     r.model.root.visible = true;
@@ -568,6 +569,7 @@ function onCustom(m, from) {
     case 'rmlog': agents.log(String(m.who).slice(0, 20), String(m.text).slice(0, 300)); return true;
     case 'rmfx': if (here && Array.isArray(m.a)) agentFx(+m.a[0], +m.a[1], +m.a[2], String(m.k)); return true;
     case 'rmdo': if (m.to === net.myId) { agentDo(m.act, m.o || {}); return false; } return true;
+    case 'jstep': if (host) agents.stepDone((G.remotes.get(from) || {}).name || 'A friend', from, String(m.title || '').slice(0, 60), String(m.next || '').slice(0, 60)); return false;
     case 'dimreq': if (host) { const l = customDimList(); if (l.length) net.sendCustom({ t: 'dims', l }); } return false;
     case 'dims': if (Array.isArray(m.l)) for (const e of m.l.slice(0, 60)) if (Array.isArray(e)) addCustomDim(String(e[0]), e[1], true, false); return true;
     case 'dimdef': addCustomDim(String(m.id), m.d, true, false); return true;
@@ -1142,8 +1144,26 @@ function travelTo(place) {
   return r;
 }
 const EARTH_SPOT_NAMES = { spawn: 'world spawn', home_village: 'village near spawn', village: 'nearest village', crash: 'alien crash site', henge: 'stone henge', hive: 'jungle hive', citadel: "edge of Doom's Citadel", temple: 'desert temple', tower: 'ruined tower', dungeon: 'buried dungeon', library: 'hidden library' };
+// Put every changed block in a circle back the way the world first built it (altars, henges, temples, houses...).
+function restoreArea(cx, cz, r) {
+  const w = G.world; if (!w || !w.pristine) return 0; let n = 0;
+  for (let gx = Math.floor((cx - r) / CS); gx <= Math.floor((cx + r) / CS); gx++) for (let gz = Math.floor((cz - r) / CS); gz <= Math.floor((cz + r) / CS); gz++) {
+    const ed = w.edits.get(w.key(gx, gz)); if (!ed || !ed.size) continue;
+    const orig = w.pristine(gx, gz), ch = w.chunks.get(w.key(gx, gz));
+    for (const i of [...ed.keys()]) {
+      const lx = i % CS, lz = Math.floor(i / CS) % CS, y = Math.floor(i / (CS * CS)), x = gx * CS + lx, z = gz * CS + lz;
+      if ((x - cx) ** 2 + (z - cz) ** 2 > r * r) continue;
+      if ((ch ? ch.data[i] : ed.get(i)) !== orig[i]) { w.setBlock(x, y, z, orig[i]); net.sendBlock(x, y, z, orig[i]); n++; }
+    }
+  }
+  return n;
+}
+function journeyStepDone(s, next) {
+  const o = { title: s.title, next: next ? next.title : '' };
+  if (net.online && net.role !== 'host') net.sendCustom({ t: 'jstep', ...o }); else agents.stepDone(settings.name || 'The player', 'me', o.title, o.next);
+}
 function playerInfoText(pid = 'me') {
-  if (pid !== 'me') return `${(G.remotes.get(pid) || {}).name || 'That player'} plays on another computer (multiplayer): you can't see their inventory or journey, so ask them.`;
+  if (pid !== 'me') { const r = G.remotes.get(pid) || {}, st = JOURNEY_STEPS.find(q => q.id === r.jc); return `${r.name || 'That player'} plays on another computer (multiplayer): you can't see their inventory, so ask them. Journey: ${r.jd ?? '?'}/${JOURNEY_STEPS.length} done${st ? `, next goal "${st.title}"` : r.jd != null ? ', all done' : ''}.`; }
   const inv = new Map(); for (const sl of G.inv.slots) if (sl) inv.set(sl.id, (inv.get(sl.id) || 0) + sl.count);
   const held = G.inv.selected(), kit = KITS[settings.power], step = journey.current;
   return `Player's held item: ${held ? nameOf(held.id) : 'nothing'}. Hero powers: ${kit && settings.power !== 'none' ? kit.name : 'none'}. Journey: ${journey.done.size}/${JOURNEY_STEPS.length} done${step ? `, next goal "${step.title}"` : ', all done'}. Inventory: ${[...inv].slice(0, 16).map(([id, n]) => `${nameOf(id)} x${n}`).join(', ') || 'empty'}.`;
@@ -1155,6 +1175,11 @@ function agentDo(act, o) {
   if (act === 'launch') { G.player.vel.y = Math.min(25, +o.v || 0); return 'ok'; }
   if (act === 'hurt') { hurtLocal(Math.max(1, Math.min(6, +o.n || 1)), Array.isArray(o.f) ? new THREE.Vector3(+o.f[0], +o.f[1], +o.f[2]) : null, Math.min(8, +o.k || 0)); return 'ok'; } // Rick or Morty hit you (someone asked them to)
   if (act === 'travel') return travelTo(String(o.place));
+  if (act === 'journey') { // Rick or Morty did your current objective for you
+    const s = journey.current; if (!s) return 'their Journey is already complete';
+    if (s.boss) { journey.bossDown(s.boss); const tr = { golem: 111, queen: 112, doom: 113 }[s.boss]; if (tr) giveOrDrop({ id: tr, count: 1 }); } else journey.complete(s.id);
+    return `done: "${s.title}"`;
+  }
   if (act === 'ride') return startRide(o);
   if (act === 'tp' && Array.isArray(o.p)) { G.player.pos.set(+o.p[0], +o.p[1], +o.p[2]); G.player.vel.set(0, 0, 0); return 'ok'; } // Rick or Morty's run_commands
   return 'error: unknown';
@@ -1219,6 +1244,7 @@ const agents = new Agents({
   playerInfo: playerInfoText, guide: guideText, findPlace: describeSpot, travel: travelTo,
   makeDim: d => makeDim(d), dimByName: n => dimByName(n), dimInfo: id => DIMS[id],
   view: (from, at, m) => agentView(from, at, m && m.root),
+  restore: (x, z, r) => restoreArea(x, z, r),
   spawnSoon: () => { mobs.spawnT = Math.min(mobs.spawnT || 0, 0.2); }, // a phone call: they show up right away
   online: () => net.online,
   players: () => {
@@ -2532,6 +2558,7 @@ const journey = new Journey({
   alienPos: () => (G.dim === 'earth' ? alienPos(G.seed, G.world) : null),
   talkedToVillager: () => Object.keys(talk.state.met || {}).some(k => k.startsWith('v:') || k.startsWith('k:')),
   villagers: () => [...mobs.mobs.values()].filter(m => m.type === 'villager' && m.deadT < 0), npcName: m => talk.profile(m).name,
+  stepDone: (s, next) => journeyStepDone(s, next),
 });
 // Friend finder: markers, beacons and H to warp to a friend.
 const friends = new Friends({

@@ -39,6 +39,9 @@ You are both total PROS at Blockhaven: you know every place, boss, recipe, contr
 - If they ask you to bring them somewhere, do it: take_player_to with bring "me" or "both".
 - The player can call you on your phone from anywhere: you portal in next to them (that happens by itself), then answer and help. When you're done helping, stay with them, or go_home if they're done with you.
 - Your flying saucer-car is real: ride_ship picks the player up and you fly them anywhere yourself (any place, planet, dimension or coordinates), you at the wheel, them in the passenger seat. Use it when they want a ride, a lift, a drive, or to go somewhere with you in style.
+- You know the player's Journey progress (in the observation) and you're told the moment they finish an objective: cheer them on in one line and help with the next one.
+- If anything in the world got broken or changed (an altar, a stone henge, a temple, a village house, the citadel, a path...), repair_area puts every block in a circle back exactly as the world first built it. Use find_place to get the spot first. After it you get a picture to check it.
+- When the player asks you to do an objective for them ("do this for me"), do_objective does their current Journey step right away (boss steps also hand them the trophy). If they'd rather play it themselves, help them do it instead.
 - You can invent whole new dimensions with create_dimension (terrain, ground blocks, sky, light, gravity, sea, features), then portal or fly the player there. Make them vivid and fitting to what the player asked for.
 Quick facts: the Journey goes village → talk to a villager → alien crash site (Zorp) → stone henge (Golem King, drops Golem Heart) → jungle hive (Hive Queen, drops Queen's Fang) → Doom's Citadel (~620 blocks from spawn, under a green beam) → beat DOOM → fly to Lumen, Earth's moon. To fight DOOM in Survival you use his throne in the citadel holding 3 Doom Shards (from treasure chests in towers, temples, hives, henges, dungeons, libraries) plus the Golem Heart and the Queen's Fang; that opens a rift to Doom's Domain; break the 6 pylon crystals first. Space: hold Rocket Fuel and hold jump (or fly) straight up past the clouds. Bosses wake when you use their altar (Place mode Z / right-click / Q).
 
@@ -161,7 +164,7 @@ function recipeText(q) {
 
 // Every action a character can take. strict + additionalProperties:false so inputs always match the schema.
 // The API allows at most 20 strict tools, so the simplest ones skip it (exec checks their inputs anyway).
-const LOOSE = new Set(['look', 'scan_area', 'look_around', 'go_home', 'wait', 'remember', 'emote', 'look_at', 'ride_ship', 'create_dimension', 'portal_player']);
+const LOOSE = new Set(['repair_area', 'do_objective', 'look', 'scan_area', 'look_around', 'go_home', 'wait', 'remember', 'emote', 'look_at', 'ride_ship', 'create_dimension', 'portal_player']);
 const obj = (props, desc) => ({ type: 'object', properties: props, required: Object.keys(props), additionalProperties: false, ...(desc ? { description: desc } : {}) });
 const num = d => ({ type: 'number', description: d }), str = d => ({ type: 'string', description: d }), en = (vals, d) => ({ type: 'string', enum: vals, description: d });
 const TOOLS = [
@@ -205,6 +208,8 @@ Every line returns a short result; errors don't stop the rest.`, input_schema: o
     feature: en(FEATURES, 'What is dotted around the land.'), feature_block: str('Main block of the feature (trunks, crystals, pillars, stems, boulders, arches).'),
     feature_block2: str('Second block (leaves, pillar caps, mushroom caps).'), density: num('How many features, 0 to 1.'),
     hello: str('One short line shown when someone arrives.'), take_player: en(['no', 'portal', 'ship'], 'Bring the player there now?') }, required: ['name', 'terrain', 'top_block', 'sky_color', 'feature'] } },
+  { name: 'repair_area', description: 'Repair anything broken: put every block in a circle back exactly the way the world originally built it (altars, henges, temples, village houses, the citadel, terrain). Player builds inside the circle are undone too, so keep the radius tight.', input_schema: { type: 'object', properties: { x: num('Center x'), z: num('Center z'), radius: num('Radius in blocks, 2 to 32 (12 is a good size for an altar or henge)') }, required: ['x', 'z'], additionalProperties: false } },
+  { name: 'do_objective', description: "Do the player's current Journey objective for them, right now (it ticks off on their screen; boss objectives also give them the boss trophy). Only when they ask you to do it for them.", input_schema: { type: 'object', properties: {}, additionalProperties: false } },
   { name: 'look_around', description: 'Get a fresh observation of everything around you right now.', input_schema: obj({}) },
   { name: 'look', description: 'SEE with your own eyes: a real picture of what is in front of you right now, or toward someone or a spot. Use it to understand your surroundings (terrain, buildings, water, creatures, where the player is) and to check how your builds really look. Pictures cost a little, so look when it helps you decide.', input_schema: { type: 'object', properties: { target: str('Optional: "player", "rick", "morty", a player name or a creature id to look toward.'), x: num('Optional spot to look at: x'), y: num('y'), z: num('z'), from_above: { type: 'boolean', description: 'View it from up high (about 14 blocks back and 10 up) instead of from your eyes: good for checking a whole build.' } }, additionalProperties: false } },
   { name: 'wait', description: 'Do nothing for a bit (let something happen, wait for the player).', input_schema: obj({ seconds: num('1 to 15.') }) },
@@ -362,8 +367,8 @@ class Agent {
         for (const b of res.content) if (b.type === 'tool_use') {
           let out; try { out = await this.exec(b.name, b.input || {}); } catch (e) { out = 'error: ' + e.message; }
           const I = b.input || {};
-          if (['build', 'place_blocks'].includes(b.name) && typeof out === 'string' && !/^(too|unknown|error|can't|you are)/i.test(out)) { // look at what you just built
-            const c = b.name === 'build' ? { x: +I.x || 0, y: this.ctx.groundY(+I.x || 0, +I.z || 0) + Math.min(8, (+I.height || 5) / 2), z: +I.z || 0 } : { x: ((+I.x1 || 0) + (+I.x2 || 0)) / 2, y: ((+I.y1 || 0) + (+I.y2 || 0)) / 2, z: ((+I.z1 || 0) + (+I.z2 || 0)) / 2 };
+          if (['build', 'place_blocks', 'repair_area'].includes(b.name) && typeof out === 'string' && !/^(too|unknown|error|can't|you are|nothing|repairing)/i.test(out)) { // look at what you just built
+            const c = b.name === 'repair_area' ? { x: +I.x || 0, y: this.ctx.groundY(+I.x || 0, +I.z || 0) + 3, z: +I.z || 0 } : b.name === 'build' ? { x: +I.x || 0, y: this.ctx.groundY(+I.x || 0, +I.z || 0) + Math.min(8, (+I.height || 5) / 2), z: +I.z || 0 } : { x: ((+I.x1 || 0) + (+I.x2 || 0)) / 2, y: ((+I.y1 || 0) + (+I.y2 || 0)) / 2, z: ((+I.z1 || 0) + (+I.z2 || 0)) / 2 };
             const pic = this.picture(c, true, out + '\n'); if (pic) out = pic;
           }
           const outTxt = Array.isArray(out) ? out.filter(x => x.type === 'text').map(x => x.text).join(' ') : String(out);
@@ -588,6 +593,14 @@ class Agent {
       }
       case 'run_commands': return this.runScript(a.commands);
       case 'look_around': return this.observe('fresh look');
+      case 'do_objective': { const p = this.fp(); if (!p) return 'the player is not here'; const r = ctx.act(p.id, 'journey', {}); ctx.fxAt(p.pos.x, p.pos.y + 1, p.pos.z, 'sparks'); return typeof r === 'string' && r.startsWith('done') ? `You did their objective (${r.slice(6)}). It ticked off on their screen. Tell them.` : r === 'ok' ? 'You did their current objective; it ticked off on their screen. Tell them.' : r; }
+      case 'repair_area': {
+        if (!ctx.restore) return 'repairing is not available here';
+        const x = Math.round(+a.x || 0), z = Math.round(+a.z || 0), r = clamp(Math.round(+a.radius || 12), 2, 32);
+        if (Math.hypot(x - m.pos.x, z - m.pos.z) > 90) return 'too far from you, go there first (portal_jump or walk)';
+        const n = ctx.restore(x, z, r); ctx.fxAt(x, ctx.groundY(x, z) + 2, z, 'sparks');
+        return n ? `restored ${n} blocks to how the world originally built them (within ${r} of ${x}, ${z})` : 'nothing there differs from the original world: it is already intact';
+      }
       case 'look': {
         const e = a.target ? this.resolve(a.target) : null;
         const at = e ? { x: e.pos.x, y: e.pos.y + 1.2, z: e.pos.z } : a.x !== undefined && a.z !== undefined ? { x: +a.x, y: a.y !== undefined ? +a.y : ctx.groundY(+a.x, +a.z) + 2, z: +a.z } : null;
@@ -676,6 +689,16 @@ export class Agents {
       a.hear(name + ' (in chat)', text.slice(0, 300), direct);
       if (direct) a.focus = this.ctx.players().find(p => p.name === name)?.id || a.focus;
       if (direct && this.live) { if (a.busy) a.interrupt(name); else { a.nextT = 0; a.wake = 'someone said your name in the chat'; } }
+    }
+  }
+  // A Journey step got done (here or on a friend's computer): tell whoever is running, and let one react.
+  stepDone(who, pid, title, next) {
+    const line = `${who} just completed the Journey objective "${title}"${next ? `; their next goal is "${next}"` : ' and finished the whole Journey'}.`;
+    let woke = false;
+    for (const k of ['rick', 'morty']) {
+      const a = this.agents[k]; if (!this.runs(k) || !a.mob()) continue;
+      a.hear('[game]', line, false);
+      if (!woke && this.live && !a.busy && !a.wake && this.with(k)) { a.wake = `${who} just finished a Journey objective ("${title}"): react in one quick line and help with the next one`; woke = true; }
     }
   }
   saveWith() { localStorage.setItem(WITH, JSON.stringify([...this.companions])); }
