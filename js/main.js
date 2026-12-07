@@ -157,7 +157,7 @@ const combat = new Combat({
   player: () => G.player, playing: () => G.state === 'playing', camMode: () => G.camMode, eye: out => eyePos(out), world: () => G.world,
   mobsNear: (x, y, z, r) => powerCtx.mobsNear(x, y, z, r), camera, get model() { return localModel; }, afterImages, color: () => myColor(), fx,
   shake: a => powerCtx.shake(a), fovKick: a => { G.fovKick = Math.max(G.fovKick, a); }, toast: t => toast(t), overlay: (n, on) => setOverlay(n, on), riding: () => G.riding,
-  space: () => G.dim === 'space', mouseAt: () => mouseLook.last,
+  space: () => G.dim === 'space', mouseAt: () => mouseLook.last, kit: () => powers.id,
   // The blow at the end of a rush: your punch, harder, and it knocks them flying.
   strike: (m, mul) => { if (!arena.canAct()) return; const p = G.player, pu = powers.punch(), cm = combat.counter(); powers.lastAbility = 'rush'; powerCtx.hitMob(m, pu.dmg * mul * cm, Math.max(8, pu.knock * 1.6) * (cm > 1 ? 1.5 : 1), [p.pos.x, p.pos.y, p.pos.z]); swing(); surv.exhaust(0.2); },
 });
@@ -227,7 +227,7 @@ const arena = new Arena({
   me: () => G.player, myName: () => settings.name || 'Player', remotes: () => G.remotes, scene, fx, camera, powers,
   mode: () => G.mode, state: () => G.state,
   hurtSurvival: (n, why) => { G.deathWhy = why; damage(n); },
-  knockLocal: (from, knock) => { combat.launch(from, knock); const p = G.player, dx = p.pos.x - from.x, dz = p.pos.z - from.z, l = Math.hypot(dx, dz) || 1; p.vel.x += dx / l * knock; p.vel.z += dz / l * knock; p.vel.y = Math.max(p.vel.y, Math.min(12, knock * 0.45)); const h = Math.hypot(p.vel.x, p.vel.z); if (h > 20) { p.vel.x *= 20 / h; p.vel.z *= 20 / h; } p.ballistic = true; },
+  knockLocal: (from, knock) => combat.hit(from, knock),
   shake: a => powerCtx.shake(a), toast: m => toast(m), chat: t => addChat(null, t),
   spawnPoint: () => { const s = G.world.findSpawn(); return new THREE.Vector3(s.x + (Math.random() - 0.5) * 16, s.y + 1, s.z + (Math.random() - 0.5) * 16); },
 });
@@ -312,7 +312,7 @@ function hurtLocal(n, from, knock) {
   if (combat.absorb(n, from)) return; // mid-dodge: it misses
   n = powers.takeDamage(n, from);
   if (G.mask && n > 0) { n *= 0.6; maskZap(from); }
-  if (from && knock) { combat.launch(from, knock); const dx = p.pos.x - from.x, dz = p.pos.z - from.z, l = Math.hypot(dx, dz) || 1; p.vel.x += dx / l * knock * 0.7; p.vel.z += dz / l * knock * 0.7; p.vel.y = Math.max(p.vel.y, knock * 0.4); p.ballistic = true; }
+  if (from && knock) combat.hit(from, knock); // flinch, stagger or (heavy blows) a tumble
   if (n <= 0) return;
   powerCtx.shake(Math.min(0.6, n * 0.08));
   if (G.mode === 'survival') damage(n);
@@ -1056,9 +1056,12 @@ const pad = new Pad({
   map: () => { minimap.big = !minimap.big; minimap.setSize(); minimap.center = null; },
   emotes: () => emotes.toggle(),
   abilityDown: s => powers.press(s), abilityUp: s => powers.release(s),
+  dash: () => dashNow(),
   toggleFly: () => { if (G.mode === 'creative' || G.player.canFly) { G.player.flying = !G.player.flying; G.player.vel.y = 0; } },
 });
 const clampAxis = v => Math.max(-1, Math.min(1, v));
+// Dash the way you're moving (forward if nothing's held); locked on, it's the rush; knocked down, it's a recovery.
+function dashNow() { if (G.state !== 'playing') return; const i = withPad(readInput()); combat.dash(i.fwd, i.strafe); }
 function withPad(inp) {
   for (const src of [pad, tc]) {
     if (!src.active) continue;
@@ -1207,6 +1210,7 @@ const tc = new Touch({
   tapUse: () => { G.mouseR = true; G.placeCD = 0; setTimeout(() => { G.mouseR = false; }, 140); },
   slot: i => { if (i >= 0 && i < 9) selectSlot(i); },
   abilityDown: s => (s === 4 && powers.kit.forms ? powers.transform() : powers.press(s)), abilityUp: s => powers.release(s),
+  dash: () => dashNow(),
   toggleFly: () => { if (G.mode === 'creative' || G.player.canFly) { G.player.flying = !G.player.flying; G.player.vel.y = 0; } },
   canFly: () => G.mode === 'creative' || !!G.player.canFly,
   hasForms: () => !!(powers.kit && powers.kit.forms),
@@ -1321,7 +1325,9 @@ document.addEventListener('keydown', e => {
     if (k === 'w' && !combat.target) { if (now - lastW < 280) G.player.sprint = true; lastW = now; }
     if (k === 'tab') combat.cycle();
     if (k === 'shift') { G.shiftAt = now; G.shiftUsed = false; } else G.shiftUsed = true;
-    if (k === ' ') { if ((G.mode === 'creative' || G.player.canFly) && now - lastSpace < 280) { G.player.flying = !G.player.flying; G.player.vel.y = 0; lastSpace = 0; } else lastSpace = now; }
+    if (k === 'alt') { e.preventDefault(); dashNow(); } // the dash key
+    if (k === ' ' && combat.rag && combat.tech()) lastSpace = 0; // knocked down: tap jump to recover
+    else if (k === ' ') { if ((G.mode === 'creative' || G.player.canFly) && now - lastSpace < 280) { G.player.flying = !G.player.flying; G.player.vel.y = 0; lastSpace = 0; } else lastSpace = now; }
     if (k >= '1' && k <= '9') { if (+k - 1 === G.inv.sel && !G.inv.bare) setBare(true); else selectSlot(+k - 1); } // same number again: put it away
     if (k === '0') setBare(!G.inv.bare);
     if (k === 'e') { openInventory(); e.preventDefault(); return; }
@@ -1338,7 +1344,7 @@ document.addEventListener('keydown', e => {
   keys.add(k);
   if ([' ', 'tab'].includes(k)) e.preventDefault();
 });
-document.addEventListener('keyup', e => { const k = e.key.toLowerCase(); keys.delete(k); if (k === 'q') G.keyPlace = false;
+document.addEventListener('keyup', e => { const k = e.key.toLowerCase(); keys.delete(k); if (k === 'alt') e.preventDefault(); if (k === 'q') G.keyPlace = false;
   // Tap Shift (quick press, nothing else) for an instant dash; holding it still sneaks.
   if (k === 'shift' && G.state === 'playing' && performance.now() - (G.shiftAt || 0) < 200 && !G.shiftUsed) { const i = readInput(); combat.dash(i.fwd, i.strafe); } const slot = ABIL_KEYS[k]; if (slot !== undefined) powers.release(slot); });
 const ABIL_KEYS = Object.fromEntries(KEYS.map((key, i) => [key.toLowerCase(), i]));
@@ -2341,7 +2347,7 @@ const GUIDE = {
   },
   Controls: () => `
     <h3>Moving</h3><p><b>WASD</b> move · <b>Space</b> jump / swim up · <b>Shift</b> sneak / fly down · <b>Double-tap W</b> or hold <b>R</b> to sprint · <b>Double-tap Space</b> to fly (Creative, or heroes who fly)</p>
-    <h3>Combat</h3><p><b>Tab</b> or <b>middle click</b> locks on to the nearest enemy you're facing (Tab again switches target) · <b>Double-tap A / S / D</b> to dodge; you can't be hit mid-dodge · <b>Double-tap W while locked on</b> (or <b>tap Shift</b>) to rush straight at your target and land a heavy strike; not locked on, tapping Shift is an instant dash · punches chain into a <b>3-hit combo</b> whose finisher launches them · aim assist: click near an enemy and the punch finds it (touchpad taps work too) · dodge right as a hit lands for a <b>Perfect Dodge</b>: the world slows down and your next punch counters for double damage · a big hit sends you (or them) tumbling · all of it works in space too</p>
+    <h3>Combat</h3><p><b>Tab</b> or <b>middle click</b> locks on to the nearest enemy you're facing (Tab again switches target) · <b>Double-tap A / S / D</b> to dodge; you can't be hit mid-dodge · <b>Double-tap W while locked on</b> (or <b>tap Shift</b>) to rush straight at your target and land a heavy strike; not locked on, <b>Alt</b> or a tap of <b>Shift</b> is an instant dash (the <b>DASH</b> button on touch screens, a tap of ○ on a controller) · in the air your combo changes: every hero fights in their own style · punches chain into a <b>3-hit combo</b> whose finisher launches them · aim assist: click near an enemy and the punch finds it (touchpad taps work too) · dodge right as a hit lands for a <b>Perfect Dodge</b>: the world slows down and your next punch counters for double damage · light hits make you flinch, medium ones knock you back a step, only heavy blows (or a flurry) send you tumbling: tap <b>Space</b> or dash to recover · all of it works in space too</p>
     <h3>Breaking &amp; placing (Chromebook friendly)</h3>
     <p><b>Click</b> breaks blocks and attacks. To place blocks or use things (feed animals, open chests, ride horses, wake altars) you can:</p>
     <p>• press <b>Z</b> to switch to <b>Place mode</b>: now a normal one-finger click places. Press <b>Z</b> again to go back to Break mode (the corner shows which mode you're in), or</p>

@@ -90,6 +90,7 @@ export class Touch {
         ${btn('break', '⛏<small>BREAK</small>', 'tbreak')}
         ${btn('sneak', '⇩<small>SNEAK</small>', 'tsneak')}
         ${btn('jump', '⤒<small>JUMP</small>', 'tjump')}
+        ${btn('dash', '»<small>DASH</small>', 'tdash')}
       </div>`;
     document.body.appendChild(ui);
     const rot = document.createElement('div'); rot.id = 'rotateHint'; rot.textContent = '↻ Turn your phone sideways for a bigger view';
@@ -170,6 +171,7 @@ export class Touch {
       case 'break': a.setBreak(true); break;
       case 'use': a.setPlace(true); break;
       case 'jump': { this.move.jump = true; const now = performance.now(); if (now - this.lastJump < 300) { a.toggleFly(); this.lastJump = 0; } else this.lastJump = now; break; }
+      case 'dash': if (a.dash) a.dash(); break;
       case 'sneak': this.sneakOn = !this.sneakOn; b.classList.toggle('on', this.sneakOn); break;
       case 'pause': a.pause(); break;
       case 'inv': a.inventory(); break;

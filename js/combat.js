@@ -7,9 +7,24 @@ import * as THREE from '../vendor/three.module.min.js';
 import { playTone } from './audio.js';
 
 const DODGE_T = 0.32, IFRAME_T = 0.3, PERFECT_T = 0.2, DODGE_CD = 0.42;
-const ATK_T = { jab: 0.3, hook: 0.34, upper: 0.44, kick: 0.48 }, LUNGE_T = 0.13;
+const ATK_T = { jab: 0.3, hook: 0.34, upper: 0.44, kick: 0.48, hammer: 0.5, superpunch: 0.4, sknee: 0.36, spinkick: 0.45, flipkick: 0.46, axe: 0.5, palms: 0.34 }, LUNGE_T = 0.13;
+// How each kind of hero fights. g: ground combo [1, 2, finisher, other finisher]; a: in the air [1, 2, finisher].
+const STYLE = {
+  brawler: { g: ['jab', 'hook', 'hammer', 'upper'], a: ['superpunch', 'hook', 'hammer'] },        // big hitters: haymakers and double-fist smashes
+  flier: { g: ['jab', 'hook', 'upper', 'kick'], a: ['superpunch', 'sknee', 'hammer'] },          // flying bricks: fist-first through the air
+  martial: { g: ['jab', 'kick', 'spinkick', 'upper'], a: ['flipkick', 'spinkick', 'axe'] },      // trained fighters: kicks and spinning blows
+  acrobat: { g: ['jab', 'flipkick', 'kick', 'upper'], a: ['flipkick', 'spinkick', 'axe'] },      // agile: flips and somersault kicks
+  caster: { g: ['palms', 'hook', 'palms', 'upper'], a: ['palms', 'sknee', 'palms'] },                // energy users: open-palm blasts
+  base: { g: ['jab', 'hook', 'upper', 'kick'], a: ['superpunch', 'spinkick', 'axe'] },
+};
+const KIT_STYLE = { hulk: 'brawler', onepunch: 'brawler', sizeshift: 'brawler', ofa: 'brawler', kryptonian: 'flier', armor: 'flier', thunder: 'flier', saiyan: 'flier',
+  captain: 'martial', panther: 'martial', amazon: 'martial', ninja: 'martial', slayer: 'martial', claws: 'martial', soulreaper: 'martial', ocean: 'martial',
+  spider: 'acrobat', speedster: 'acrobat', rubber: 'acrobat', teleporter: 'acrobat', gadgets: 'acrobat',
+  mystic: 'caster', storm: 'caster', pyro: 'caster', cryo: 'caster', lantern: 'caster', cosmic: 'caster', surfer: 'caster', limitless: 'caster', hellfire: 'caster' };
 const RUSH_RANGE = 34, RUSH_SPEED = 58, RUSH_MAX_T = 0.75, RUSH_CD = 0.7, RUSH_STOP = 1.9;
-const LAUNCH_KNOCK = 9;                // knockback that sends you tumbling
+const LAUNCH_KNOCK = 13;               // a blow this hard sends you tumbling
+const STAGGER_KNOCK = 6;               // this hard knocks you back a step; anything less is a flinch
+const POISE = 22, POISE_REGEN = 10;    // a flurry of smaller blows adding up to this also sends you flying
 const BARS = 6;                        // floating health bars over things you've hit
 const wrap = x => Math.atan2(Math.sin(x), Math.cos(x));
 
@@ -21,7 +36,8 @@ export class Combat {
     this.dodgeT = 0; this.dodgeAge = 9; this.cd = 0; this.airUsed = false; this.dir = new THREE.Vector3(); this.speed0 = 17; this.kind = 'roll';
     this.slowT = 0; this.stopT = 0; this.counterT = 0; this.perfectCd = 0; this.ghostT = 0; this.roll = 0; this.lastStop = 0; this.shoulder = 0;
     this.rushT = 0; this.rushTgt = null; this.rushCd = 0; this.rushHitT = 0; this.rushBest = 1e9; this.rushStall = 0; this.rushDir = new THREE.Vector3();
-    this.rag = null; // { phase: 'air' | 'down' | 'up', t, sg }
+    this.rag = null; // { phase: 'air' | 'down' | 'up', t, sg, tech }
+    this.poise = 0; this.reactT = 0; this.reactAge = 0; this.reactKind = null; this.reactSg = 1; this.pushV = new THREE.Vector3(); this.pv2 = new THREE.Vector3();
     this.aim = new THREE.Vector3(); this.aimOk = false; // lock-on aim point, smoothed so a bobbing target doesn't shake the view
     this.turn = null; this.soft = null; this.softT = 0;
     this.atkT = 0; this.atkKind = null; this.lungeT = 0; this.lungeV = new THREE.Vector3(); this.lv = new THREE.Vector3(); // aim-assist turn in progress; last thing you hit (assist sticks to it)
@@ -159,11 +175,23 @@ export class Combat {
   }
   dodging() { return this.dodgeT > 0 || this.rushT > 0; }
   pose() {
-    if (this.rag) return (this.rag.phase === 'air' ? 'ragdoll' : this.rag.phase === 'down' ? 'downed' : 'getup') + (this.rag.sg < 0 ? '2' : '');
+    if (this.rag) return (this.rag.phase === 'air' ? 'ragdoll' : this.rag.phase === 'down' ? 'downed' : this.rag.tech ? 'tech' : 'getup') + (this.rag.sg < 0 ? '2' : '');
+    if (this.reactT > 0 && this.dodgeT <= 0 && this.rushT <= 0) return this.reactKind + (this.reactSg < 0 ? '2' : '');
     if (this.rushT > 0) return 'rush';
     if (this.rushHitT > 0) return 'rushhit';
     if (this.atkT > 0 && this.dodgeT <= 0) return this.atkKind;
     if (this.dodgeT <= 0) return null; return this.kind;
+  }
+  // Recover: tap jump or dash while tumbling or lying there to flip back onto your feet. True = it was used.
+  tech() {
+    const r = this.rag, c = this.ctx, p = c.player();
+    if (!r || r.phase === 'up' || r.t < (r.phase === 'air' ? 0.16 : 0.06)) return false;
+    r.phase = 'up'; r.t = 0; r.tech = true;
+    if (!p.onGround) { p.vel.x *= 0.3; p.vel.z *= 0.3; p.vel.y = Math.max(p.vel.y * 0.3, 4.5); }
+    p.ballistic = false;
+    if (c.fx) { const q = p.pos; c.fx.ring(q.x, q.y + 0.9, q.z, [1, 1, 1], 1.6, 0.22); }
+    playTone(520, 0.08, 'triangle', 0.05); playTone(780, 0.1, 'sine', 0.04);
+    return true;
   }
   // While tumbling or lying there you can't steer.
   helpless() { return !!this.rag && this.rag.phase !== 'up'; }
@@ -209,14 +237,26 @@ export class Combat {
   // time). The body steps into it: toward the target, closing the gap to arm's length, or a half step forward.
   attack(step, m) {
     const c = this.ctx, p = c.player(); if (!p) return;
-    const K = step === 3 ? ((this.finAlt = !this.finAlt) ? 'upper' : 'kick') : step === 2 ? 'hook' : 'jab';
-    this.atkKind = K; this.atkT = ATK_T[K];
+    const S = STYLE[KIT_STYLE[c.kit ? c.kit() : ''] || 'base'], air = !p.onGround && !p.inWater;
+    const K = air ? S.a[step - 1] : step === 3 ? S.g[(this.finAlt = !this.finAlt) ? 2 : 3] : S.g[step - 1];
+    this.atkKind = K; this.atkT = ATK_T[K]; this.atkAir = air; this.reactT = 0;
     if (p.inWater || this.rag || this.dodgeT > 0 || this.rushT > 0 || p.onWall) return;
+    // In the air every blow carries you at the target, up or down, and you hang there while you fight.
+    if (air && m && this.alive(m)) {
+      const q = this.centre(m, this.c), dy = q.y - (p.pos.y + 1.1), x = m.pos.x - p.pos.x, z = m.pos.z - p.pos.z, L = Math.hypot(x, z) || 1;
+      const go = Math.max(0, Math.min(K === 'superpunch' ? 4.5 : 3.2, L - 1.2));
+      this.lungeT = LUNGE_T * 1.3; this.lungeV.set(x / L, 0, z / L).multiplyScalar(go * 2 / (LUNGE_T * 1.3));
+      p.vel.y = Math.max(-9, Math.min(9, dy * 6));
+      if (c.fx && go > 1) { const q0 = p.pos; c.fx.ring(q0.x, q0.y + 1, q0.z, c.color(), 1.2, 0.2); }
+      return;
+    }
+    if (air) { const fx0 = -Math.sin(p.yaw), fz0 = -Math.cos(p.yaw); this.lungeT = LUNGE_T; this.lungeV.set(fx0, 0, fz0).multiplyScalar(1.2 * 2 / LUNGE_T); p.vel.y = Math.max(p.vel.y, 1.5); return; }
     let dx = -Math.sin(p.yaw), dz = -Math.cos(p.yaw), go = 0.45;
     if (m && this.alive(m)) { const x = m.pos.x - p.pos.x, z = m.pos.z - p.pos.z, L = Math.hypot(x, z) || 1; dx = x / L; dz = z / L; go = Math.max(0, Math.min(2.6, L - 1.3)); }
     if (step === 3) go += 0.35;
     if (go > 0.05) { this.lungeT = LUNGE_T; this.lungeV.set(dx, 0, dz).multiplyScalar(go * 2 / LUNGE_T); }
     if (K === 'upper' && p.onGround) p.vel.y = Math.max(p.vel.y, 4);
+    if ((K === 'flipkick' || K === 'spinkick') && p.onGround) p.vel.y = Math.max(p.vel.y, K === 'flipkick' ? 5.5 : 3);
   }
   // Swing at an assisted target: the view snaps most of the way onto it so the hit reads.
   // Assisted punch: the view glides onto the target over ~0.15 s (no snap); first person turns less.
@@ -231,7 +271,7 @@ export class Combat {
   combo() { const now = performance.now(); this.comboN = now - (this.comboAt || 0) < 800 ? (this.comboN || 0) % 3 + 1 : 1; this.comboAt = now; return this.comboN; }
   // Impact effects for a punch that landed (step 3 = finisher: shockwave, bigger shake, launch).
   // The first fight shows the controls once.
-  tip() { try { if (localStorage.getItem('bh_fightTip')) return; localStorage.setItem('bh_fightTip', '1'); } catch (e) { return; } this.ctx.toast('Fighting: keep clicking for a 3-hit combo · Tab locks on · tap Shift to dash at your target · double-tap A/S/D to dodge'); }
+  tip() { try { if (localStorage.getItem('bh_fightTip')) return; localStorage.setItem('bh_fightTip', '1'); } catch (e) { return; } this.ctx.toast('Fighting: keep clicking for a 3-hit combo · Tab locks on · tap Shift or Alt (or the DASH button) to dash · double-tap A/S/D to dodge · tap Space while knocked down to recover'); }
   impact(m, step) {
     const c = this.ctx, fx = c.fx; this.soft = m; this.softT = 3; if (step === 1) this.tip(); if (!fx) return;
     const e = c.eye(this.e), q = this.centre(m, this.c), d = this.d.subVectors(q, e).normalize(), hit = q.clone().addScaledVector(d, -0.45);
@@ -249,9 +289,14 @@ export class Combat {
   }
   // Instant dash (tap Shift): locked on, it's the rush; otherwise a quick dash the way you're moving.
   dash(fwd, strafe) {
+    if (this.rag) return this.tech();
     if (this.target && this.alive(this.target)) return this.rush();
     const ok = this.dodge(fwd || (strafe ? 0 : 1), strafe);
-    if (ok) { this.speed0 *= 1.7; this.kind = this.kind === 'roll' ? 'airdash' : this.kind; if (this.ctx.fx) { const q = this.ctx.player().pos; this.ctx.fx.ring(q.x, q.y + 0.1, q.z, this.ctx.color(), 1.8, 0.25); } } // a dash covers more ground than a dodge
+    if (ok) {
+      const p = this.ctx.player(); this.speed0 *= 1.7; // a dash covers more ground than a dodge
+      if (this.kind === 'roll') this.kind = p.onGround ? 'dash' : 'airdash';
+      if (this.ctx.fx) { const q = p.pos; this.ctx.fx.ring(q.x, q.y + 0.1, q.z, this.ctx.color(), 1.8, 0.25); }
+    }
     return ok;
   }
 
@@ -305,11 +350,33 @@ export class Combat {
     playTone(70, 0.3, 'sawtooth', 0.12); playTone(160, 0.12, 'square', 0.07);
   }
 
+  // ---------- getting hit ----------
+  // Light blows make you flinch, medium ones knock you back a step on your feet; only a heavy blow, or a
+  // flurry that breaks your poise, sends you flying. Handles the push itself.
+  hit(from, knock) {
+    const c = this.ctx, p = c.player(); if (!from || !(knock > 0) || !c.playing()) return;
+    const x = p.pos.x - from.x, z = p.pos.z - from.z, l = Math.hypot(x, z) || 1, dx = x / l, dz = z / l;
+    if (this.rag) { if (this.rag.phase === 'air') { p.vel.x += dx * knock * 0.2; p.vel.z += dz * knock * 0.2; } return; } // no juggling into the sky
+    this.poise += knock;
+    if ((knock >= LAUNCH_KNOCK || this.poise >= POISE) && p.sizeMul <= 1.5) {
+      this.poise = 0; this.reactT = 0; this.launch(from, knock);
+      const h = Math.min(13, knock * 0.55); p.vel.x += dx * h; p.vel.z += dz * h;
+      p.vel.y = Math.max(p.vel.y, Math.min(7, 2.5 + knock * 0.22)); p.ballistic = true; return;
+    }
+    const big = knock >= STAGGER_KNOCK;
+    this.reactKind = big ? 'stagger' : 'flinch'; this.reactT = big ? 0.42 : 0.24; this.reactAge = 0;
+    const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw); this.reactSg = -(dx * fx + dz * fz) >= 0 ? 1 : -1; // 1 = hit from the front
+    this.pushV.set(dx, 0, dz).multiplyScalar(big ? 4 + knock * 0.55 : 2 + knock * 0.35);
+    if (!p.onGround && !p.flying) p.vel.y = Math.max(p.vel.y, big ? 2.5 : 1);
+    if (this.lungeT > 0) this.lungeT = 0;
+    if (big) { c.shake(0.12); if (p.onGround && c.fx) for (let i = 0; i < 6; i++) c.fx.emit({ x: p.pos.x, y: p.pos.y + 0.05, z: p.pos.z, vx: -dx * 2 + (Math.random() - 0.5) * 2, vy: 0.5 + Math.random(), vz: -dz * 2 + (Math.random() - 0.5) * 2, life: 0.4, color: [0.62, 0.58, 0.52], grav: 2, drag: 3, glow: false }); }
+  }
+
   // ---------- ragdoll: a big enough hit sends you tumbling ----------
   // from: where the blow came from; knock: how hard.
   launch(from, knock) {
     const c = this.ctx, p = c.player();
-    if (!(knock >= LAUNCH_KNOCK) || !c.playing() || this.rag || p.sizeMul > 1.5) return;
+    if (!c.playing() || this.rag || p.sizeMul > 1.5) return;
     if (this.rushT > 0) this.endRush(p, false);
     this.dodgeT = 0; p.dodgeT = 0;
     // Hit from the front: flip over backwards; from behind: pitch forward.
@@ -325,9 +392,9 @@ export class Combat {
       // In the air (or floating in space) you tumble; touching down drops you flat.
       if (c.space()) p.vel.multiplyScalar(Math.exp(-dt * 0.8));
       if (r.t > 0.15 && p.onGround) { r.phase = 'down'; r.t = 0; c.shake(0.25); playTone(90, 0.18, 'square', 0.06); if (c.fx) c.fx.burst(p.pos.x, p.pos.y + 0.1, p.pos.z, [0.6, 0.56, 0.5], 14, 3, { glow: false, grav: 6, life: 0.6 }); }
-      else if (r.t > (p.flying || c.space() ? 0.9 : 2.2)) { r.phase = 'up'; r.t = 0; } // fliers right themselves mid-air
-    } else if (r.phase === 'down') { if (r.t > 0.55) { r.phase = 'up'; r.t = 0; } }
-    else if (r.t > 0.45) this.rag = null;
+      else if (r.t > (p.flying || c.space() ? 0.7 : 1.3)) { r.phase = 'up'; r.t = 0; r.tech = true; } // too long in the air: right yourself
+    } else if (r.phase === 'down') { if (r.t > 0.4) { r.phase = 'up'; r.t = 0; } }
+    else if (r.t > (r.tech ? 0.3 : 0.38)) this.rag = null;
   }
   // Called with every hit you take. True = it missed (you were mid-dodge).
   absorb(n, from) {
@@ -382,7 +449,17 @@ export class Combat {
     for (const [m, h] of this.hits) if ((h.t += dt) > 4 || !this.alive(m)) this.hits.delete(m);
     if (this.slowT > 0) { this.slowT -= dt; if (this.slowT <= 0) c.overlay('witch', false); }
     if (p.onGround || p.flying) this.airUsed = false;
-    if (this.atkT > 0) this.atkT -= dt;
+    if (this.atkT > 0) { this.atkT -= dt; if (this.atkAir && !p.flying && !p.onGround && !c.space()) p.vel.y = Math.max(p.vel.y, -2); } // hang in the air mid-combo
+    this.poise = Math.max(0, this.poise - POISE_REGEN * dt);
+    // Flinch / stagger: a shove that eases off while you stay on your feet.
+    if (this.reactT > 0) {
+      this.reactT -= dt; this.reactAge += dt;
+      if (this.dodgeT <= 0 && this.rushT <= 0 && this.lungeT <= 0) {
+        const k = Math.max(0, 1 - this.reactAge / (this.reactKind === 'stagger' ? 0.42 : 0.24));
+        p.dodgeV = this.pv2.copy(this.pushV).multiplyScalar(k * k); p.dodgeT = this.reactT > 0 ? this.reactT : 0;
+        if (c.space()) p.pos.addScaledVector(p.dodgeV, dt);
+      }
+    }
     // Attack lunge: a quick step that eases off (speed falls linearly to zero, covering the planned distance).
     if (this.lungeT > 0 && this.dodgeT <= 0 && this.rushT <= 0) {
       this.lungeT -= dt; const k = Math.max(0, this.lungeT / LUNGE_T);

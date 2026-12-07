@@ -157,10 +157,14 @@ function buildPart(def, mats, limb) {
 // Angle difference for blending: normal limb moves stay as they are (an arm coming down from overhead goes
 // down the front), but angles that have wound up by whole turns (spins, twirls, tumbles) take the short way.
 const wa = x => Math.abs(x) > Math.PI * 1.5 ? Math.atan2(Math.sin(x), Math.cos(x)) : x;
-const AIR_STRIKE = new Set(['jab', 'hook', 'upper', 'cross', 'kick', 'rush', 'rushhit']); // combat moves that get the mid-air tuck
+const AIR_STRIKE = new Set(['jab', 'hook', 'upper', 'cross', 'kick', 'rush', 'rushhit', 'hammer', 'palms']); // combat moves that get the mid-air tuck
 const isFlyPose = p => !!p && (p.startsWith('fly') || p.startsWith('hover') || p === 'float' || p === 'meditate' || p.startsWith('takeoff') || p === 'glide');
+const STRIKES = new Set(['jab', 'hook', 'upper', 'kick', 'hammer', 'superpunch', 'sknee', 'spinkick', 'flipkick', 'axe', 'palms']);
 function blendTime(from, to) {
   if (to === 'ragdoll' || from === 'ragdoll') return 0.12;
+  if (to === 'flinch' || to === 'stagger' || to === 'tech') return 0.05; // getting hit lands at once
+  if (from === 'flinch' || from === 'stagger') return 0.2;
+  if (STRIKES.has(to)) return 0.07;                                          // combo blows chain snappily
   if (isFlyPose(from) !== isFlyPose(to)) return 0.38;
   if (isFlyPose(to)) return 0.3;
   if (to && to.startsWith('land')) return 0.12;
@@ -393,7 +397,7 @@ export class PlayerModel {
 
     // Attack / use swing.
     // Combo moves (jab, hook, uppercut, kick) animate the whole body themselves: no generic arm swing on top.
-    const atk = !!st.pose && /^(jab|hook|upper|kick)2?$/.test(st.pose);
+    const atk = !!st.pose && /^(jab|hook|upper|kick|hammer|superpunch|sknee|spinkick|flipkick|axe|palms|flinch|stagger|dash|tech)2?$/.test(st.pose);
     if (atk) a.swing = 1;
     else if (st.swinging && a.swing >= 1) a.swing = 0;
     if (a.swing < 1) {
@@ -814,6 +818,75 @@ export class PlayerModel {
         P.rightLeg.rotation.set(0.3 * d - 1.5 * s, 0, -0.35 * sg * s); P.leftLeg.rotation.x = 0.12 * s;
         R.rotation.set(0.2 * s, 0, 0.95 * sg * s + 0.2 * sg * d); L.rotation.set(-0.5 * s, 0, -0.95 * sg * s);
         this.tilt.rotation.y = sg * (0.65 * s - 0.35 * d); this.tilt.rotation.x -= 0.25 * s; break; }
+      case 'hammer': { // brawler finisher: both fists hauled up over the head, then brought down like a sledgehammer
+        const w = ease(k / 0.14), fz = ease((k - 0.14) / 0.09), r = ease((k - 0.32) / 0.18), s = fz * (1 - r), d = w * (1 - fz);
+        const ax = -2.9 * d - 0.55 * s;
+        R.rotation.set(ax, 0, -0.18 * sg * (d + s)); L.rotation.set(ax, 0, 0.18 * sg * (d + s));
+        this.tilt.rotation.x += -0.3 * d + 0.5 * s; this.tilt.position.y += 0.06 * d - 0.16 * s;
+        P.rightLeg.rotation.x = -0.5 * s; P.leftLeg.rotation.x = 0.35 * s; P.head.rotation.x = hx - 0.3 * d + 0.25 * s;
+        a.poseBend = [0.7 * s, 0.3 * s, 0.25 * d, 0.25 * d]; break; }
+      case 'superpunch': { // flying fist: the body goes flat behind one arm driven straight through, the other swept back
+        const w = ease(k / 0.06), fz = ease((k - 0.05) / 0.08), r = ease((k - 0.26) / 0.14), s = fz * (1 - r), d = w * (1 - fz);
+        this.tilt.rotation.x += 1.15 * s + 0.25 * d; this.tilt.rotation.y = sg * (-0.4 * d + 0.15 * s);
+        R.rotation.set(0.85 * d + (-PI + 0.15) * s, 0, -0.1 * sg * s); L.rotation.set(-1.0 * d + 0.5 * s, 0, 0.25 * sg);
+        P.rightLeg.rotation.x = 0.12 * s + 0.3 * d; P.leftLeg.rotation.x = 0.28 * s - 0.4 * d; P.head.rotation.x = hx - 1.0 * s;
+        a.poseBend = [0.15 * s + 0.6 * d, 0.35 * s, 1.3 * d, 0.4 * s + 0.6 * d]; break; }
+      case 'sknee': { // flying knee: grab the head, drive the knee up into it
+        const KL = mir ? P.leftLeg : P.rightLeg, OL = mir ? P.rightLeg : P.leftLeg;
+        const w = ease(k / 0.05), fz = ease((k - 0.04) / 0.07), r = ease((k - 0.2) / 0.16), s = fz * (1 - r), d = w * (1 - fz), g = d + s;
+        KL.rotation.set(-1.95 * s + 0.45 * d, 0, 0); OL.rotation.x = 0.4 * s;
+        R.rotation.set(-1.7 * d - 1.0 * s, 0, -0.25 * sg * g); L.rotation.set(-1.7 * d - 1.0 * s, 0, 0.25 * sg * g);
+        this.tilt.rotation.x += -0.28 * s + 0.15 * d; P.head.rotation.x = hx + 0.2 * s;
+        a.poseBend = mir ? [0.5 * s, 2.1 * s, 1.0 * g, 1.0 * g] : [2.1 * s, 0.5 * s, 1.0 * g, 1.0 * g]; break; }
+      case 'spinkick': { // spinning back kick: a full turn, the leg whips out straight at the end of it
+        const KL = mir ? P.leftLeg : P.rightLeg, OL = mir ? P.rightLeg : P.leftLeg;
+        const sp = ease(k / 0.3), out = ease((k - 0.08) / 0.1) * (1 - ease((k - 0.3) / 0.14));
+        this.tilt.rotation.y = sg * sp * PI * 2; this.tilt.rotation.z += -0.5 * sg * out; this.tilt.position.y += 0.08 * out;
+        KL.rotation.set(-0.35 * out, 0, -1.45 * sg * out); OL.rotation.x = 0.2 * out;
+        R.rotation.set(-1.1 * out, 0, 0.35 * sg * out); L.rotation.set(-0.9 * out, 0, -0.55 * sg * out);
+        a.poseBend = mir ? [0.55 * out, 0, 1.3 * out, 1.3 * out] : [0, 0.55 * out, 1.3 * out, 1.3 * out]; break; }
+      case 'flipkick': { // flash kick: a backflip, one leg snapping up through the target at the top of it
+        const KL = mir ? P.leftLeg : P.rightLeg, OL = mir ? P.rightLeg : P.leftLeg;
+        const fl = ease(k / 0.38), arc = Math.sin(fl * PI), kk = Math.sin(Math.min(1, k / 0.3) * PI);
+        this.tilt.rotation.x -= fl * PI * 2; this.tilt.position.y += 0.35 * arc;
+        KL.rotation.set(-2.3 * kk, 0, 0); OL.rotation.set(-1.0 * arc, 0, 0);
+        R.rotation.set(-0.5 * arc, 0, -1.25 * sg * arc); L.rotation.set(-0.5 * arc, 0, 1.25 * sg * arc); P.head.rotation.x = hx - 0.4 * arc;
+        a.poseBend = mir ? [1.6 * arc, 0.1 * kk, 0.3, 0.3] : [0.1 * kk, 1.6 * arc, 0.3, 0.3]; break; }
+      case 'axe': { // aerial finisher: a front somersault that ends with the heel chopping straight down
+        const KL = mir ? P.leftLeg : P.rightLeg, OL = mir ? P.rightLeg : P.leftLeg;
+        const fl = ease(k / 0.22), up = ease(k / 0.07), ch = ease((k - 0.18) / 0.08), r = ease((k - 0.34) / 0.16), s = ch * (1 - r), hold = up * (1 - ch);
+        this.tilt.rotation.x += fl * PI * 2 + 0.45 * s;
+        KL.rotation.set(-2.6 * hold - 0.9 * s, 0, 0); OL.rotation.x = 0.35 * (hold + s);
+        R.rotation.set(-2.5 * hold + 0.7 * s, 0, -0.3 * sg); L.rotation.set(-2.5 * hold + 0.7 * s, 0, 0.3 * sg);
+        P.head.rotation.x = hx + 0.35 * s;
+        a.poseBend = mir ? [0.9 * (hold + s), 0, 0.4, 0.4] : [0, 0.9 * (hold + s), 0.4, 0.4]; break; }
+      case 'palms': { // energy user: hands pulled back to the hip, then both palms thrust out together
+        const w = ease(k / 0.07), fz = ease((k - 0.06) / 0.06), r = ease((k - 0.2) / 0.14), s = fz * (1 - r), d = w * (1 - fz), g = s + d;
+        const x = 0.5 * d + (-PI / 2 + hx) * s;
+        R.rotation.set(x, 0, 0.14 * sg * s); L.rotation.set(x, 0, -0.14 * sg * s);
+        this.tilt.rotation.x += 0.22 * s - 0.1 * d; this.tilt.rotation.y = sg * 0.25 * d; this.tilt.position.y -= 0.08 * g;
+        P.rightLeg.rotation.x = -0.45 * g; P.leftLeg.rotation.x = 0.4 * g;
+        a.poseBend = [0.45 * g, 0.3 * g, 1.6 * d + 0.1 * s, 1.6 * d + 0.1 * s]; break; }
+      // ---------- getting hit (js/combat.js): '2' = from behind ----------
+      case 'flinch': { // head snaps back, hands come up, a half step back
+        const s = k < 0.04 ? ease(k / 0.04) : 1 - ease((k - 0.04) / 0.2), fs = sg;
+        this.tilt.rotation.x += -0.22 * fs * s; P.head.rotation.x = hx - 0.45 * fs * s; P.body.rotation.y = 0.15 * s;
+        P.rightArm.rotation.set(-1.25 * s, 0, 0.3 * s); P.leftArm.rotation.set(-1.45 * s, 0, -0.3 * s);
+        P.rightLeg.rotation.x = 0.25 * fs * s; P.leftLeg.rotation.x = -0.1 * fs * s;
+        a.poseBend = [0.3 * s, 0.4 * s, 1.5 * s, 1.6 * s]; break; }
+      case 'stagger': { // rocked: thrown off balance, stumbling back with the arms windmilling, then catching yourself
+        const s = k < 0.05 ? ease(k / 0.05) : 1 - ease((k - 0.12) / 0.3), fs = sg, wv = Math.sin(k * 22) * s, st2 = Math.sin(k * 16);
+        this.tilt.rotation.x += -0.5 * fs * s; this.tilt.position.y -= 0.06 * s; this.tilt.rotation.z += 0.12 * Math.sin(k * 9) * s;
+        P.rightArm.rotation.set(-1.4 * s + 0.5 * wv, 0, -0.9 * s); P.leftArm.rotation.set(-1.2 * s - 0.5 * wv, 0, 0.9 * s);
+        P.rightLeg.rotation.x = (0.35 * fs + 0.4 * st2) * s; P.leftLeg.rotation.x = (-0.15 * fs - 0.4 * st2) * s;
+        P.head.rotation.x = hx - 0.55 * fs * s;
+        a.poseBend = [0.5 * s, 0.5 * s, 0.6 * s, 0.6 * s]; break; }
+      case 'tech': { // recovery: from flat on your back, a quick back flip onto your feet
+        const fz = ease(Math.min(1, k / 0.28)), arc = Math.sin(fz * PI);
+        this.tilt.rotation.set(-sg * (PI / 2 + 1.5 * PI * fz), 0, 0); this.tilt.position.y = 0.3 + 0.6 * fz + 0.3 * arc;
+        P.rightArm.rotation.set(-2.4 * (1 - fz) - 0.6 * arc, 0, -0.5 * arc); P.leftArm.rotation.set(-2.4 * (1 - fz) - 0.6 * arc, 0, 0.5 * arc);
+        P.rightLeg.rotation.set(-1.5 * arc, 0, 0.05); P.leftLeg.rotation.set(-1.3 * arc, 0, -0.05); P.head.rotation.x = 0.3 * arc;
+        a.poseBend = [1.9 * arc, 1.9 * arc, 0.8 * arc, 0.8 * arc]; break; }
       case 'smash': { // pull the fist back, then a full-body punch
         const w = ease(k / 0.13), f = ease((k - 0.15) / 0.07);
         R.rotation.set(0.6 * w * (1 - f) + (-PI / 2 + hx) * f, 0, -0.1 * sg); L.rotation.set(-0.5 * f, 0, 0.25 * sg);
@@ -947,20 +1020,24 @@ export class PlayerModel {
         P.rightLeg.rotation.x = -1.6 * Math.sin(f * PI); P.leftLeg.rotation.x = -1.6 * Math.sin(f * PI); break; }
       // ---------- getting launched (js/combat.js) ----------
       case 'ragdoll': { // knocked flying: limp tumble, limbs flung by the spin and flailing, slowing as it goes
+        // Tips over backwards from the blow (about a third of a turn, no endless cartwheel), the limbs trailing
+        // loosely toward where the hit came from and settling as the momentum dies.
         if (k === 0) a.rag = 0;
-        const spin = 9 * Math.exp(-k * 1.1) + 2.5, ang = (a.rag = (a.rag || 0) + spin * dt) * -sg;
-        this.tilt.rotation.set(ang, 0, Math.sin(k * 5.3) * 0.35);
-        const fl = (o, amp) => Math.sin(t * 13 + o) * amp + Math.sin(t * 7.7 + o * 2) * amp * 0.5;
-        P.rightArm.rotation.set(-2.2 + fl(0, 0.6), 0, -1.1 + fl(1, 0.4)); P.leftArm.rotation.set(-2.0 + fl(2, 0.6), 0, 1.2 + fl(3, 0.4));
-        P.rightLeg.rotation.set(-0.5 + fl(4, 0.7), 0, 0.35 + fl(5, 0.2)); P.leftLeg.rotation.set(0.3 + fl(6, 0.7), 0, -0.35 + fl(7, 0.2));
-        P.head.rotation.set(0.5 * sg + fl(8, 0.3), fl(9, 0.3), 0); P.body.rotation.x = 0.15 * sg; break; }
+        const spin = 6.5 * Math.exp(-k * 2.6), ang = (a.rag = Math.min(2.1, (a.rag || 0) + spin * dt)) * -sg, wob = Math.exp(-k * 3);
+        this.tilt.rotation.set(ang + Math.sin(k * 4) * 0.08 * wob, 0, Math.sin(k * 3.1) * 0.2 * wob);
+        const fl = (o, amp) => (Math.sin(t * 7 + o) * amp + Math.sin(t * 4.3 + o * 2) * amp * 0.4) * (0.4 + 0.6 * wob);
+        P.rightArm.rotation.set(-1.3 + fl(0, 0.35), 0, -0.7 + fl(1, 0.25)); P.leftArm.rotation.set(-1.1 + fl(2, 0.35), 0, 0.8 + fl(3, 0.25));
+        P.rightLeg.rotation.set(-0.7 + fl(4, 0.35), 0, 0.2); P.leftLeg.rotation.set(-0.3 + fl(6, 0.35), 0, -0.2);
+        P.head.rotation.set(0.45 * sg + fl(8, 0.15), 0, 0); P.body.rotation.x = 0.1 * sg;
+        a.poseBend = [0.7 + fl(5, 0.2), 0.95, 0.5, 0.7]; break; }
       case 'downed': { // landed: flat on the back, limbs splayed, a bounce on impact settling out
         const b = Math.exp(-k * 9) * Math.abs(Math.sin(k * 22));
         this.tilt.rotation.set(-PI / 2 * sg, 0, 0.12); this.tilt.position.y = 0.2 + b * 0.25;
         P.rightArm.rotation.set(-2.6 + b, 0, -0.9); P.leftArm.rotation.set(-2.2 - b, 0, 0.7);
         P.rightLeg.rotation.set(-0.15 + b * 0.4, 0, 0.35); P.leftLeg.rotation.set(0.1, 0, -0.25); P.head.rotation.set(-0.3 * sg + b * 0.5, 0.4, 0); break; }
       case 'getup': { // kip-up: legs swing, push off the hands, land in a crouch, stand
-        const f = ease(Math.min(1, k / 0.45)), arc = Math.sin(f * PI);
+        const f = ease(Math.min(1, k / 0.36)), arc = Math.sin(f * PI);
+        a.poseBend = [1.6 * arc, 1.6 * arc, 0.5 * arc, 0.5 * arc];
         this.tilt.rotation.set(-PI / 2 * sg * (1 - f), 0, 0); this.tilt.position.y = 0.2 + 0.7 * f - 0.25 * arc;
         P.rightArm.rotation.set(-2.6 * (1 - f) - 0.6 * arc, 0, -0.4 * (1 - f)); P.leftArm.rotation.set(-2.6 * (1 - f) - 0.6 * arc, 0, 0.4 * (1 - f));
         P.rightLeg.rotation.set(-1.7 * arc, 0, 0.05); P.leftLeg.rotation.set(-1.4 * arc, 0, -0.05); P.head.rotation.x = 0.4 * arc; break; }
@@ -977,20 +1054,26 @@ export class PlayerModel {
       // ---------- dodges (js/combat.js, 0.32 s) ----------
       case 'roll': { // forward roll: tuck, go over the shoulder, come up on your feet
         const f = ease(k / 0.3), arc = Math.sin(f * PI);
-        this.tilt.rotation.x = f * PI * 2; this.tilt.position.y = 0.9 - 0.42 * arc;
+        this.tilt.rotation.x = f * PI * 2; this.tilt.position.y = 0.9 - 0.5 * arc; a.poseBend = [1.9 * arc, 1.9 * arc, 1.3 * arc, 1.3 * arc];
         P.rightArm.rotation.set(-1.0 - 0.6 * arc, 0, -0.3); P.leftArm.rotation.set(-1.0 - 0.6 * arc, 0, 0.3);
         P.rightLeg.rotation.set(-1.5 * arc, 0, 0.05); P.leftLeg.rotation.set(-1.35 * arc, 0, -0.05); P.head.rotation.x = 0.6 * arc; P.body.rotation.x = 0.2 * arc; break; }
       case 'backflip': { // back handspring: arms swing up and over, legs follow
         const f = ease(k / 0.32), arc = Math.sin(f * PI);
-        this.tilt.rotation.x = -f * PI * 2; this.tilt.position.y = 0.9 + 0.45 * arc;
+        this.tilt.rotation.x = -f * PI * 2; this.tilt.position.y = 0.9 + 0.45 * arc; a.poseBend = [1.5 * arc, 1.5 * arc, 0.2, 0.2];
         P.rightArm.rotation.set(-2.9 * arc, 0, -0.25); P.leftArm.rotation.set(-2.9 * arc, 0, 0.25);
         P.rightLeg.rotation.set(-1.2 * arc, 0, 0.08); P.leftLeg.rotation.set(-1.0 * arc, 0, -0.08); P.head.rotation.x = -0.5 * arc; break; }
       case 'sidestep': { // a low lateral hop: lean away, the trailing leg sweeps, arms out for balance
         const f = ease(k / 0.28), arc = Math.sin(f * PI);
-        this.tilt.rotation.z = -sg * 0.55 * arc; this.tilt.position.y = 0.9 - 0.14 * arc;
+        this.tilt.rotation.z = -sg * 0.55 * arc; this.tilt.position.y = 0.9 - 0.24 * arc; a.poseBend = [0.9 * arc, 0.9 * arc, 0.9 * arc, 0.9 * arc];
         P.rightArm.rotation.set(-0.3, 0, -0.9 * arc - 0.1); P.leftArm.rotation.set(-0.3, 0, 0.9 * arc + 0.1);
         P.rightLeg.rotation.set(-0.3 * arc, 0, (sg > 0 ? 0.55 : 0.15) * arc); P.leftLeg.rotation.set(0.2 * arc, 0, -(sg > 0 ? 0.15 : 0.55) * arc);
         P.head.rotation.z = sg * 0.25 * arc; break; }
+      case 'dash': { // ground dash: drop low and burst forward, arms swept back, a long stride
+        const fz = ease(k / 0.06), out = 1 - ease((k - 0.22) / 0.1), q = fz * out;
+        this.tilt.rotation.x = 0.62 * q; this.tilt.position.y = 0.9 - 0.14 * q;
+        P.rightArm.rotation.set(0.95 * q, 0, -0.25 * q); P.leftArm.rotation.set(0.85 * q, 0, 0.25 * q);
+        P.rightLeg.rotation.x = -0.85 * q; P.leftLeg.rotation.x = 0.7 * q; P.head.rotation.x = hx - 0.55 * q;
+        a.poseBend = [1.0 * q, 0.3 * q, 0.3 * q, 0.3 * q]; break; }
       case 'airdash': { // mid-air burst: body flat along the dash, arms swept back
         const f = ease(k / 0.12), out = 1 - ease((k - 0.22) / 0.1);
         this.tilt.rotation.x = 1.1 * f * out; P.rightArm.rotation.set(0.9 * f, 0, -0.35); P.leftArm.rotation.set(0.9 * f, 0, 0.35);

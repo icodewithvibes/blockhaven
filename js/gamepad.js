@@ -242,6 +242,9 @@ export class Pad {
     if (down(BTN.TRIANGLE)) a.inventory();
     if (down(BTN.SQUARE)) a.transform();
     if (down(BTN.R3)) a.camera();
+    // Tap ○ to dash (holding it still sneaks).
+    if (down(BTN.CIRCLE)) this.circleT = performance.now();
+    if (up(BTN.CIRCLE) && performance.now() - (this.circleT || 0) < 220 && a.dash) a.dash();
     if (down(BTN.CREATE)) { this.createT = performance.now(); this.createFired = false; }
     if (b[BTN.CREATE] && !this.createFired && performance.now() - (this.createT || 0) > 450) { this.createFired = true; if (a.emotes) a.emotes(); }
     if (up(BTN.CREATE) && !this.createFired) a.map();

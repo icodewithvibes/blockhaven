@@ -359,6 +359,7 @@ body.touch canvas, body.touch #hud { touch-action: none; }
 .tbreak { right: 92px; bottom: 6px; width: 70px; height: 70px; background: rgba(150,40,40,.5); }
 .tuse { right: 14px; bottom: 96px; width: 70px; height: 70px; background: rgba(40,120,60,.5); }
 .tsneak { right: 104px; bottom: 96px; width: 56px; height: 56px; font-size: 18px; }
+.tdash { right: 172px; bottom: 30px; width: 62px; height: 62px; font-size: 22px; background: rgba(60,90,170,.5); }
 /* keep the HUD clear of the thumbs on small screens */
 body.touch #modeTag, body.touch #invHint, body.touch #minimapKey { display: none; }
 body.touch #minimap { right: auto !important; left: 10px; top: 10px; bottom: auto !important; transform: scale(.72); transform-origin: top left; }
