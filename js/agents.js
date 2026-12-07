@@ -197,11 +197,20 @@ const REPLY = {
   morty: ['Oh, uh, y-yeah! Totally!', 'I-I don\'t know, you should probably ask Rick.', 'Wow, okay, that\'s... a lot.', 'Haha, yeah. Wait, are you serious?'],
 };
 
+const CONVO = 'blockhaven_rm_convo_';
+// Keep the last part of a conversation (about max messages), cut where a fresh turn starts so tool calls stay paired.
+function trimConvo(msgs, max = 60) {
+  let l = Array.isArray(msgs) ? msgs : [];
+  while (l.length && l[l.length - 1].role === 'assistant' && Array.isArray(l[l.length - 1].content) && l[l.length - 1].content.some(b => b.type === 'tool_use')) l = l.slice(0, -1);
+  if (l.length <= max) return l;
+  for (let i = l.length - max; i < l.length; i++) { const c = l[i].content; if (l[i].role === 'user' && (typeof c === 'string' || (Array.isArray(c) && !c.some(b => b.type === 'tool_result')))) return l.slice(i); }
+  return [];
+}
 class Agent {
   constructor(sys, id) {
     this.sys = sys; this.id = id; this.name = id === 'rick' ? 'Rick' : 'Morty';
     this.focus = 'me'; // which player "the player" means: whoever talked to you last (multiplayer)
-    this.messages = []; this.inbox = []; this.busy = false; this.nextT = 4 + Math.random() * 4; this.giveCD = 0; this.healCD = 0; this.offT = 3 + Math.random() * 5;
+    this.messages = sys.loadConvo(id); this.inbox = []; this.busy = false; this.nextT = 4 + Math.random() * 4; this.giveCD = 0; this.healCD = 0; this.offT = 3 + Math.random() * 5;
   }
   get ctx() { return this.sys.ctx; }
   // Someone talked to you mid-task: drop the walking/following/waiting so you can answer right away.
@@ -266,12 +275,12 @@ class Agent {
   async turn(reason) {
     if (this.busy) return; this.busy = true;
     try {
-      const client = await this.sys.client(); if (!client) return;
-      if (this.messages.length > 44) this.messages = []; // start a fresh conversation (memory notes carry over)
+      if (!this.sys.relay() && !(await this.sys.client())) return;
+      this.messages = trimConvo(this.messages); // long talks keep their latest part (memory notes carry over too)
       let obs = this.observe(reason);
       if (!this.messages.length) {
         const mem = this.sys.memory(this.id);
-        obs = (mem.length ? 'Your long-term memory notes:\n- ' + mem.join('\n- ') + '\n\n' : '') + (this.sys.recent.length ? 'Recently said around you:\n' + this.sys.recent.slice(-8).join('\n') + '\n\n' : '') + obs;
+        obs = (mem.length ? 'Your long-term memory notes:\n- ' + mem.join('\n- ') + '\n\n' : '') + (this.sys.recent.length ? 'Recently said around you:\n' + this.sys.recent.slice(-30).join('\n') + '\n\n' : '') + obs;
       }
       // Big build requests get Opus with more thinking and more steps; everything else runs on Sonnet.
       const heard = (obs.split('You heard:')[1] || '').split('\n').filter(l => l.includes(' said to you: ')).join(' '), big = BIG_BUILD.test(heard), model = this.sys.modelFor(big);
@@ -299,7 +308,7 @@ class Agent {
     } catch (e) {
       this.messages = []; // a broken exchange can't be continued; start clean next time
       this.sys.fail(e);
-    } finally { this.busy = false; this.nextT = 22 + Math.random() * 14; }
+    } finally { this.busy = false; this.nextT = 22 + Math.random() * 14; this.sys.saveConvo(this); }
   }
   // Wait for the mob to finish walking/following (or time out).
   async waitCmd(m, cmd, max) {
@@ -470,6 +479,21 @@ export class Agents {
   // A host nobody has touched for 90 seconds (a PC at home keeping the game up) isn't a player to talk to or follow.
   hostAway() { return this.ctx.online() && this.ctx.isHost() && performance.now() - this.lastInput > 90000; }
   players() { const ps = this.ctx.players(); return this.hostAway() ? ps.filter(p => p.id !== 'me') : ps; }
+  // Each one's conversation with Claude (what was said and done) survives a reload.
+  loadConvo(id) { try { const l = JSON.parse(localStorage.getItem(CONVO + id) || '[]'); return Array.isArray(l) ? trimConvo(l) : []; } catch { return []; } }
+  saveConvo(a) { try { localStorage.setItem(CONVO + a.id, JSON.stringify(trimConvo(a.messages, 40))); } catch { } }
+  // Every chat line in the game reaches them too; saying their name wakes them up.
+  overhear(name, text) {
+    if (!name || typeof text !== 'string') return;
+    this.recent.push(`${name}: "${text.slice(0, 200)}"`); if (this.recent.length > 60) this.recent.shift();
+    for (const k of ['rick', 'morty']) {
+      if (!this.runs(k)) continue;
+      const a = this.agents[k], direct = new RegExp('\\b' + a.name + '\\b', 'i').test(text);
+      a.hear(name + ' (in chat)', text.slice(0, 300), direct);
+      if (direct) a.focus = this.ctx.players().find(p => p.name === name)?.id || a.focus;
+      if (direct && this.live) { if (a.busy) a.interrupt(name); else { a.nextT = 0; a.wake = 'someone said your name in the chat'; } }
+    }
+  }
   saveWith() { localStorage.setItem(WITH, JSON.stringify([...this.companions])); }
   // Rick and/or Morty travelling with the player: they appear next to them in whatever world they're in.
   // In multiplayer each of them follows whoever talked to them last, into any world. Their brain (and their Claude
@@ -537,7 +561,7 @@ export class Agents {
   remember(id, note) { let all = {}; try { all = JSON.parse(localStorage.getItem(MEM) || '{}'); } catch { } all[id] = [...(all[id] || []), note].slice(-20); localStorage.setItem(MEM, JSON.stringify(all)); }
   log(who, text, share = false) {
     if (share && this.ctx.online()) this.ctx.netLog(who, text);
-    this.recent.push(`${who}: "${text}"`); if (this.recent.length > 20) this.recent.shift();
+    this.recent.push(`${who}: "${text}"`); if (this.recent.length > 60) this.recent.shift();
     const el = this.logEl; if (!el) return; const d = document.createElement('div'); d.className = 'rmLine ' + who.toLowerCase(); d.textContent = `${who}: ${text}`; el.appendChild(d); while (el.children.length > 8) el.firstChild.remove(); el.scrollTop = 1e9;
   }
   canCall() { if (this.calls >= this.cfg.cap) { if (!this.capWarned) { this.capWarned = true; this.ctx.toast(`Rick & Morty hit this session's limit of ${this.cfg.cap} Claude calls (Settings to change).`); } return false; } return true; }
@@ -553,8 +577,37 @@ export class Agents {
   }
   // The game's shared server: Sonnet 5.5, and Opus 5.5 for big builds. With your own key, the model you picked.
   modelFor(big) { return this.proxy ? (big ? 'claude-opus-5-5' : 'claude-sonnet-5-5') : this.cfg.model; }
+  // Multiplayer friends (often on school networks that block Claude) ask the host's game to make the call for them.
+  relay() { return this.ctx.online() && !this.ctx.isHost(); }
   async call(id, messages, model = this.modelFor(false), big = false) {
-    const c = await this.client(); this.calls++; this.updateStatus();
+    if (this.relay()) return this.relayCall(id, messages, big);
+    this.calls++; this.updateStatus();
+    return this.rawCall(id, messages, model, big);
+  }
+  relayCall(id, messages, big) {
+    this.calls++; this.updateStatus();
+    const rid = Math.random().toString(36).slice(2, 10); this.pend = this.pend || new Map();
+    return new Promise((res, rej) => {
+      const t = setTimeout(() => { this.pend.delete(rid); const e = new Error('the host took too long to answer'); e.relay = true; rej(e); }, 75000);
+      this.pend.set(rid, { res, rej, t });
+      this.ctx.netSend({ t: 'rmcall', rid, id, messages, big: !!big });
+    });
+  }
+  // Host: make a friend's call with this computer's connection and send the answer back to them.
+  async onCall(m, from) {
+    const reply = o => this.ctx.netTo(from, { t: 'rmres', rid: m.rid, ...o });
+    if (!['rick', 'morty'].includes(m.id) || !Array.isArray(m.messages)) return reply({ err: { status: 400, message: 'bad request' } });
+    if ((this.relayed = (this.relayed || 0) + 1) > 4000) return reply({ err: { status: 429, message: 'the host has made too many calls this session' } });
+    try { const r = await this.rawCall(m.id, m.messages, this.modelFor(!!m.big), !!m.big); reply({ res: { content: r.content, stop_reason: r.stop_reason } }); }
+    catch (e) { reply({ err: { status: e && e.status || 0, message: String(e && e.message || e).slice(0, 300) } }); }
+  }
+  onRes(m) {
+    const p = this.pend && this.pend.get(m.rid); if (!p) return;
+    this.pend.delete(m.rid); clearTimeout(p.t);
+    if (m.res) p.res(m.res); else { const e = new Error(m.err && m.err.message || 'the host could not reach Claude'); e.relay = true; e.status = m.err && m.err.status; p.rej(e); }
+  }
+  async rawCall(id, messages, model, big) {
+    const c = await this.client();
     const params = {
       model, max_tokens: big ? 8192 : 4096, system: WORLD + '\n\n' + PERSONA[id] + '\n\n' + IDENTITY[id], tools: TOOLS, messages,
       output_config: { effort: big ? 'medium' : 'low' }, // quick in-the-moment decisions; more planning for big builds
@@ -566,6 +619,7 @@ export class Agents {
   }
   fail(e) {
     const S = this.SDK;
+    if (e && e.relay) { this.failT = e.status === 429 ? 8 : 6; this.status('Through the host: ' + e.message); return; }
     if (S && (e instanceof S.AuthenticationError || e instanceof S.PermissionDeniedError) && this.ownKey && PROXY_URL) {
       // Your key doesn't work: switch to the game's built-in server instead of going quiet.
       this.keyBad = true; this._c = null; this.failT = 0; this.ctx.toast('Your Claude key was rejected, so Rick and Morty use the game\'s built-in Claude.'); this.status('Your key was rejected; using the built-in server. Forget it or load a working key.');

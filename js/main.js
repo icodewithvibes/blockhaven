@@ -558,6 +558,9 @@ function onCustom(m, from) {
     case 'rmfx': if (here && Array.isArray(m.a)) agentFx(+m.a[0], +m.a[1], +m.a[2], String(m.k)); return true;
     case 'rmdo': if (m.to === net.myId) { agentDo(m.act, m.o || {}); return false; } return true;
     case 'rmhand': agents.onHand(m); return true;
+    // A friend's Rick / Morty thinking goes through the host's connection to Claude (schools block it), just between those two.
+    case 'rmcall': if (host) agents.onCall(m, from); return false;
+    case 'rmres': agents.onRes(m); return false;
     case 'rmst': agents.onState(m); return true;
     case 'summon': if (here && bosses.authority && ['golem', 'queen', 'doom'].includes(m.kind)) bosses.summon(m.kind, m.x | 0, m.y | 0, m.z | 0); return host && !(here && bosses.authority);
   }
@@ -1150,6 +1153,7 @@ const agents = new Agents({
   netSay: (id, text) => { if (net.online) net.sendCustom({ t: 'rmsay', id, text }); },
   netLog: (who, text) => { if (net.online) net.sendCustom({ t: 'rmlog', who, text }); },
   netSend: m => { if (net.online) net.sendCustom(m); },
+  netTo: (id, m) => { if (net.online) net.sendTo(id, m); },
   isHost: () => net.role === 'host', isLead: () => !!G.lead && !!G.world && G.state !== 'title', myId: () => net.myId,
   worldOf: id => (id === 'me' ? G.dim : (G.remotes.get(id) || {}).dim || null),
   worldHasPlayers: w => G.dim === w || [...G.remotes.values()].some(r => r.dim === w),
@@ -1581,6 +1585,7 @@ function toast(msg) { const t = $('toast'); t.textContent = msg; t.style.opacity
 function addChat(name, text) {
   const d = document.createElement('div');
   if (name) d.textContent = `<${name}> ${text}`; else { d.textContent = text; d.className = 'sys'; }
+  if (name) agents.overhear(name, String(text)); // Rick and Morty read the chat too
   const log = $('chatLog'); log.appendChild(d);
   while (log.children.length > 10) log.firstChild.remove();
   setTimeout(() => (d.style.opacity = 0), 9000);
