@@ -104,8 +104,8 @@ export class Net {
         const players = [{ id: 'host', ...this.h.getProfile(), st: this.h.getState() }];
         for (const [cid, c] of this.clients) players.push({ id: cid, name: c.name, skin: c.skin, slim: c.slim, st: c.st });
         conn.send({ t: 'welcome', id, seed: w.seed, mode: w.mode, time: w.time, players });
-        const edits = w.edits;
-        for (let i = 0; i < edits.length; i += 4000) conn.send({ t: 'edits', e: edits.slice(i, i + 4000) });
+        // Block edits for every world (Earth and each planet), so whoever flies anywhere already has them.
+        for (const [d, edits] of Object.entries(w.dims || { earth: w.edits })) for (let i = 0; i < edits.length; i += 4000) conn.send({ t: 'edits', d, e: edits.slice(i, i + 4000) });
         conn.send({ t: 'ready' });
         this.clients.set(id, info);
         this.h.addRemote(id, name, info.skin, info.slim);
@@ -120,8 +120,8 @@ export class Net {
         this.broadcastState({ t: 'state', id, s: m.s }, id);
         break;
       }
-      case 'block':
-        if (this.h.applyBlock(m.x, m.y, m.z, m.b)) this.broadcast({ t: 'block', x: m.x, y: m.y, z: m.z, b: m.b }, id);
+      case 'block': // m.d: which world it happened in (the host stores edits for worlds it isn't in)
+        if (this.h.applyBlock(m.x, m.y, m.z, m.b, m.d)) this.broadcast({ t: 'block', x: m.x, y: m.y, z: m.z, b: m.b, d: m.d }, id);
         break;
       case 'chat': {
         const c = this.clients.get(id); if (!c) return;
@@ -174,12 +174,12 @@ export class Net {
   onClientData(m) {
     switch (m.t) {
       case 'welcome': this.h.onWelcome(m); break;
-      case 'edits': this.h.onEdits(m.e); break;
+      case 'edits': this.h.onEdits(m.e, m.d || 'earth'); break;
       case 'ready': this.h.onReady(); break;
       case 'join': this.h.addRemote(m.id, m.name, m.skin, m.slim); this.h.chat(null, `${m.name} joined the game`); break;
       case 'leave': this.h.removeRemote(m.id); break;
       case 'state': this.h.remoteState(m.id, m.s); break;
-      case 'block': this.h.applyBlock(m.x, m.y, m.z, m.b); break;
+      case 'block': this.h.applyBlock(m.x, m.y, m.z, m.b, m.d); break;
       case 'chat': this.h.chat(m.name, m.text); break;
       case 'skin': this.h.remoteSkin(m.id, m.skin, m.slim); break;
       case 'time': this.h.setTime(m.v); break;
@@ -188,7 +188,7 @@ export class Net {
   }
 
   sendBlock(x, y, z, b) {
-    const m = { t: 'block', x, y, z, b };
+    const m = { t: 'block', x, y, z, b, d: this.h.dim() };
     if (this.role === 'host') this.broadcast(m);
     else if (this.role === 'client' && this.hostConn.open) this.hostConn.send(m);
   }
@@ -214,7 +214,9 @@ export class Net {
     if (this.role === 'host' && this.timeT > 3) { this.timeT = 0; this.broadcast({ t: 'time', v: this.h.getWorldTime() }); }
   }
 
+  // Every message says which world (wd) its sender is in; receivers ignore world-local ones from other worlds.
   sendCustom(m) {
+    if (!m.wd) m = { ...m, wd: this.h.dim() };
     if (this.role === 'host') this.broadcast({ ...m, from: 'host' });
     else if (this.role === 'client' && this.hostConn && this.hostConn.open) this.hostConn.send(m);
   }

@@ -270,7 +270,7 @@ const bosses = new BossManager(scene, {
   say: text => { bossSay(text); net.sendCustom({ t: 'say', text }); },
   shake: a => powerCtx.shake(a),
   setBlock: (x, y, z, id) => powerCtx.setBlock(x, y, z, id),
-  net: m => { if (net.online && net.role === 'host') net.broadcast(m); },
+  net: m => leadSend(m),
   hurtPlayer: (p, n, from, knock) => {
     if (p.id === 'me') hurtLocal(n, from, knock);
     else net.sendCustom({ t: 'phurt', to: p.id, n, f: from ? [from.x, from.y, from.z] : null, k: knock });
@@ -431,12 +431,13 @@ async function initSkin() {
 
 // ---------------- Networking ----------------
 const net = new Net({
-  getWorldInfo: () => ({ seed: G.seed, mode: G.mode, time: G.time, edits: G.world ? G.world.serializeEdits() : [] }),
+  getWorldInfo: () => { const dims = { ...(G.dimEdits || {}) }; if (G.world) dims[G.dim] = G.world.serializeEdits(); delete dims.space; return { seed: G.seed, mode: G.mode, time: G.time, edits: dims.earth || [], dims }; },
+  dim: () => G.dim || 'earth',
   getProfile: () => ({ name: settings.name, skin: mySkin.dataURL, slim: mySkin.slim }),
   getState: () => {
     const p = G.player;
     const s = { p: [+p.pos.x.toFixed(2), +p.pos.y.toFixed(2), +p.pos.z.toFixed(2)], y: +p.yaw.toFixed(3), pi: +p.pitch.toFixed(3), sn: p.sneak ? 1 : 0, sw: G.swingCount,
-      tk: powers.trailKind(p), po: G.riding ? 'sit' : combat.pose() || emotes.pose() || powers.pose(p), pr: powers.prop(), ar: arena.netState(), mk: G.mask ? 1 : 0, c: myColor().map(v => +v.toFixed(2)), h: heldItemId(), sz: +((p.sizeMul || 1) * (powers.formScale || 1)).toFixed(2) };
+      tk: powers.trailKind(p), po: G.riding ? 'sit' : combat.pose() || emotes.pose() || powers.pose(p), pr: powers.prop(), ar: arena.netState(), mk: G.mask ? 1 : 0, c: myColor().map(v => +v.toFixed(2)), h: heldItemId(), sz: +((p.sizeMul || 1) * (powers.formScale || 1)).toFixed(2), d: G.dim, ld: G.lead ? 1 : 0 };
     if (G.riding) { const m = G.riding; s.rd = [m.id, +m.pos.x.toFixed(2), +m.pos.y.toFixed(2), +m.pos.z.toFixed(2), +m.yaw.toFixed(2)]; }
     return s;
   },
@@ -446,6 +447,11 @@ const net = new Net({
   addRemote, removeRemote,
   remoteState: (id, s) => {
     const r = G.remotes.get(id); if (!r || !s || !s.p) return;
+    // Which world they're in. Players in other worlds are hidden (parked out of sight) and skipped by everything else.
+    const d = s.d || 'earth'; r.ld = !!s.ld;
+    if (r.dim !== d) { const was = r.dim; r.dim = d; if (was && G.state !== 'title') addChat(null, `${r.name} ${d === 'earth' ? 'is back on Earth' : d === 'space' ? 'flew out into space' : 'landed on ' + (DIM_NAMES[d] || d)}`); }
+    if (d !== G.dim) { hideRemote(r); if (mobs.authority) for (const m of mobs.mobs.values()) if (m.rider === id) m.rider = null; return; }
+    r.model.root.visible = true;
     r.t.set(s.p[0], s.p[1], s.p[2]); r.yaw = s.y; r.pitch = s.pi; r.sneak = !!s.sn;
     if (s.sw !== r.sw) { r.sw = s.sw; r.swingNow = true; }
     if (!r.seen) { r.pos.copy(r.t); r.seen = true; }
@@ -457,23 +463,24 @@ const net = new Net({
     else if (mobs.authority) for (const m of mobs.mobs.values()) if (m.rider === id) m.rider = null;
   },
   remoteSkin: (id, skin, slim) => { const r = G.remotes.get(id); if (r) applyRemoteSkin(r, skin, slim); },
-  applyBlock: (x, y, z, b) => {
+  applyBlock: (x, y, z, b, d) => {
     if (!G.world || ![x, y, z, b].every(Number.isInteger) || b < 0 || !(b === 0 || BLOCKS[b])) return false;
+    if (d && d !== G.dim) { if (d !== 'space') (G.dimEdits[d] ||= []).push(x, y, z, b); return true; } // another world: kept for when you go there
     const old = G.world.getBlock(x, y, z);
     G.world.setBlock(x, y, z, b);
     if (b === 0 && old) spawnBreak(x, y, z, old);
     return true;
   },
   chat: (name, text) => addChat(name, text),
-  onWelcome: m => { G.pendingWelcome = m; G.pendingEdits = []; clearRemotes(); for (const p of m.players) { addRemote(p.id, p.name, p.skin, p.slim); if (p.st) net.h.remoteState(p.id, p.st); } },
-  onEdits: e => { G.pendingEdits.push(...e); },
+  onWelcome: m => { G.pendingWelcome = m; G.pendingEdits = {}; G.dim = 'earth'; clearRemotes(); for (const p of m.players) { addRemote(p.id, p.name, p.skin, p.slim); if (p.st) net.h.remoteState(p.id, p.st); } },
+  onEdits: (e, d) => { const l = G.pendingEdits[d] ||= []; for (const v of e) l.push(v); },
   onReady: () => {
     const m = G.pendingWelcome; if (!m) return;
     G.isClient = true;
-    startWorld({ seed: m.seed, mode: m.mode, time: m.time, edits: G.pendingEdits, inv: null, player: null });
-    // Join right next to whoever is hosting, not at the far-off world spawn.
-    const h = G.remotes.get('host'); if (h && h.seen && h.t.y > 0) { G.player.pos.set(h.t.x + 2, h.t.y, h.t.z + 2); G.needSpawn = true; G.spawnNearHost = true; }
-    G.pendingEdits = [];
+    startWorld({ seed: m.seed, mode: m.mode, time: m.time, edits: G.pendingEdits.earth || [], dims: G.pendingEdits, inv: null, player: null });
+    // Join right next to whoever is hosting, not at the far-off world spawn (you always start on Earth).
+    const h = G.remotes.get('host'); if (h && h.seen && h.dim === 'earth' && h.t.y > 0) { G.player.pos.set(h.t.x + 2, h.t.y, h.t.z + 2); G.needSpawn = true; G.spawnNearHost = true; }
+    G.pendingEdits = {};
   },
   onDisconnect: reason => { toast(reason); quitToTitle(false); },
 });
@@ -486,31 +493,59 @@ function addRemote(id, name, skin, slim) {
   G.remotes.set(id, r);
   if (skin) applyRemoteSkin(r, skin, slim);
 }
+function hideRemote(r) { r.seen = false; r.t.set(0, -100, 0); r.pos.copy(r.t); r.tv = null; r.lastT = 0; r.ar = null; r.model.root.visible = false; r.model.root.position.copy(r.pos); }
+// ---- Worlds in multiplayer ----
+// Everyone can be in a different world (Earth, space, a planet). In each world one player runs the mobs and bosses
+// and sends snapshots to the others there: the host whenever it's in that world, otherwise the client with the
+// lowest id. That player's state says ld:1. A newcomer listens for a moment before taking over, so it keeps the
+// mobs it already got from the old leader instead of starting the world over.
+const leadRank = id => (id === 'host' ? '' : id);
+function updateLead(dt) {
+  if (!net.online || !G.world || G.state === 'title') return;
+  G.dimT = (G.dimT || 0) + dt;
+  const me = leadRank(net.myId), peers = [...G.remotes.values()].filter(r => r.dim === G.dim);
+  let lead;
+  if (net.role === 'host') lead = !!G.lead || G.dimT > 0.8 || !peers.length;
+  else if (G.lead) lead = !peers.some(r => r.ld && leadRank(r.id) < me);
+  else lead = G.dimT > 0.8 && !peers.some(r => r.ld || leadRank(r.id) < me);
+  if (lead !== !!G.lead) setLead(lead);
+}
+function setLead(on) {
+  G.lead = on; mobs.authority = on; bosses.authority = on;
+  // Taking over: villagers and aliens copied from snapshots don't know who they are (no name or id), so drop them
+  // and the world puts the real ones back right away. Rick and Morty are the host's, so a client drops those too.
+  if (on) for (const m of [...mobs.mobs.values()]) if ((m.info.npc && (!m.vid || m.vid === 'alien')) || (m.rm && net.role === 'client' && G.dim !== 'rick')) mobs.remove(m);
+}
+// Leader → everyone in the same world (a client's goes through the host, which passes it on).
+function leadSend(m) { if (!net.online || !G.lead) return; m.wd = G.dim; if (net.role === 'host') net.broadcast({ ...m, from: 'host' }); else net.sendCustom(m); }
 function removeRemote(id) { const r = G.remotes.get(id); if (!r) return; arena.removeRemote(id); scene.remove(r.model.root); afterImages.disposeFor(r.model); if (r.trail) r.trail.dispose(); r.model.dispose(); G.remotes.delete(id); }
 
 // Messages for effects, animals and item drops.
+// m.wd is the sender's world: effects, drops, mobs and bosses only count for players in that same world.
+// The host passes on (returns true) whatever it can't handle itself, so the leader of another world gets it.
 function onCustom(m, from) {
+  const here = !m.wd || m.wd === G.dim, mine = here && mobs.authority, host = net.role === 'host';
   switch (m.t) {
-    case 'fx': playRemoteFx(m); return true;
-    case 'pvp': return arena.onMsg(m, from);
-    case 'drop': { const d = m.d; if (d && !mobs.drops.has(d.id)) mobs.createDrop(d.id, d.item, d.count, d.x, d.y, d.z, d.v, d.extra); return true; }
-    case 'pickup': mobs.removeDrop(m.id); return true;
-    case 'mobs': if (!mobs.authority) mobs.applySnapshot(m.l); return false;
-    case 'mobact': { const mob = mobs.mobs.get(m.id); if (mob && mobs.authority) mobAct(mob, m.act, m.o || {}, from); return false; }
-    case 'mobspawn': if (mobs.authority) mobs.hatchAt(m.x, m.y, m.z, m.type, !!m.baby); return false;
-    case 'boss': if (!bosses.authority && Array.isArray(m.l)) bosses.applySnapshot(m.l); return false;
-    case 'bossact': { const b = bosses.list.get(m.id); if (b && bosses.authority) bossAct(b, m.act, m.o || {}); return false; }
-    case 'phurt': if (net.online && m.to === net.myId) { hurtLocal(+m.n || 1, Array.isArray(m.f) ? new THREE.Vector3(...m.f) : null, +m.k || 0); return false; } return true;
-    case 'say': if (typeof m.text === 'string') bossSay(m.text.slice(0, 200)); return true;
+    case 'fx': if (here) playRemoteFx(m); return true;
+    case 'pvp': return here ? arena.onMsg(m, from) : true;
+    case 'drop': { const d = m.d; if (d && here && !mobs.drops.has(d.id)) mobs.createDrop(d.id, d.item, d.count, d.x, d.y, d.z, d.v, d.extra); return true; }
+    case 'pickup': if (here) mobs.removeDrop(m.id); return true;
+    case 'mobs': if (here && !mobs.authority) mobs.applySnapshot(m.l); return host;
+    case 'mobact': { const mob = mobs.mobs.get(m.id); if (mob && mine) mobAct(mob, m.act, m.o || {}, from); return host && !mine; }
+    case 'mobspawn': if (mine) mobs.hatchAt(m.x, m.y, m.z, m.type, !!m.baby); return host && !mine;
+    case 'boss': if (here && !bosses.authority && Array.isArray(m.l)) bosses.applySnapshot(m.l); return host;
+    case 'bossact': { const b = bosses.list.get(m.id); if (b && here && bosses.authority) bossAct(b, m.act, m.o || {}); return host && !(here && bosses.authority); }
+    case 'phurt': if (net.online && m.to === net.myId) { if (here) hurtLocal(+m.n || 1, Array.isArray(m.f) ? new THREE.Vector3(...m.f) : null, +m.k || 0); return false; } return true;
+    case 'say': if (here && typeof m.text === 'string') bossSay(m.text.slice(0, 200)); return true;
     case 'bossdown': onBossDown(m.type); return true;
     // Rick & Morty in multiplayer: the host runs them; everyone else talks to them through the host.
     case 'rmtalk': if (net.role === 'host' && typeof m.text === 'string') { const r = G.remotes.get(from); agents.playerSays(m.text.slice(0, 300), m.to, { id: from, name: r ? r.name : 'Player' }); } return false;
     case 'rmhurt': if (net.role === 'host') { const a = agents.agents[m.rm], mob = a && a.mob(), r = G.remotes.get(from); if (mob) agents.hurt(mob, { id: from, name: r ? r.name : 'Player' }); } return false;
-    case 'rmsay': if (net.role === 'client' && typeof m.text === 'string') { const mob = mobs.mobs.get(m.id); if (mob) { say(mob, m.text.slice(0, 240)); mob.talkT = 1.5 + m.text.length * 0.04; } } return false;
+    case 'rmsay': if (net.role === 'client' && here && typeof m.text === 'string') { const mob = mobs.mobs.get(m.id); if (mob) { say(mob, m.text.slice(0, 240)); mob.talkT = 1.5 + m.text.length * 0.04; } } return false;
     case 'rmlog': if (net.role === 'client') agents.log(String(m.who).slice(0, 20), String(m.text).slice(0, 300)); return false;
-    case 'rmfx': if (net.role === 'client' && Array.isArray(m.a)) agentFx(+m.a[0], +m.a[1], +m.a[2], String(m.k)); return false;
+    case 'rmfx': if (net.role === 'client' && here && Array.isArray(m.a)) agentFx(+m.a[0], +m.a[1], +m.a[2], String(m.k)); return false;
     case 'rmdo': if (net.role === 'client' && m.to === net.myId) agentDo(m.act, m.o || {}); return false;
-    case 'summon': if (bosses.authority && ['golem', 'queen', 'doom'].includes(m.kind)) bosses.summon(m.kind, m.x | 0, m.y | 0, m.z | 0); return false;
+    case 'summon': if (here && bosses.authority && ['golem', 'queen', 'doom'].includes(m.kind)) bosses.summon(m.kind, m.x | 0, m.y | 0, m.z | 0); return host && !(here && bosses.authority);
   }
   return false;
 }
@@ -616,7 +651,7 @@ function startWorld(o) {
   G.furnaces = new Map(o.furnaces || []); G.chests = new Map(o.chests || []); G.bed = o.bed || null;
   const p = G.player = new Player();
   p.onDamage = n => damage(n); p.onStep = () => stepSound();
-  mobs.clear(); mobs.authority = !G.isClient; G.riding = null;
+  mobs.clear(); mobs.authority = !G.isClient; G.lead = !G.isClient; G.dimT = 0; G.riding = null;
   bosses.clear(); bosses.authority = !G.isClient; watchers.clear(); clearOverlays();
   G.timeScale = 1; G.fovKick = 0; G.biome = ''; localModel.root.scale.setScalar(1);
   const dp = doomPos(G.seed); beacon.position.set(dp.x + 0.5, 140, dp.z + 0.5); beacon.visible = true;
@@ -1036,13 +1071,11 @@ function describeSpot(kind, pid = 'me') {
   return `${kind.replace(/_/g, ' ')} at x ${t.x}, z ${t.z} on Earth: ${Math.round(d)} blocks ${dir} of ${G.dim === 'earth' ? 'the player' : 'where the player left Earth'}${G.dim === 'earth' ? '' : ' (the player is not on Earth now)'}. North is -z. They can also /tp ${t.x} 80 ${t.z} in Creative.`;
 }
 function travelTo(place) {
-  // Within Earth it's a straight teleport (works in multiplayer too); other worlds swap the world (single-player only).
+  // Within Earth it's a straight teleport; other worlds swap the world (in multiplayer too: each player can be in a different world).
   const land = (dim, x, z, msg) => {
     if (dim === 'earth' && G.dim === 'earth') { const p = G.player; p.pos.set(x + 0.5, 75, z + 0.5); p.vel.set(0, 0, 0); p.maxFallY = null; agentFx(p.pos.x, p.pos.y, p.pos.z, 'portal'); G.needSpawn = true; G.state = 'loading'; showScreen('scrLoading'); $('loadingText').textContent = msg; $('hud').classList.add('hidden'); return 'ok'; }
-    if (net.online) return 'error: space travel is single-player only, so in multiplayer portals only go to places on Earth';
     return switchDim(dim, new THREE.Vector3(x + 0.5, 70, z + 0.5), { ground: true, msg }) ? 'ok' : 'error: the portal fizzled';
   };
-  if (net.online && G.dim !== 'earth') return 'error: in multiplayer everyone is on Earth';
   let r;
   if (place === 'earth') { if (G.dim === 'earth') return 'the player is already on Earth.'; returnEarth(); return 'the player is falling back to Earth where they left.'; }
   if (place === 'garage') {
@@ -1975,6 +2008,7 @@ function updateParticles(dt) {
 
 function updateRemotes(dt) {
   for (const r of G.remotes.values()) {
+    if (r.dim && r.dim !== G.dim) continue; // in another world
     const before = r.pos.clone();
     // Aim slightly ahead along the last known velocity so fast heroes don't trail behind their real spot.
     const ahead = r.tv && r.lastT ? Math.min(0.12, (performance.now() - r.lastT) / 1000) : 0;
@@ -2077,7 +2111,8 @@ function frame(now) {
     watchers.update(dt, camera, dayAmount() < 0.2 && G.state === 'playing' && G.dim === 'earth');
     nightLife.update(dt, camera, dayAmount(), G.state === 'playing' && G.dim === 'earth' && !G.player.headInWater);
     if (G.state === 'playing') { renderAbilities(dt); renderBossBar(); updateBiome(dt); }
-    if (net.role === 'host') { G.mobNetT = (G.mobNetT || 0) + dt; if (G.mobNetT > 0.12) { G.mobNetT = 0; net.broadcast({ t: 'mobs', l: mobs.snapshot() }); } }
+    updateLead(dt);
+    if (G.lead && net.online) { G.mobNetT = (G.mobNetT || 0) + dt; if (G.mobNetT > 0.12) { G.mobNetT = 0; leadSend({ t: 'mobs', l: mobs.snapshot() }); } }
     if (G.inv.version !== hotVer) renderHotbar();
     renderHearts(false);
     heldT -= dt; if (heldT <= 0) $('heldName').style.opacity = 0;
@@ -2384,15 +2419,17 @@ const xenos = new Xenos(scene, { player: () => G.player, world: () => G.world, d
 window.__bh.voyage = voyage; window.__bh.xenos = xenos;
 function fadeFlash() { const f = $('fade'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go'); }
 function switchDim(dim, pos, o = {}) {
-  if (net.online) { if (!G.netSpaceWarn) { G.netSpaceWarn = true; toast('Space travel is single-player only for now.'); } return false; }
   const p = G.player, from = G.dim;
+  // Online: someone already in that world runs its mobs, so wait for theirs; an empty world is yours to run.
+  const others = net.online && [...G.remotes.values()].some(r => r.dim === dim);
   G.dimEdits[from] = G.world.serializeEdits();
   if (from === 'earth') { G.dimMobs.earth = mobs.serialize(); G.earthPos = { x: p.pos.x, z: p.pos.z }; }
   talk.close(); mobs.clear(); bosses.clear(); watchers.clear(); G.riding = null; G.mining = null;
   G.world.dispose();
   G.dim = dim;
   G.world = new World(G.seed, scene, mats, dim); G.world.renderDist = settings.renderDist; G.world.loadEdits(G.dimEdits[dim]);
-  if (dim === 'earth' && G.dimMobs.earth) mobs.load(G.dimMobs.earth);
+  if (net.online) { setLead(!others); G.dimT = 0; for (const r of G.remotes.values()) if (r.dim !== dim) hideRemote(r); else r.model.root.visible = true; }
+  if (dim === 'earth' && G.dimMobs.earth && !others) mobs.load(G.dimMobs.earth);
   p.pos.copy(pos); p.vel.set(0, 0, 0); p.maxFallY = null; p.gravMul = GRAVITY[dim] ?? 1;
   beacon.visible = dim === 'earth'; G.biome = ''; G.transT = 2; G.alt = 0;
   fadeFlash(); saveSoon();

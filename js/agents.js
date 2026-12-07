@@ -156,7 +156,7 @@ const TOOLS = [
   { name: 'give_player', description: 'Hand the player any block or item in the game from your stash (tools like diamond_pickaxe, food, materials, rocket_fuel, building blocks...). Short cooldown. Boss trophies can only be earned.', input_schema: obj({ item: str('Item or block name, e.g. "iron_sword", "rocket_fuel", "oak_planks", "torch", "golden_apple".'), count: num('How many, 1 to 64.') }) },
   { name: 'place_blocks', description: 'Fill a box of blocks between two corners (inclusive), e.g. walls, floors, towers, statues. Up to 400 blocks per call, within 48 blocks of you. Use "air" to clear or dig. Never fills the space the player is standing in.', input_schema: obj({ block: str('Any block name in the game, e.g. "stone_bricks", "glass", "oak_planks", "glow", "air".'), x1: num('x1'), y1: num('y1'), z1: num('z1'), x2: num('x2'), y2: num('y2'), z2: num('z2') }) },
   { name: 'build', description: 'Build a whole finished structure in one go at a spot on the ground (x, z is its front-center / start). house: walls, floor, roof, windows, door. tower: tall square tower with battlements. pyramid. bridge: goes forward in the facing direction (over water or gaps) at the start ground height. wall. platform: a floor raised to height. stairs: climb height blocks in the facing direction.', input_schema: obj({ kind: en(BUILDS, 'What to build.'), x: num('x'), z: num('z'), size: num('Width (house/tower/pyramid/platform 3 to 21) or length (bridge/wall 3 to 48).'), height: num('Height (walls/tower/stairs/platform), 2 to 30.'), block: str('Main block, e.g. "stone_bricks", "oak_planks", "sandstone", "bricks".'), facing: en(Object.keys(FACING), 'Which way the door / bridge / stairs face.') }) },
-  { name: 'take_player_to', description: 'Open a portal and bring the player somewhere: a real place in their Earth world (found for them), another planet, or back home. bring: "me" (you come along and follow them), "both" (Rick and Morty come), "nobody".', input_schema: obj({ place: en(Object.keys(TRAVEL), Object.entries(TRAVEL).map(([k, v]) => `${k}: ${v}`).join('; ')), bring: en(['me', 'both', 'nobody'], 'Who of you two comes along (single-player; in multiplayer you always stay with the group).'), who: en(['player', 'everyone'], 'Move just the player you are talking to, or every player (multiplayer).') }) },
+  { name: 'take_player_to', description: 'Open a portal and bring the player somewhere: a real place in their Earth world (found for them), another planet, or back home. bring: "me" (you come along and follow them), "both" (Rick and Morty come), "nobody".', input_schema: obj({ place: en(Object.keys(TRAVEL), Object.entries(TRAVEL).map(([k, v]) => `${k}: ${v}`).join('; ')), bring: en(['me', 'both', 'nobody'], 'Who of you two comes along (single-player; in multiplayer you always stay with the host).'), who: en(['player', 'everyone'], 'Move just the player you are talking to, or every player (multiplayer).') }) },
   { name: 'find_place', description: "Find the nearest place of a kind in the player's Earth world: its coordinates, distance and compass direction from the player. Use it to give directions.", input_schema: obj({ place: en(Object.keys(EARTH_SPOTS), 'What to find.') }) },
   { name: 'go_home', description: "Portal yourself back home to your garage on Junkhalo (stop travelling with the player).", input_schema: obj({}) },
   { name: 'game_guide', description: "Read a page of the game's official guide (exact controls, hero powers, journey steps, bosses, survival, villagers, secrets).", input_schema: obj({ topic: en(GUIDE_TOPICS, 'Which page.') }) },
@@ -329,7 +329,6 @@ class Agent {
       }
       case 'portal_player': {
         const p = this.fp(); if (!p) return 'the player is not here';
-        if (ctx.online() && a.destination !== 'earth') return 'in multiplayer the portal only reaches places on Earth (use take_player_to); space travel is single-player only';
         const d = a.destination in PLACES ? a.destination : 'garage';
         ctx.portalFx(p.pos.x, p.pos.y, p.pos.z);
         setTimeout(() => ctx.act(p.id, 'travel', { place: d }), 700);
@@ -364,7 +363,6 @@ class Agent {
       case 'take_player_to': {
         const p = this.fp(); if (!p) return 'the player is not with you';
         if (!(a.place in TRAVEL)) return 'unknown place';
-        if (ctx.online() && !(a.place in EARTH_SPOTS)) return 'in multiplayer you can only portal players to places on Earth; space travel is single-player only';
         const bring = a.bring === 'both' ? ['rick', 'morty'] : a.bring === 'me' ? [this.id] : [];
         const who = a.who === 'everyone' ? ctx.players() : [p];
         let r = '';
@@ -372,12 +370,12 @@ class Agent {
         if (typeof r === 'string' && r.startsWith('error')) return r;
         if (!ctx.online()) { for (const k of bring) this.sys.companions.add(k); if (a.place === 'garage') this.sys.companions.clear(); this.sys.saveWith(); }
         ctx.portalFx(m.pos.x, m.pos.y, m.pos.z);
-        return `portal opened for ${who.map(q => q.name).join(', ')}. ${r || ''}${ctx.online() ? ' Rick and Morty portal after the player they are with.' : bring.length && a.place !== 'garage' ? ` ${bring.map(k => this.sys.agents[k].name).join(' and ')} will come out next to the player and follow them.` : ''}`;
+        return `portal opened for ${who.map(q => q.name).join(', ')}. ${r || ''}${ctx.online() ? ' In multiplayer Rick and Morty stay in whatever world the host is in.' : bring.length && a.place !== 'garage' ? ` ${bring.map(k => this.sys.agents[k].name).join(' and ')} will come out next to the player and follow them.` : ''}`;
       }
       case 'find_place': { const p = this.fp(); const r = ctx.findPlace(a.place, p && p.id); return r || 'none found within range of the player; they need to explore further'; }
       case 'go_home': {
         if (this.sys.home()) return 'you are already home';
-        if (ctx.online()) return 'in multiplayer you stay on Earth with the group (space travel is single-player only)';
+        if (ctx.online()) return 'in multiplayer you stay with the host, in whatever world they are in';
         this.sys.companions.delete(this.id); this.sys.saveWith(); ctx.portalFx(m.pos.x, m.pos.y, m.pos.z); await sleep(300); ctx.removeMob(m);
         return 'you portaled home to the garage';
       }
@@ -459,7 +457,7 @@ export class Agents {
   home() { return this.ctx.dim() === 'rick'; }
   saveWith() { localStorage.setItem(WITH, JSON.stringify([...this.companions])); }
   // Rick and/or Morty travelling with the player: they appear next to them in whatever world they're in.
-  // In multiplayer (no space travel) they always come down to Earth to hang out with the group.
+  // In multiplayer they're run by the host and always stay in the host's world (players can be in different worlds).
   with(id) { return this.ctx.online() || this.companions.has(id); }
   companionSpots(dim, pl) {
     if (dim === 'rick' || dim === 'space' || !pl.length || !this.ctx.isAuthority()) return [];
