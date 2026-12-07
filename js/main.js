@@ -9,7 +9,8 @@ import { Inventory } from './inventory.js';
 import { RECIPES, matchRecipe, fitsGrid, ingredients, SMELT, FUEL, SMELT_TIME } from './craft.js';
 import { Net } from './net.js';
 import { settings, saveSettings } from './settings.js';
-import { playSound, playTone, setVolume, resumeAudio } from './audio.js';
+import { playSound, playTone, setVolume, resumeAudio, sfx } from './audio.js';
+import { Soundscape } from './soundscape.js';
 import { hashStr } from './noise.js';
 import { ITEMS, ITEM_LIST, EGG, isItem, nameOf, addItemIcons, IT, maxStack } from './items.js';
 import { Survival, HUD_ICONS, FOOD_MAX, AIR_MAX } from './survival.js';
@@ -308,11 +309,12 @@ const rift = new DomainRift(scene, {
   countItem: id => G.inv.count(id), takeItem: (id, n) => G.inv.remove(id, n), mode: () => G.mode, online: () => net.online,
 });
 const nightLife = new Ambient(scene, { world: () => G.world });   // fireflies + shooting stars at night
+const soundscape = new Soundscape({ G: () => G, camera, day: () => dayAmount(), playing: () => G.state === 'playing' });   // ambience + jump/land/splash sounds
 function bossSay(text) { addChat(null, text); toast(text); }
 function onBossDown(type) {
   rift.bossDown(type);
   journey.bossDown(type);
-  playTone(392, 0.25, 'square', 0.07); setTimeout(() => playTone(523, 0.25, 'square', 0.07), 220); setTimeout(() => playTone(784, 0.6, 'square', 0.07), 440);
+  sfx('boss_defeat'); setTimeout(() => sfx('quest_big'), 1900);
   if (type === 'doom') setTimeout(() => bossSay('★ You defeated DOOM! Latveria is free. Grab his mask — you earned it. ★'), 2500);
 }
 // Damage from bosses (and other players' bosses) with knockback; powers can block or soften it.
@@ -325,7 +327,7 @@ function hurtLocal(n, from, knock) {
   if (n <= 0) return;
   powerCtx.shake(Math.min(0.6, n * 0.08));
   if (G.mode === 'survival') { damage(n); const hp = Math.round(G.player.health ?? 20); reportEvent(`${settings.name || 'The player'} got hit${from ? ' by something' : ''} and is at ${hp}/20 health${hp <= 8 ? ' (in danger!)' : ''}`, hp <= 8); }
-  else { const h = $('hurt'); h.style.opacity = 1; setTimeout(() => (h.style.opacity = 0), 150); playTone(180, 0.15, 'sawtooth', 0.08); }
+  else { const h = $('hurt'); h.style.opacity = 1; setTimeout(() => (h.style.opacity = 0), 150); sfx('hurt'); }
 }
 // ---------------- Doom's Mask ----------------
 // Wear it (use it while holding it) for 40% less damage from attacks; whoever hits you gets zapped by green
@@ -393,7 +395,7 @@ function lootChest(x, y, z) {
     names.push((it.count > 1 ? it.count + '× ' : '') + nameOf(it.id));
   }
   fx.burst(x + 0.5, y + 0.8, z + 0.5, [[1, 0.85, 0.2], [1, 1, 0.7]], 26, 4, { grav: 5, life: 0.8 });
-  playTone(660, 0.1, 'square', 0.06); setTimeout(() => playTone(990, 0.18, 'square', 0.06), 110);
+  sfx('chest_open', { at: [x + 0.5, y + 0.5, z + 0.5] }); sfx('quest_done', { delay: 0.3, vol: 0.7 });
   toast('Treasure! ' + (names.join(', ') || 'Empty...'));
   if (loot.some(l => l.id === ITEM_DOOM_SHARD)) setTimeout(() => toast(`A Doom Shard pulses green... (${G.inv.count(ITEM_DOOM_SHARD)}/3) Follow the green light in the sky.`), 2700);
 }
@@ -838,7 +840,7 @@ function useBlock(hit) {
   if (cells.some(([a, b, c, n]) => SOLID[n] && someoneIn(a, b, c))) return;
   for (const [a, b, c, n] of cells) powerCtx.setBlock(a, b, c, n);
   const opening = !SOLID[cells[0][3]];
-  playSound('wood', 'place'); playTone(opening ? 150 : 110, 0.09, 'triangle', 0.05);
+  sfx(opening ? 'door_open' : 'door_close', { at: [x + 0.5, y + 0.5, z + 0.5] });
 }
 // Sleep (at night only): skips to morning and makes this bed your spawn point.
 function sleepIn(x, y, z) {
@@ -973,8 +975,8 @@ function updateInteraction(dt) {
     if (surv.canEat(selId)) {
       G.eatT = (G.eatT || 0) + dt; G.eating = true;
       if (Math.random() < dt * 14) { const h = powerCtx.handPos(), c = new THREE.Color(ITEMS[selId].colors[0]); fx.burst(h.x, h.y + 0.1, h.z, [c.r, c.g, c.b], 2, 1.6, { glow: false, grav: 12, life: 0.4 }); }
-      G.eatSndT = (G.eatSndT || 0) - dt; if (G.eatSndT <= 0) { G.eatSndT = 0.22; playTone(180 + Math.random() * 120, 0.05, 'square', 0.04); }
-      if (G.eatT >= 1.4) { surv.eat(selId); G.inv.consumeSelected(); G.eatT = 0; G.placeCD = 0.35; playTone(520, 0.12, 'triangle', 0.06); setTimeout(() => playTone(700, 0.1, 'triangle', 0.05), 90); }
+      G.eatSndT = (G.eatSndT || 0) - dt; if (G.eatSndT <= 0) { G.eatSndT = 0.22; sfx('eat'); }
+      if (G.eatT >= 1.4) { surv.eat(selId); G.inv.consumeSelected(); G.eatT = 0; G.placeCD = 0.35; sfx('eat_done'); }
     } else if (G.placeCD <= 0) { G.placeCD = 1; toast('You\'re not hungry'); }
     return;
   }
@@ -1028,13 +1030,13 @@ function updateInteraction(dt) {
 function damage(n) {
   if (G.mode !== 'survival' || G.state !== 'playing') return;
   const p = G.player; p.health = Math.max(0, p.health - Math.max(1, Math.round(n)));
-  playTone(180, 0.15, 'sawtooth', 0.12);
+  sfx('hurt');
   const h = $('hurt'); h.style.opacity = 1; setTimeout(() => (h.style.opacity = 0), 150);
   if (p.health <= 0) die();
 }
 function die() {
   reportEvent(`${settings.name || 'The player'} just died (${G.deathWhy || 'killed'}) and is respawning`, true);
-  G.state = 'dead'; G.expectUnlock = true; document.exitPointerLock();
+  G.state = 'dead'; G.expectUnlock = true; document.exitPointerLock(); sfx('death');
   if (G.mode === 'survival') {
     const p = G.player;
     for (let i = 0; i < 36; i++) { const s = G.inv.slots[i]; if (s) mobs.dropItem(s.id, s.count, p.pos.x + (Math.random() - 0.5), p.pos.y + 1, p.pos.z + (Math.random() - 0.5), true); G.inv.slots[i] = null; }
@@ -1109,9 +1111,9 @@ function agentFx(x, y, z, kind) {
   if (kind === 'portal') try { pgun.blink(x, y, z); } catch { } // a real swirling portal opens (once the gun exists)
   const C = { sparks: [1, 0.9, 0.4], smoke: [0.55, 0.55, 0.55], portal: [0.35, 1, 0.45], boom: [1, 0.55, 0.2], lightning: [0.7, 0.85, 1], heal: [1, 0.4, 0.6] }[kind] || [1, 1, 1];
   if (kind === 'portal') for (let i = 0; i < 36; i++) { const a = i / 36 * Math.PI * 2; fx.emit({ x: x + Math.cos(a) * 1.1, y: y + 1 + Math.sin(a) * 1.1, z, vx: -Math.cos(a) * 0.6, vy: -Math.sin(a) * 0.6, vz: 0, life: 0.9, color: C, grav: 0, drag: 0, glow: true }); }
-  else if (kind === 'lightning') { for (let i = 0; i < 40; i++) fx.emit({ x: x + (Math.random() - 0.5) * 0.4, y: y + i * 0.35, z: z + (Math.random() - 0.5) * 0.4, vx: 0, vy: 0, vz: 0, life: 0.35, color: C, grav: 0, drag: 0, glow: true }); fx.flash = Math.max(fx.flash || 0, 0.4); playTone(90, 0.4, 'sawtooth', 0.06); }
+  else if (kind === 'lightning') { for (let i = 0; i < 40; i++) fx.emit({ x: x + (Math.random() - 0.5) * 0.4, y: y + i * 0.35, z: z + (Math.random() - 0.5) * 0.4, vx: 0, vy: 0, vz: 0, life: 0.35, color: C, grav: 0, drag: 0, glow: true }); fx.flash = Math.max(fx.flash || 0, 0.4); }
   else fx.burst(x, y, z, C, kind === 'boom' ? 40 : 18, kind === 'boom' ? 7 : 3, { glow: kind !== 'smoke', grav: kind === 'smoke' ? -1 : 2, life: kind === 'smoke' ? 1.6 : 0.7 });
-  if (kind === 'boom') { playTone(70, 0.5, 'sawtooth', 0.08); powerCtx.shake(0.3); } else if (kind !== 'lightning') playTone(kind === 'portal' ? 420 : 900, 0.15, 'sine', 0.04);
+  if (kind === 'boom') { sfx('explosion', { at: [x, y, z], k: 0.7 }); powerCtx.shake(0.3); } else if (kind === 'lightning') sfx('thunder', { at: [x, y, z] }); else if (kind === 'portal') sfx('portal_open', { at: [x, y, z] }); else if (kind === 'heal') sfx('pw_heal', { at: [x, y, z] }); else sfx('zap', { at: [x, y, z], vol: 0.5 });
 }
 // Rick & Morty know the whole game: the Guide pages as plain text, real places in this world, and how to get there.
 const guideText = topic => { const k = Object.keys(GUIDE).find(n => n.toLowerCase().includes(String(topic).toLowerCase())) || 'Journey'; const d = document.createElement('div'); d.innerHTML = GUIDE[k](); for (const td of d.querySelectorAll('td')) td.append(' '); for (const b of d.querySelectorAll('h3,p,tr,div')) b.append('\n'); return d.textContent.replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim(); };
@@ -1499,7 +1501,7 @@ function togglePlaceMode() {
   G.placeMode = !G.placeMode; settings.placeMode = G.placeMode; saveSettings();
   G.mouseL = G.mouseR = false; renderModeTag();
   toast(G.placeMode ? 'Place mode: click to place blocks & use things (Z to switch back)' : 'Break mode: click to break & attack (Z to switch)');
-  playTone(G.placeMode ? 700 : 500, 0.06, 'square', 0.05);
+  sfx('select', { pitch: G.placeMode ? 1.2 : 0.9 });
 }
 function renderModeTag() { const t = $('modeTag'); t.textContent = G.placeMode ? '■ PLACE  [Z]' : '⛏ BREAK  [Z]'; t.classList.toggle('place', G.placeMode); }
 window.addEventListener('blur', () => { keys.clear(); G.mouseL = G.mouseR = false; });
@@ -1824,7 +1826,7 @@ function openInventory(n = 2, kind) {
   G.expectUnlock = true; document.exitPointerLock();
   gridW = n === 3 ? 3 : 2;
   station = kind === 'furnace' ? furnaceAtAim() : kind === 'chest' ? chestAtAim() : null;
-  showScreen('scrInv'); renderInventory();
+  showScreen('scrInv'); renderInventory(); if (!station || !station.chest) sfx('inv_open');
   if (G.mode === 'creative') setTimeout(() => $('cSearch').focus({ preventScroll: true }), 30);
 }
 function furnaceAtAim() {
@@ -1835,13 +1837,14 @@ function furnaceAtAim() {
 }
 function chestAtAim() {
   const hit = G.world.raycast(eyePos(tmpV), lookDir(dirV), 6); if (!hit || hit.id !== B.CHEST) return null;
-  playTone(240, 0.12, 'triangle', 0.05);
+  sfx('chest_open', { at: [hit.x + 0.5, hit.y + 0.5, hit.z + 0.5] });
   return { key: hit.x + ',' + hit.y + ',' + hit.z, chest: chestSlots(hit.x, hit.y, hit.z) };
 }
 function closeInventory(relock) {
   for (let i = 0; i < 9; i++) if (craftGrid[i]) { giveOrDrop(craftGrid[i]); craftGrid[i] = null; }
   if (cursorStack) { giveOrDrop(cursorStack); cursorStack = null; }
   $('cursorStack').classList.add('hidden');
+  sfx(station && station.chest ? 'chest_close' : 'inv_close');
   showScreen(null);
   if (relock) lockPointer(); else $('clickToPlay').classList.remove('hidden');
 }
@@ -1874,7 +1877,7 @@ function haveCount(opts) { let n = 0; for (const id of opts) n += G.inv.count(id
 function canMake(r) { return fitsGrid(r, gridW) && ingredients(r).every(([opts, n]) => haveCount(opts) >= n); }
 function doCraft(r) {
   for (let i = 0; i < gridW * gridW; i++) { const c = craftGrid[i]; if (c) { c.count--; if (c.count <= 0) craftGrid[i] = null; } }
-  playTone(520, 0.06, 'square', 0.05); setTimeout(() => playTone(780, 0.06, 'square', 0.04), 60);
+  sfx('craft');
 }
 function fillGridFor(r) {
   for (let i = 0; i < 9; i++) if (craftGrid[i]) { G.inv.add(craftGrid[i].id, craftGrid[i].count, craftGrid[i].dur); craftGrid[i] = null; }
@@ -2014,13 +2017,14 @@ function clickSlot(k, button, shift) {
 $('scrInv').addEventListener('contextmenu', e => e.preventDefault());
 $('scrInv').addEventListener('mousedown', e => {
   const inv = G.inv;
+  if (e.target.closest('.slot')) sfx('click');
   const tab = e.target.closest('[data-tab]');
-  if (tab) { cTab = tab.dataset.tab; $('cSearch').value = ''; renderCreative(); playTone(500, 0.04, 'square', 0.04); return; }
+  if (tab) { cTab = tab.dataset.tab; $('cSearch').value = ''; renderCreative(); sfx('select'); return; }
   const pal = e.target.closest('[data-pal]');
   if (pal) {
     const id = +pal.dataset.pal; let slot = inv.sel;
     if (e.shiftKey) { const j = inv.slots.slice(0, 9).findIndex(x => !x); if (j >= 0) slot = j; }
-    inv.slots[slot] = newStack(id, isTool(id) ? 1 : maxStack(id)); inv.touch(); playTone(660, 0.05, 'square', 0.05); renderInventory(); return;
+    inv.slots[slot] = newStack(id, isTool(id) ? 1 : maxStack(id)); inv.touch(); sfx('select'); renderInventory(); return;
   }
   const bk = e.target.closest('[data-book]');
   if (bk) {
@@ -2029,7 +2033,7 @@ $('scrInv').addEventListener('mousedown', e => {
     if (!canMake(r)) { toast('Missing: ' + ingredients(r).filter(([o, n]) => haveCount(o) < n).map(([o, n]) => (n - haveCount(o)) + '× ' + nameOf(o[0])).join(', ')); return; }
     if (station) return;
     fillGridFor(r); if (e.shiftKey) takeOutput(true);
-    playTone(600, 0.04, 'square', 0.04); renderInventory(); return;
+    sfx('select'); renderInventory(); return;
   }
   const sl = e.target.closest('[data-k]');
   if (!sl) return;
@@ -2046,7 +2050,7 @@ $('bookCan').addEventListener('change', e => { bookOnlyCan = e.target.checked; r
 // Hover an item in the index and press 1-9 to put it in that hotbar slot.
 document.addEventListener('keydown', e => {
   if ($('scrInv').classList.contains('hidden') || G.mode !== 'creative' || !hoverId || document.activeElement === $('cSearch')) return;
-  const n = +e.key; if (n >= 1 && n <= 9) { G.inv.slots[n - 1] = newStack(hoverId, isTool(hoverId) ? 1 : maxStack(hoverId)); G.inv.touch(); renderInventory(); playTone(660, 0.05, 'square', 0.05); }
+  const n = +e.key; if (n >= 1 && n <= 9) { G.inv.slots[n - 1] = newStack(hoverId, isTool(hoverId) ? 1 : maxStack(hoverId)); G.inv.touch(); renderInventory(); sfx('select'); }
 });
 function moveCursor(e) { const cs = $('cursorStack'); cs.style.left = e.clientX - 20 + 'px'; cs.style.top = e.clientY - 20 + 'px'; }
 document.addEventListener('mousemove', e => { if (cursorStack) moveCursor(e); });
@@ -2397,6 +2401,7 @@ function frame(now, bg) {
     bosses.update(dts); rift.update(dt);
     watchers.update(dt, camera, dayAmount() < 0.2 && G.state === 'playing' && G.dim === 'earth');
     nightLife.update(dt, camera, dayAmount(), G.state === 'playing' && G.dim === 'earth' && !G.player.headInWater);
+    soundscape.update(dt);
     if (G.state === 'playing') { renderAbilities(dt); renderBossBar(); updateBiome(dt); }
     updateLead(dt);
     if (G.lead && net.online) { G.mobNetT = (G.mobNetT || 0) + dt; if (G.mobNetT > 0.12) { G.mobNetT = 0; leadSend({ t: 'mobs', l: mobs.snapshot() }); } }
@@ -2615,7 +2620,7 @@ function itemMesh(id) {
 }
 // ---------------- Talking, speech bubbles & quests ----------------
 const pick = a => a[Math.floor(Math.random() * a.length)];
-function questSound(big) { playTone(big ? 784 : 660, 0.12, 'triangle', 0.06); setTimeout(() => playTone(big ? 1175 : 990, 0.18, 'triangle', 0.06), 110); if (big) setTimeout(() => playTone(1568, 0.25, 'triangle', 0.05), 230); }
+function questSound(big) { sfx(big ? 'quest_big' : 'quest_done'); }
 const baseCtx = {
   toast, questSound, nameOf, say: (m, t) => say(m, t),
   count: id => G.inv.count(id), take: (id, n) => G.inv.remove(id, n), give: (id, n) => giveOrDrop({ id, count: n }),
@@ -2630,8 +2635,12 @@ const talk = new Talk({
   ...baseCtx, alienProfile: m => (m.ufoCrew ? ufos.profile(m) : alienProfile(m)), alienTree: (m, pr, T) => (m.ufoCrew ? ufos.tree(m, T, { ...alienCtx, flash: () => { fx.flash = Math.max(fx.flash, 0.5); playTone(1800, 0.05, 'square', 0.03); } }) : alienTree(m, pr, T, alienCtx)), alienPos: () => alienPos(G.seed, G.dim === 'earth' ? G.world : null),
   releasePointer: () => { if (document.pointerLockElement) { G.expectUnlock = true; document.exitPointerLock(); } },
   relock: () => { if (G.state === 'playing') lockPointer(); },
-  blip: (m, small) => { const al = m && m.type === 'alien'; playTone((al ? 520 : m && m.kid ? 640 : 260) + Math.random() * (al ? 260 : 90), small ? 0.035 : 0.07, al ? 'sine' : 'square', small ? 0.022 : 0.035); },
-  click: () => playTone(880, 0.03, 'square', 0.03), playerPos: () => G.player.pos,
+  blip: (m, small) => { // each speaker babbles in their own voice
+    const al = m && m.type === 'alien', h = m ? (m.id || 0) % 7 : 0, rm = m && m.rm;
+    const f = rm === 'rick' ? 135 : rm === 'morty' ? 280 : al ? 480 + h * 40 : m && m.kid ? 300 + h * 15 : 150 + h * 14;
+    sfx('babble', { at: m && m.pos, f, n: small ? 1 : 3, fk: al && !rm ? 1.4 : m && m.kid ? 1.25 : 1, vol: small ? 0.55 : 0.9, gap: small ? 0.06 : 0.2 });
+  },
+  click: () => sfx('click'), playerPos: () => G.player.pos,
   playerInfo: () => { const id = heldItemId(), it = ITEMS[id]; return { held: id, heldName: id ? nameOf(id) : '', isFood: !!(it && it.kind === 'food'), hp: G.mode === 'survival' ? G.player.health : null, food: G.mode === 'survival' ? surv.food : null, night: dayAmount() < 0.3, high: high.level(), speed: G.player.speed || 0, flying: !!G.player.flying, wet: !!G.player.headInWater }; },
   getHigh: () => high.start(), highLevel: () => high.level(),
   nearby: (m, r) => [...mobs.mobs.values()].filter(n => n !== m && n.type === 'villager' && n.deadT < 0 && n.state !== 'sleep' && n.pos.distanceTo(m.pos) < r),
@@ -2649,7 +2658,7 @@ const journey = new Journey({
 const friends = new Friends({
   scene, camera, remotes: () => G.remotes, player: () => G.player, playing: () => G.state === 'playing' && !!G.world,
   blocked: () => arena.active && [...arena.recent.values()].some(t => t > performance.now() - 6000),
-  teleport: q => { const p = G.player; fx.burst(p.pos.x, p.pos.y + 1, p.pos.z, [0.6, 0.9, 1], 30, 4, { grav: 0, life: 0.5 }); p.pos.set(q.x + 0.7, q.y + 0.05, q.z + 0.7); p.vel.set(0, 0, 0); p.maxFallY = null; fx.ring(p.pos.x, p.pos.y + 0.1, p.pos.z, [0.6, 0.9, 1], 3, 0.4); playTone(1200, 0.12, 'sine', 0.08); playTone(600, 0.25, 'triangle', 0.06); },
+  teleport: q => { const p = G.player; fx.burst(p.pos.x, p.pos.y + 1, p.pos.z, [0.6, 0.9, 1], 30, 4, { grav: 0, life: 0.5 }); p.pos.set(q.x + 0.7, q.y + 0.05, q.z + 0.7); p.vel.set(0, 0, 0); p.maxFallY = null; fx.ring(p.pos.x, p.pos.y + 0.1, p.pos.z, [0.6, 0.9, 1], 3, 0.4); sfx('teleport'); },
 });
 window.__friends = friends;
 const minimap = new Minimap({ world: () => G.world, player: () => G.player, remotes: () => G.remotes, playing: () => G.state === 'playing' && !!G.world, dim: () => G.dim, color: id => friends.color(id) });

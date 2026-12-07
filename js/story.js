@@ -3,6 +3,9 @@
 // collared its two guardians (the Golem King and the Hive Queen) and shot down Zorp's saucer. The Journey (journey.js)
 // is the main story; this adds the drama around it. Each cutscene plays once per save (flags live in the save).
 import * as THREE from '../vendor/three.module.min.js';
+import { sfx } from './audio.js';
+// Each speaker's babble voice: base pitch and formant shift.
+const VOICE = { DOOM: [78, 0.7], ZORP: [470, 1.4], RICK: [135, 1], MORTY: [280, 1.1] };
 import { STEPS, CHAPTERS } from './journey.js';
 import { IT, nameOf } from './items.js';
 import { B } from './blocks.js';
@@ -229,7 +232,7 @@ export class Story {
   async say(cs, who, text, m, pose) {
     cs.line(who, text, WHO[who] || '#ffd9a0');
     if (m) { this.ctx.bubble(m, text); if (pose) m.react = { kind: pose, t: 0, dur: 1.8 }; }
-    this.ctx.tone(who === 'DOOM' ? 90 : who === 'ZORP' ? 620 : 300 + Math.random() * 80, 0.08, who === 'DOOM' ? 'sawtooth' : 'square', 0.03);
+    const vo = VOICE[String(who).toUpperCase()] || [165 + (String(who).length % 5) * 18, 1]; sfx('babble', { f: vo[0], fk: vo[1], n: 3 + Math.min(4, Math.floor(text.length / 25)), at: m && m.pos, gap: 0.1 });
     await cs.hold(1.7 + text.length * 0.045);
   }
   me() { return this.ctx.player(); }
@@ -239,7 +242,7 @@ export class Story {
     return cs.move(() => { const a = a0 + (a1 - a0) * Math.min(1, (performance.now() - t0) / (dur * 1000)); return V(c.x + Math.sin(a) * r, c.y + h, c.z + Math.cos(a) * r); }, c.clone ? c.clone() : V(c.x, c.y, c.z), dur);
   }
   async home(cs) { const e = this.ctx.eye(); await cs.move(e, e.clone().add(this.ctx.lookDir()), 0.9); }
-  async chapter(cs, n, sub) { cs.title(n < 7 ? `CHAPTER ${n}` : 'EPILOGUE', `${CHAPTERS[n].replace('Epilogue: ', '')}${sub ? ' — ' + sub : ''}`); this.ctx.tone(220, 0.5, 'triangle', 0.05); setTimeout(() => this.ctx.tone(330, 0.6, 'triangle', 0.05), 260); await cs.hold(2.6); cs.title(null); }
+  async chapter(cs, n, sub) { cs.title(n < 7 ? `CHAPTER ${n}` : 'EPILOGUE', `${CHAPTERS[n].replace('Epilogue: ', '')}${sub ? ' — ' + sub : ''}`); sfx('chapter'); await cs.hold(2.6); cs.title(null); }
   // Doom as a giant flickering green hologram (he never shows up in person until the Domain).
   showHolo(pos, scale = 3) {
     this.dropHolo();

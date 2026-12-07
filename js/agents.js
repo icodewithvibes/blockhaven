@@ -10,6 +10,7 @@
 // small scripted brain instead, so the planet is never empty.
 import { B, BLOCKS as BLOCK_DEFS, CREATIVE_LIST } from './blocks.js';
 import { rmMove } from './mobs.js';
+import { sfx } from './audio.js';
 import { IT, ITEMS, ITEM_LIST, nameOf } from './items.js';
 import { RECIPES, SMELT, ingredients } from './craft.js';
 import { ALIENS } from './space.js';
@@ -1118,7 +1119,7 @@ export class Agents {
         if (m.move) { m.yaw = face; m.cmd = null; continue; } // planted while a move plays
         s.cd -= 0.1;
         // too close to something that hits hard: dodge
-        if (d < big + 2.2 && t > s.dodge && !s.flurry) { s.dodge = t + 3.5; m.yaw = face; ctx.move(m, k === 'rick' ? 'rick_blink' : 'morty_dodge'); if (k === 'rick') ctx.fxAt(m.pos.x, m.pos.y + 1, m.pos.z, 'portal'); continue; }
+        if (d < big + 2.2 && t > s.dodge && !s.flurry) { s.dodge = t + 3.5; m.yaw = face; ctx.move(m, k === 'rick' ? 'rick_blink' : 'morty_dodge'); if (k === 'rick') ctx.fxAt(m.pos.x, m.pos.y + 1, m.pos.z, 'portal'); else sfx('morty_yelp', { at: m.pos }); continue; }
         // Morty's signature: run in close, then the flurry
         if (k === 'morty' && t > s.sig && !pyl.length) s.flurry = true;
         const want = s.flurry ? big + 1.6 : range, canHit = s.cd <= 0 && d <= range + 6 && !(s.flurry && d > big + 2.8);
@@ -1140,16 +1141,22 @@ export class Agents {
         if (mv === 'rick_drop') s.sig = t + 9 + Math.random() * 4;
         if (mv === 'morty_flurry') { s.flurry = false; s.sig = t + 10 + Math.random() * 4; }
         ctx.move(m, mv);
+        // each move's wind-up sound, from where they stand
+        if (mv === 'rick_blast') sfx('rick_blast', { at: m.pos });
+        else if (mv === 'rick_flask') { sfx('flask_toss', { at: m.pos }); if (Math.random() < 0.6) sfx('burp', { at: m.pos, delay: 0.9 }); }
+        else if (mv === 'rick_drop') sfx('portal_gun', { at: m.pos });
+        else if (mv === 'morty_shot') sfx('morty_shot', { at: m.pos });
+        else if (mv === 'morty_flurry') { sfx('morty_yelp', { at: m.pos }); sfx('morty_flurry', { at: m.pos, delay: 0.25 }); }
         const info = rmMove(mv), times = info ? info.hits : [0.4], dmg = dmgOf[mv] || [4];
         s.cd = (info ? info.dur : 1) + (k === 'rick' ? 0.35 : 0.6) + Math.random() * 0.3;
         times.forEach((ht, i) => s.pend.push({ at: t + ht, fn: () => {
           if (tg.deadT >= 0) return;
           const hand = { x: m.pos.x + Math.sin(m.yaw) * 0.7, y: m.pos.y + 1.3, z: m.pos.z + Math.cos(m.yaw) * 0.7 };
-          if (mv === 'rick_drop' && i === 0) { ctx.fxAt(aim.x, tg.pos.y + th + 3.2, aim.z, 'portal'); ctx.beam(hand, { x: aim.x, y: tg.pos.y + th + 3.2, z: aim.z }, [0.6, 1, 0.3], 0.14); }
-          else if (mv === 'rick_drop') { ctx.boom(aim.x, aim.y + 0.5, aim.z, [0.7, 0.7, 0.75]); ctx.boom(aim.x, aim.y, aim.z); ctx.shake(0.35); ctx.tone(60, 0.5, 'sawtooth', 0.1); }
-          else if (mv === 'rick_flask') { ctx.boom(aim.x, aim.y, aim.z, [0.4, 1, 0.9]); ctx.tone(300, 0.2, 'square', 0.05); }
-          else if (mv === 'morty_flurry') { ctx.fxAt(aim.x, aim.y, aim.z, 'sparks'); ctx.tone(180 + i * 40, 0.06, 'square', 0.05); }
-          else { ctx.beam(hand, aim, k === 'rick' ? [0.55, 1, 0.3] : [1, 0.9, 0.3], k === 'rick' ? 0.2 : 0.15); ctx.fxAt(aim.x, aim.y, aim.z, 'sparks'); }
+          if (mv === 'rick_drop' && i === 0) { sfx('rick_drop', { at: aim }); ctx.fxAt(aim.x, tg.pos.y + th + 3.2, aim.z, 'portal'); ctx.beam(hand, { x: aim.x, y: tg.pos.y + th + 3.2, z: aim.z }, [0.6, 1, 0.3], 0.14); }
+          else if (mv === 'rick_drop') { ctx.boom(aim.x, aim.y + 0.5, aim.z, [0.7, 0.7, 0.75]); ctx.boom(aim.x, aim.y, aim.z); ctx.shake(0.35); sfx('slam', { at: aim, k: 1.3 }); }
+          else if (mv === 'rick_flask') { ctx.boom(aim.x, aim.y, aim.z, [0.4, 1, 0.9]); sfx('flask_smash', { at: aim }); }
+          else if (mv === 'morty_flurry') { ctx.fxAt(aim.x, aim.y, aim.z, 'sparks'); sfx('punch', { at: aim, pitch: 1 + i * 0.12 }); }
+          else { ctx.beam(hand, aim, k === 'rick' ? [0.55, 1, 0.3] : [1, 0.9, 0.3], k === 'rick' ? 0.2 : 0.15); ctx.fxAt(aim.x, aim.y, aim.z, 'sparks'); sfx('proj_hit', { at: aim }); }
           ctx.hitBoss(tg, dmg[i] || dmg[0], m.pos); hits[k]++;
         } }));
         if (t > s.bark && Math.random() < 0.5) { s.bark = t + 7 + Math.random() * 6; const line = pick(BARK[k]); ctx.say(m, line); ctx.netSay(m.id, line); }

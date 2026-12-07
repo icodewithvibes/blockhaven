@@ -1,6 +1,7 @@
 // Cutscenes: letterbox bars, a scripted camera and big name cards for character introductions.
 // The first one: Rick and Morty meeting you the first time you come to Junkhalo. Space / Esc / click skips.
 import * as THREE from '../vendor/three.module.min.js';
+import { sfx } from './audio.js';
 
 const SEEN = 'blockhaven_cine_';
 const ease = t => t * t * (3 - 2 * t);
@@ -45,9 +46,9 @@ body:has(#cine.on) #clickToPlay { display: none !important; }
   card(name, sub, glow) {
     const c = this.q('.cineCard'); c.classList.remove('show');
     if (!name) return; this.q('.cineName').textContent = name; this.q('.cineSub').textContent = sub || ''; c.style.setProperty('--glow', glow || '#6fff3a');
-    void c.offsetWidth; c.classList.add('show');
+    void c.offsetWidth; c.classList.add('show'); sfx('cs_cut');
   }
-  title(t, sub) { const e = this.q('.cineTitle'); if (!t) { e.classList.remove('show'); return; } e.textContent = t; if (sub) { const s = document.createElement('small'); s.textContent = sub; e.appendChild(s); } e.classList.add('show'); }
+  title(t, sub) { const e = this.q('.cineTitle'); if (!t) { e.classList.remove('show'); return; } sfx('cs_title'); e.textContent = t; if (sub) { const s = document.createElement('small'); s.textContent = sub; e.appendChild(s); } e.classList.add('show'); }
   // A subtitle: who's talking and what they say.
   line(who, text, color) {
     const e = this.q('.cineLine'); if (!text) { e.classList.remove('show'); return; }
@@ -65,8 +66,8 @@ body:has(#cine.on) #clickToPlay { display: none !important; }
     (hooks.begin || c.begin)();
     const cam = c.camera(); this.pos.copy(cam.position); this.look.copy(cam.position).add(new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion));
     this.el.classList.add('on'); void this.el.offsetWidth; this.el.classList.add('bars');
-    try { await script(this); } catch (e) { if (e.message !== 'skip') console.warn(e); }
-    this.card(null); this.title(null); this.line(null); this.el.classList.remove('bars');
+    sfx('cs_start'); try { await script(this); } catch (e) { if (e.message !== 'skip') console.warn(e); }
+    this.card(null); this.title(null); this.line(null); this.el.classList.remove('bars'); sfx('cs_end');
     for (const m of this.facing || []) if (m.cmd && m.cmd.kind === 'face') m.cmd = null;
     this.facing = null;
     try { hooks.cleanup && hooks.cleanup(); } catch (e) { console.warn(e); }

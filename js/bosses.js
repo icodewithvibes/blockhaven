@@ -4,7 +4,7 @@
 // every boss gets angrier as it weakens: new attacks, faster moves, a roar to tell you it's coming.
 import * as THREE from '../vendor/three.module.min.js';
 import { B, SOLID, TYPE, LIQUID, BLOCKS } from './blocks.js';
-import { playTone, playSound } from './audio.js';
+import { playTone, playSound, sfx } from './audio.js';
 import { MAIN, ARENA, FLOOR } from './domain.js';
 import { PlayerModel, loadImage, processSkin } from './skin.js';
 import { makeWyrmBody, disposeWyrm, wyrmThink, wyrmIntro, wyrmAnimate, wyrmDying, wyrmRay, wyrmNear, VOID, VOID2, WYRM_COL } from './wyrm.js';
@@ -234,7 +234,7 @@ export class BossManager {
     for (const [px, py, pz] of pylons) { const p = this.spawn('pylon', px, py, pz); p.state = 'fight'; p.t = 0; }
     this.vis('shell', [x, y + 1.4, z, GREEN, 14, 1.4, 0.4]); this.vis('strike', [x, y, z, GREEN]);
     for (const [px, py, pz] of pylons) this.vis('strike', [px, py, pz, GREEN]);
-    this.ctx.shake(1.0); playTone(55, 1.6, 'sawtooth', 0.18); playTone(110, 1.2, 'square', 0.05);
+    this.ctx.shake(1.0); sfx('domain', { at: [x, y, z] }); sfx('roar', { at: [x, y + 1, z], delay: 0.6 });
     this.say('DOOM: "You came all this way to die in MY domain? So be it. Kneel before DOOM!"');
     setTimeout(() => this.say('His pylons blaze. While they stand, DOOM is shielded. Smash the floating crystals!'), 3800);
   }
@@ -246,7 +246,7 @@ export class BossManager {
     const b = this.spawn('wyrm', sx, y, z);
     b.home = V3(x, FLOOR, z); b.state = 'intro'; b.t = 4.4; b.netAnim = ANIM.roar; b.yaw = 0; b.mode = 'circle'; b.cd = 3;
     b.trail.length = 0; for (let k = 120; k >= 0; k--) b.trail.push(V3(sx, y + 1.1 - k * 0.25, z - k * 0.04));
-    this.ctx.shake(1.2); playTone(40, 2.4, 'sawtooth', 0.2); playTone(80, 2.0, 'square', 0.06);
+    this.ctx.shake(1.2); sfx('boss_spawn', { at: [x, FLOOR, z], pitch: 0.7 });
     this.vis('shell', [sx, FLOOR, z, VOID, 18, 1.6, 0.4]);
     this.say('The void beneath the throne splits open... something VAST is rising.');
     setTimeout(() => this.say('NYXHAL, THE VOID WYRM, has awoken!'), 3200);
@@ -406,7 +406,7 @@ export class BossManager {
     b.atk = 'roar'; b.atkT = 0; b.atkDone = true; b.atkEnd = 1.4; b.netAnim = ANIM.roar; b.state = 'fight';
     const col = b.type === 'doom' ? GREEN : b.type === 'wyrm' ? VOID : b.type === 'queen' ? [0.75, 0.3, 1] : [1, 0.45, 0.15];
     this.vis('shell', [q.x, q.y + b.h / 2, q.z, col, 12, 0.9, 0.5]); this.vis('ring', [q.x, q.y + 0.2, q.z, col, 12, 0.7]);
-    this.ctx.shake(0.8); playTone(b.type === 'queen' ? 1400 : 50, 1.0, 'sawtooth', 0.16);
+    this.ctx.shake(0.8); sfx('roar', { at: q, pitch: b.type === 'queen' ? 2.4 : b.type === 'wyrm' ? 0.7 : b.type === 'doom' ? 0.9 : 1.15 });
     for (const p of players) { const d = p.pos.distanceTo(q); if (d < 9) this.hurtPlayer(p, 2, q, 14); }
     const L = {
       golem: 'The Golem King roars! Molten cracks split his stone... he is ENRAGED!',
@@ -428,7 +428,8 @@ export class BossManager {
     if (atk === 'slam') this.vis('ring', [q.x, q.y + 0.2, q.z, [1, 0.3, 0.2], b.type === 'doom' ? 9 : 6.5, wind]);
     if (atk === 'stomp3') this.vis('ring', [q.x, q.y + 0.2, q.z, [1, 0.3, 0.2], 5.5, wind]);
     if (atk === 'beam') this.vis('burst', [q.x, q.y + 1.8, q.z, GREEN, 30, 1.5, { grav: 0, drag: 0, life: wind }]);
-    if (atk === 'charge') playTone(60, 0.6, 'sawtooth', 0.12);
+    if (atk === 'charge') sfx('boss_charge', { at: q });
+    if (atk === 'beam') sfx('boss_beam', { at: q });
     if (atk === 'rain') this.say('DOOM raises his gauntlet to the sky...');
     if (atk === 'meteor') this.say('DOOM: "Look UP, little hero."');
     if (atk === 'slam' && b.type === 'doom') { b.state = 'slamUp'; }
@@ -438,11 +439,11 @@ export class BossManager {
     if (atk === 'screech') this.vis('ring', [q.x, q.y + 0.6, q.z, [0.75, 0.3, 1], 9, wind]);
     if (atk === 'orbs') for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; this.vis('burst', [q.x + Math.cos(a) * 1.8, q.y + 1.5, q.z + Math.sin(a) * 1.8, GREEN, 4, 0.5, { grav: 0, life: wind }]); }
     if (atk === 'vortex') { this.vis('ring', [q.x, q.y + 0.6, q.z, [0.1, 0.6, 0.25], 16, wind]); this.say('DOOM: "Come closer..."'); }
-    playTone(b.type === 'queen' ? 900 : 90, 0.25, b.type === 'queen' ? 'square' : 'sawtooth', 0.06);
+    sfx(b.type === 'queen' ? 'zap' : 'boss_charge', { at: q, vol: 0.55, pitch: b.type === 'queen' ? 1.4 : 1 });
   }
   slamAt(b, q, r, dmg, col, players) {
     this.vis('slam', [q.x, q.y, q.z, r / 5]); this.vis('ring', [q.x, q.y + 0.2, q.z, col, r + 3, 0.6]);
-    this.ctx.shake(0.9); playTone(45, 0.8, 'sawtooth', 0.22); playSound('stone', 'dig');
+    this.ctx.shake(0.9); sfx('boss_slam', { at: q }); playSound('stone', 'dig', q);
     for (const p of players) { const d = p.pos.distanceTo(q); if (d < r) this.hurtPlayer(p, dmg * (1 - d / r / 2), q, 14); }
   }
   strike(b, atk, near, players, world) {
@@ -466,7 +467,7 @@ export class BossManager {
           if (b.deadT >= 0) return;
           const x = ox + Math.sin(a) * (1.5 + i * 1.7), z = oz + Math.cos(a) * (1.5 + i * 1.7), y = this.groundY(world, x, oy, z);
           this.vis('slam', [x, y, z, 0.45]); this.vis('burst', [x, y + 0.5, z, [[0.55, 0.5, 0.45], [1, 0.5, 0.15]], 14, 7, { glow: false, grav: 16, life: 0.7 }]);
-          playTone(70 + i * 6, 0.15, 'sawtooth', 0.08);
+          sfx('slam', { at: [x, y, z], k: 0.55 });
           for (const p of this.ctx.players()) if (Math.hypot(p.pos.x - x, p.pos.z - z) < 1.8 && Math.abs(p.pos.y - y) < 3) this.hurtPlayer(p, 5, V3(x, y - 2, z), 11);
         }, i * 90);
         this.ctx.shake(0.4); break;
@@ -474,7 +475,7 @@ export class BossManager {
       case 'leap': {
         const d = V3(tp.x - q.x, tp.y - q.y, tp.z - q.z), T = 1.1;
         b.vel.set(d.x / T, 14 * T + d.y / T, d.z / T); b.state = 'leap'; b.leapAge = 0; b.atkEndDur = 9;
-        playTone(80, 0.5, 'sawtooth', 0.12); break;
+        sfx('pw_whoosh', { at: q, pitch: 0.5 }); sfx('roar', { at: q, len: 0.5, pitch: 1.2 }); break;
       }
       case 'boulder': {
         const n = b.rage ? 3 : 1;
@@ -506,7 +507,7 @@ export class BossManager {
       case 'screech': {
         b.atkEndDur = 0.9;
         this.vis('shell', [q.x, q.y + 1, q.z, [0.75, 0.3, 1], 10, 0.5, 0.5]); this.ctx.shake(0.6);
-        playTone(1800, 0.6, 'sawtooth', 0.06); playTone(2400, 0.5, 'square', 0.03);
+        sfx('roar', { at: q, pitch: 2.8, len: 0.6 }); playTone(2400, 0.5, 'square', 0.02);
         for (const p of players) { const d = p.pos.distanceTo(q); if (d < 10) { this.hurtPlayer(p, 2, q, 16); } }
         for (let i = 0; i < 2; i++) { if (this.count('spiderling') >= 8) break; const s = this.spawn('spiderling', q.x + rnd(1.5), q.y + 0.5, q.z + rnd(1.5)); s.state = 'fight'; s.vel.set(rnd(6), 7, rnd(6)); }
         break;
@@ -521,7 +522,7 @@ export class BossManager {
           const p = players[i % players.length] || near;
           this.proj(b, 'orb', o, v, 0, GREEN, 2.5, 1.4, 0, false, p);
         }
-        playTone(620, 0.3, 'sine', 0.08); playTone(310, 0.4, 'sawtooth', 0.05); break;
+        sfx('pw_dark', { at: q }); sfx('pw_magic', { at: q, pitch: 0.7 }); break;
       }
       case 'vortex': {
         // Pulls everyone in toward him for a moment, then detonates.
@@ -671,7 +672,7 @@ export class BossManager {
     const q = b.pos;
     if (b.type === 'pylon') {
       this.vis('explode', [q.x, q.y + 1, q.z, GREEN]); this.vis('shell', [q.x, q.y + 1, q.z, [0.8, 1, 0.85], 5, 0.6, 0.6]);
-      this.ctx.shake(0.6); playTone(1800, 0.3, 'triangle', 0.08); playTone(90, 0.6, 'sawtooth', 0.12);
+      this.ctx.shake(0.6); playTone(1800, 0.3, 'triangle', 0.05); sfx('explosion', { at: q, k: 0.8 });
       const left = this.count('pylon'), doom = [...this.list.values()].find(o => o.type === 'doom' && o.deadT < 0);
       if (!doom) return;
       if (left > 0) this.say(`A pylon shatters! ${left} left.`);
@@ -686,7 +687,7 @@ export class BossManager {
     if (b.type === 'wyrm') {
       const c = b.home || q, drop = (id, n) => this.ctx.drop(id, n, c.x, c.y + 1.5, c.z);
       this.vis('shell', [q.x, q.y + 1.5, q.z, [1, 1, 1], 18, 1.4, 0.5]); this.vis('explode', [q.x, q.y + 1.5, q.z, VOID]);
-      this.ctx.shake(1.5); playTone(45, 2.5, 'sawtooth', 0.2); playTone(900, 1.2, 'triangle', 0.05);
+      this.ctx.shake(1.5); sfx('roar', { at: q, pitch: 0.6, len: 2 }); sfx('explosion', { at: q, delay: 0.8 });
       this.say('NYXHAL lets out a final, world-shaking scream... and comes apart into the void!');
       drop(230, 1); drop(B.DIAMOND_ORE, 14); drop(B.GOLD_BLOCK, 8);
       for (let i = 0; i < 6; i++) setTimeout(() => this.vis('strike', [c.x + rnd(9), c.y, c.z + rnd(9), VOID]), 400 + i * 380);

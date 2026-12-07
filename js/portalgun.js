@@ -5,6 +5,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { DIM_NAMES } from './space.js';
 import { rmMove } from './mobs.js';
+import { sfx } from './audio.js';
 
 // How Rick and Morty come through a portal: each entrance is keyframed in Blender (models/rm_moves.blend, the
 // in_* moves). Whatever is still behind the portal is clipped away, so an arm or a head can poke through alone.
@@ -92,7 +93,7 @@ export class PortalGun {
   destName(d = this.dest) { return d === 'pair' ? 'Linked portals (here)' : d === 'rick' ? 'Junkhalo (Rick\'s garage)' : DIM_NAMES[d] || d; }
   setDest(d) {
     const i = DESTS.indexOf(d); if (i < 0) return; this.mode = i; localStorage.setItem('blockhaven_pgun_mode', d);
-    this.drawScreen(); this.hudText(); this.ctx.tone(300 + i * 40, 0.08, 'square', 0.04);
+    this.drawScreen(); this.hudText(); sfx('select', { pitch: 0.8 + i * 0.04 });
   }
   drawScreen() {
     const g = this.scr.getContext('2d'), w = this.scr.width, h = this.scr.height;
@@ -174,7 +175,7 @@ export class PortalGun {
   openMenu() {
     this.fillMenu(); this.menuOn = true; this.pick = this.mode; this.markPick(); this.menu.classList.add('on');
     if (document.pointerLockElement) document.exitPointerLock();
-    this.ctx.tone(520, 0.08, 'sine', 0.04);
+    sfx('inv_open');
   }
   closeMenu() { this.menuOn = false; this.menu.classList.remove('on'); this.ctx.relock && this.ctx.relock(); }
   markPick() { this.menu.querySelectorAll('button').forEach((b, i) => b.classList.toggle('sel', i === this.pick)); const s = this.menu.querySelectorAll('button')[this.pick]; if (s) s.scrollIntoView({ block: 'nearest' }); }
@@ -199,7 +200,7 @@ export class PortalGun {
     if (sneak) { this.setDest(DESTS[(this.mode + 1) % DESTS.length]); ctx.toast('Portal gun: ' + this.destName() + '  (R for the full list)'); return; }
     if (this.cd > 0) return; this.cd = 0.5;
     const o = ctx.eye(new THREE.Vector3()), d = ctx.look(new THREE.Vector3()), hit = ctx.raycast(o, d, 70);
-    ctx.tone(880, 0.06, 'sine', 0.05); setTimeout(() => ctx.tone(520, 0.12, 'triangle', 0.05), 50);
+    sfx('portal_gun');
     const start = ctx.hand ? ctx.hand() : o.clone().addScaledVector(d, 0.6);
     const end = hit ? new THREE.Vector3(hit.x + 0.5 + hit.nx * 0.5, hit.y + 0.5 + hit.ny * 0.5, hit.z + 0.5 + hit.nz * 0.5) : o.clone().addScaledVector(d, 40);
     const mesh = new THREE.Mesh(this.shotGeo, this.shotMat); mesh.position.copy(start); this.scene.add(mesh);
@@ -234,11 +235,11 @@ export class PortalGun {
     this.scene.add(mesh);
     const P = { ...o, mesh, mat, age: 0, life: o.life || (o.dest === 'pair' ? LIFE.pair : o.dest === 'blink' ? LIFE.blink : LIFE.world), closing: 0 };
     this.portals.set(o.k, P);
-    if (o.dest !== 'blink' || o.loud) this.ctx.tone(140, 0.35, 'sawtooth', 0.03), setTimeout(() => this.ctx.tone(420, 0.25, 'sine', 0.04), 60);
+    sfx('portal_open', { at: o.c, vol: o.dest === 'blink' && !o.loud ? 0.6 : 1 });
     return P;
   }
   remove(P) { this.scene.remove(P.mesh); P.mat.dispose(); this.portals.delete(P.k); }
-  close(P) { if (!P.closing) P.closing = 0.001; }
+  close(P) { if (!P.closing) { P.closing = 0.001; sfx('portal_close', { at: P.c, vol: P.dest === 'blink' ? 0.5 : 1 }); } }
   // A quick portal for Rick and Morty popping in and out (no travel through it).
   blink(x, y, z) {
     const cam = this.ctx.camPos(), n = new THREE.Vector3(cam.x - x, 0, cam.z - z); if (n.lengthSq() < 0.01) n.set(0, 0, 1); n.normalize();
@@ -295,12 +296,12 @@ export class PortalGun {
     else if (what === 'shot') { // Rick fires back through the portal at whatever is chasing him
       const f = new THREE.Vector3(Math.sin(m.yaw), 0, Math.cos(m.yaw)), a = m.pos.clone().addScaledVector(f, 0.7); a.y += 1.25;
       for (let i = 0; i < 10; i++) { const k = i / 10; fx.emit({ x: a.x + f.x * k * 1.6, y: a.y, z: a.z + f.z * k * 1.6, vx: f.x * 9, vy: 0, vz: f.z * 9, life: 0.18, color: [0.6, 1, 0.3], grav: 0, glow: true, size: 0.16 }); }
-      ctx.tone(880, 0.07, 'square', 0.05); ctx.tone(220, 0.12, 'sawtooth', 0.04);
+      sfx('rick_blast', { at: a });
     } else if (what === 'tentacle') S.tent = this.tentacle(P, S.plane);
     else if (what === 'burp') {
       const h = m.pos.clone(); h.y += 1.6; h.addScaledVector(new THREE.Vector3(Math.sin(m.yaw), 0, Math.cos(m.yaw)), 0.3);
       for (let i = 0; i < 8; i++) fx.emit({ x: h.x, y: h.y, z: h.z, vx: (Math.random() - 0.5) * 0.8 + Math.sin(m.yaw) * 0.8, vy: 0.6 + Math.random() * 0.4, vz: (Math.random() - 0.5) * 0.8 + Math.cos(m.yaw) * 0.8, life: 0.9, color: [0.75, 0.95, 0.55], grav: -0.4, drag: 2, glow: false, size: 0.16 });
-      ctx.tone(95, 0.32, 'sawtooth', 0.06); ctx.tone(70, 0.4, 'square', 0.03);
+      sfx('burp', { at: h });
     } else if (what === 'thud') {
       for (let i = 0; i < 14; i++) { const a = Math.random() * Math.PI * 2; fx.emit({ x: m.pos.x, y: m.pos.y + 0.1, z: m.pos.z, vx: Math.cos(a) * 2.5, vy: 0.8 + Math.random(), vz: Math.sin(a) * 2.5, life: 0.5, color: [0.55, 0.48, 0.38], grav: 4, drag: 2, glow: false, size: 0.13 }); }
       ctx.tone(70, 0.18, 'sine', 0.12);
@@ -312,7 +313,7 @@ export class PortalGun {
     const segs = []; let parent = g;
     for (let i = 0; i < 7; i++) { const sz = 0.36 - i * 0.04, seg = new THREE.Group(), box = new THREE.Mesh(new THREE.BoxGeometry(sz, sz, 0.32), i >= 5 ? tipMat : mat); box.position.z = 0.16; seg.add(box); seg.position.z = i ? 0.3 : 0; parent.add(seg); segs.push(seg); parent = seg; }
     g.position.copy(P.c).addScaledVector(P.n, -2.2); g.position.y -= 0.25; g.lookAt(g.position.clone().add(P.n));
-    this.scene.add(g); this.ctx.tone(160, 0.4, 'sawtooth', 0.04);
+    this.scene.add(g); sfx('squelch', { at: P.c });
     return { g, segs, t: 0, mats: [mat, tipMat], P };
   }
   tentStep(T, dt) {
@@ -323,7 +324,7 @@ export class PortalGun {
     // chop! the stub snaps back, the cut-off tip flops on the ground squirming
     const tip = T.g.position.clone().addScaledVector(T.P.n, 0.6), fx = this.ctx.fx;
     for (let i = 0; i < 22; i++) fx.emit({ x: tip.x, y: tip.y, z: tip.z, vx: (Math.random() - 0.5) * 4, vy: Math.random() * 3, vz: (Math.random() - 0.5) * 4, life: 0.6, color: i % 2 ? [0.5, 0.25, 0.65] : [0.6, 1, 0.3], grav: 6, glow: i % 2 === 0, size: 0.12 });
-    this.ctx.tone(1200, 0.05, 'square', 0.05); this.ctx.tone(300, 0.3, 'sawtooth', 0.05);
+    sfx('squelch', { at: tip, pitch: 1.4 }); this.ctx.tone(1200, 0.05, 'square', 0.04);
     this.scene.remove(T.g); T.g.traverse(q => q.geometry && q.geometry.dispose());
     const bit = this.tentacle(T.P, new THREE.Plane(new THREE.Vector3(0, 1, 0), 1e6)); bit.segs.slice(3).forEach(s => s.visible = false);
     bit.g.position.copy(tip); bit.vel = T.P.n.clone().multiplyScalar(2.2).add(new THREE.Vector3(0, 2.8, 0)); bit.life = 2.2;
@@ -432,12 +433,12 @@ export class PortalGun {
       if (other.upright) out.y = other.c.y - H / 2 + 0.2; else out.y -= 2.2;
       const sp = Math.max(4, p.vel.length());
       ctx.teleport(out, Math.atan2(-other.n.x, -other.n.z), other.n.clone().multiplyScalar(other.upright ? sp * 0.6 : 0));
-      ctx.tone(220, 0.3, 'sawtooth', 0.04); setTimeout(() => ctx.tone(660, 0.2, 'sine', 0.05), 80);
+      sfx('portal_whoosh');
       ctx.flash();
     } else {
       this.useCD = 4; this.close(P);
       ctx.send({ t: 'pgun', op: 'close', slot: P.slot });
-      ctx.tone(180, 0.5, 'sawtooth', 0.04);
+      sfx('portal_whoosh');
       const r = ctx.travel(P.dest === 'rick' ? 'garage' : P.dest);
       if (typeof r === 'string' && !/^ok|falling|is going/.test(r)) ctx.toast(r.replace(/^the player is/, 'You\'re'));
     }

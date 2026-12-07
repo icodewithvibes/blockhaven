@@ -4,7 +4,7 @@
 // everyone else just sees the flames through the 'fire' / 'douse' visuals.
 import * as THREE from '../vendor/three.module.min.js';
 import { B, TYPE, PLANT, LIQUID, IS_LEAVES } from './blocks.js';
-import { playTone } from './audio.js';
+import { sfx } from './audio.js';
 
 const LOGS = [B.LOG, B.BIRCH_LOG, B.SPRUCE_LOG, B.JUNGLE_LOG, B.ACACIA_LOG].filter(x => x !== undefined);
 const GRASSES = [B.GRASS, B.DRY_GRASS, B.LUSH_GRASS, B.SWAMP_GRASS].filter(x => x !== undefined);
@@ -95,7 +95,7 @@ export class Fire {
       for (let i = 0; i < 4; i++) this.c.fx.emit({ x: f.x + 0.5 + (Math.random() - 0.5) * 0.6, y: f.y + 1, z: f.z + 0.5 + (Math.random() - 0.5) * 0.6, vx: (Math.random() - 0.5) * 0.6, vy: 1.5 + Math.random(), vz: (Math.random() - 0.5) * 0.6, life: 1.2, color: [0.85, 0.85, 0.88], grav: -0.6, drag: 1, glow: false });
     }
     for (const [k, f] of [...this.sim]) if (Math.hypot(f.x + 0.5 - x, f.y + 0.5 - y, f.z + 0.5 - z) < r) this.sim.delete(k);
-    if (n) playTone(2400, 0.25, 'sawtooth', 0.015);
+    if (n) sfx('sizzle', { at: [x, y, z] });
   }
 
   // ---------- per frame ----------
@@ -113,7 +113,7 @@ export class Fire {
     }
     // Crackle when fires are near.
     this.soundT -= dt;
-    if (this.soundT <= 0 && this.shown.size) { this.soundT = 0.12 + Math.random() * 0.25; const e = c.eye(); let near = 0; for (const f of this.shown.values()) if (Math.abs(f.x - e.x) + Math.abs(f.z - e.z) < 18) near++; if (near) playTone(1800 + Math.random() * 2500, 0.02, 'square', Math.min(0.025, 0.006 * near)); }
+    if (this.soundT <= 0) { this.soundT = 0.12 + Math.random() * 0.25; const e = c.eye(); let near = 0, best = null, bd = 1e9; for (const f of this.shown.values()) { const d = Math.abs(f.x - e.x) + Math.abs(f.z - e.z) + Math.abs(f.y - e.y); if (d < 18) { near++; if (d < bd) { bd = d; best = f; } } } this.nearCount = near; if (best) sfx('fire_crackle', { at: [best.x + 0.5, best.y + 0.5, best.z + 0.5], k: Math.min(1.2, 0.5 + near * 0.08) }); }
     // Owner simulation: burn, spread, burn away.
     this.tickT -= dt; if (this.tickT > 0) return; const step = 0.25 - this.tickT; this.tickT = 0.25;
     const burnHit = new Set();
@@ -143,3 +143,5 @@ export class Fire {
 
 let FIRE = null;
 export function getFire(c) { if (!FIRE) FIRE = new Fire(c); return FIRE; }
+// How many fires burn near the eye (for the soundscape's fire bed).
+export function fireNear() { return FIRE ? FIRE.nearCount || 0 : 0; }

@@ -2,7 +2,23 @@
 // Effects use the skin's colour where it makes sense, and every visual is replayed for other players.
 import * as THREE from '../vendor/three.module.min.js';
 import { B, BLOCKS, TYPE, LIQUID, PLANT, IS_LEAVES } from './blocks.js';
-import { playTone, playSound } from './audio.js';
+import { playTone, playSound, sfx } from './audio.js';
+// Each ability also gets a layered sound from its family (picked from its name), on top of its own tones.
+const PW_FAM = [
+  [/web|grapple|lasso|rope|tether/i, 'pw_web'],
+  [/fire|flame|hell|heat|burn|ember|photon|solar|magma|chainWhip|inferno|nova/i, 'pw_fire'],
+  [/ice|frost|freez|snow|cold|blizzard|glacier/i, 'pw_ice'],
+  [/lightning|thunder|storm|shock|bolt|electr|zap|spark/i, 'pw_electric'],
+  [/beam|laser|ray|vision|blast|repulsor|unibeam|eye|cannon|kamehameha|wave/i, 'pw_beam'],
+  [/punch|smash|slam|stomp|clap|ground|quake|hammer|uppercut|kick|charge|rage|berserk|strike|combo|fist|claw|slash/i, 'pw_punch'],
+  [/shield|bracer|absorb|dome|barrier|armou?r|block/i, 'pw_shield'],
+  [/heal|regen|life|restore/i, 'pw_heal'],
+  [/magic|mystic|spell|eldritch|portal|rune|astral|dimension|sling|construct|cage|spring|ring/i, 'pw_magic'],
+  [/dark|shadow|void|smoke|fear|hypno|mind|psych|telekin|gravity|phase|ghost/i, 'pw_dark'],
+  [/missile|rocket|tech|scan|drone|suit|gadget|xray|detect|batarang|disc|gun|grenade/i, 'pw_tech'],
+  [/speed|dash|blur|zip|leap|jump|pounce|wind|gust|tornado|flight|fly|surf|sea|trident|throw|time/i, 'pw_whoosh'],
+];
+const pwSound = name => { for (const [re, s] of PW_FAM) if (re.test(name)) return s; return 'pw_blast'; };
 import { spawnConstruct, CONSTRUCT_TIMES } from './constructs.js';
 import { getFire, flammable } from './fire.js';
 import { HeldBeam } from './fx.js';
@@ -377,11 +393,11 @@ function trailFx(fx, s, pr) {
 }
 function impactFx(c, s, P) {
   const fx = c.fx, col = s.col;
-  if (s.explode) { explosionFx(fx, P.x, P.y, P.z, col); c.shake(0.4 / Math.max(1, c.eye().distanceTo(P) / 8)); playTone(70, 0.5, 'sawtooth', 0.15); playSound('stone', 'dig'); return; }
+  if (s.explode) { explosionFx(fx, P.x, P.y, P.z, col); c.shake(0.4 / Math.max(1, c.eye().distanceTo(P) / 8)); sfx('explosion', { at: P, k: 0.8 }); return; }
   if (s.shape === 'rock') { fx.burst(P.x, P.y, P.z, [[0.55, 0.5, 0.45], [0.4, 0.36, 0.32]], 40, 7, { glow: false, grav: 14, life: 1 }); fx.ring(P.x, P.y, P.z, [1, 0.9, 0.7], 5, 0.5); c.shake(0.3); playTone(60, 0.4, 'sawtooth', 0.15); return; }
-  if (s.shape === 'web') { fx.burst(P.x, P.y, P.z, [1, 1, 1], 18, 3, { glow: false, grav: 2, life: 0.6 }); playTone(1500, 0.05, 'triangle', 0.04); return; }
+  if (s.shape === 'web') { fx.burst(P.x, P.y, P.z, [1, 1, 1], 18, 3, { glow: false, grav: 2, life: 0.6 }); sfx('pw_web', { at: P, vol: 0.6 }); return; }
   fx.burst(P.x, P.y, P.z, [col, [1, 1, 1]], 18, 4, { grav: 1, life: 0.4 }); fx.ring(P.x, P.y, P.z, col, 1.6, 0.25);
-  playTone(300 + Math.random() * 200, 0.08, 'square', 0.05);
+  sfx(s.shape === 'fire' ? 'pw_fire' : 'proj_hit', { at: P, vol: s.shape === 'fire' ? 0.5 : 1 });
 }
 // Smash the blocks in a ball. What breaks flies out as physical debris (for everyone), sand and gravel left
 // hanging over the hole fall and land as blocks, loose blocks left floating drop, and big blasts scorch the grass.
@@ -622,6 +638,7 @@ export class Powers {
   // web fibres, golden lasso glitter, repulsor flare, missile exhaust, shield glint, hammer crackle, embers, frost, dust...
   signature(name) {
     const c = this.ctx, p = c.player(), h = c.handPos(), q = p.pos, col = this.color, W = [1, 1, 1];
+    sfx(pwSound(name), { vol: 0.7 });
     const at = (x, y, z, cols, n, sp, o) => this.vis('burst', [x, y, z, cols, n, sp, o]);
     switch (name) {
       case 'webShot': at(h.x, h.y, h.z, [W, [0.85, 0.85, 0.9]], 8, 2.5, { grav: 4, life: 0.3, glow: false }); break;
@@ -654,7 +671,7 @@ export class Powers {
       case 'eldritch': at(h.x, h.y, h.z, [col, [1, 0.85, 0.4]], 10, 2, { grav: 0, drag: 3, life: 0.4 }); break;
     }
   }
-  denied() { playTone(140, 0.06, 'square', 0.03); }
+  denied() { sfx('deny', { vol: 0.6 }); }
   slots() {
     const sl = this.slotList();
     const F = this.kit.forms;
@@ -914,6 +931,7 @@ export class Powers {
   // ---------- toggles ----------
   toggleOn(slot, name) {
     const c = this.ctx, p = c.player(), q = p.pos, col = this.color;
+    sfx('pw_on'); sfx(pwSound(name), { vol: 0.6 });
     if (ANIME_TOGGLE[name]) return this[ANIME_TOGGLE[name][0]]();
     switch (name) {
       case 'speedForce':
@@ -956,6 +974,7 @@ export class Powers {
   }
   toggleOff(slot) {
     const name = this.kit.ab[slot], c = this.ctx, p = c.player();
+    sfx('pw_off');
     if (ANIME_TOGGLE[name]) return this[ANIME_TOGGLE[name][1]]();
     switch (name) {
       case 'speedForce': c.toast('Speed Force: off'); break;
@@ -972,6 +991,7 @@ export class Powers {
   // ---------- holds ----------
   holdStart(name) {
     const c = this.ctx, p = c.player();
+    sfx(pwSound(name), { vol: 0.7 });
     if (name === 'phase') { p.phase = true; this.phaseSafe = p.pos.clone(); playTone(80, 0.3, 'sine', 0.06); c.overlay('phase', true); }
     if (name === 'webSwing') this.startSwing();
     if (name === 'unibeam') { this.uniCharge = 0; }

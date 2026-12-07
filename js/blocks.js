@@ -220,3 +220,11 @@ export const IS_PLANT = id => TYPE[id] === PLANT;
 export const IS_LEAVES = id => id === B.LEAVES || id === B.BIRCH_LEAVES || id === B.SPRUCE_LEAVES || id === B.JUNGLE_LEAVES || id === B.ACACIA_LEAVES;
 const NOT_IN_CREATIVE = new Set([B.ALTAR_GOLEM, B.ALTAR_QUEEN, B.ALTAR_DOOM, B.GHOST_BRICK, B.SPROUT]);
 export const CREATIVE_LIST = BLOCKS.filter(b => b && b.id !== 0 && !NOT_IN_CREATIVE.has(b.id) && !b.variant).map(b => b.id);
+// Finer sound materials than the defaults (audio.js synthesises each: dig, place, hit and footsteps).
+for (const [mat, ids] of Object.entries({
+  dirt: [B.DIRT, B.FARMLAND, B.PATH, B.MOON_DUST],
+  sand: [B.MARS_SAND],
+  gravel: [B.GRAVEL],
+  snow: [B.SNOW, B.SNOW_BLOCK],
+  metal: [B.GOLD_BLOCK, B.DIAMOND_BLOCK, B.DOOM_STEEL, B.DOOM_TRIM, B.ALIEN_METAL, B.LANTERN],
+})) for (const id of ids) if (id !== undefined && BLOCKS[id]) BLOCKS[id].sound = mat;

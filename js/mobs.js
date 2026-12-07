@@ -4,7 +4,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { ALIEN_COLORS, PINKY_COLORS, PINKY_MOANS, PINKY_BREAK, PINKY_POUT } from './space.js';
 import { B, SOLID, BLOCKS, IS_LEAVES, IS_DOOR } from './blocks.js';
 import { ITEMS, EGG, isItem, IT, MEAT_OF } from './items.js';
-import { playTone, playSound } from './audio.js';
+import { playTone, playSound, sfx, mobVoice, mobHurt } from './audio.js';
 import { PlayerModel, loadImage, processSkin } from './skin.js';
 
 const PXM = 1 / 16;
@@ -1303,7 +1303,7 @@ export class MobManager {
         if (!near || nd > 34) { m.state = 'prowl'; m.cover = null; break; }
         const watched = this.watched(near, m);
         m.unseenT = watched ? 0 : (m.unseenT || 0) + dt; m.seenT = watched ? (m.seenT || 0) + dt : 0;
-        if (nd < 7 && m.unseenT > 1.2 && m.atkCD <= 0) { m.state = 'chase'; m.cover = null; playTone(55, 0.5, 'sawtooth', 0.05); break; }
+        if (nd < 7 && m.unseenT > 1.2 && m.atkCD <= 0) { m.state = 'chase'; m.cover = null; mobVoice('shade', m.pos); break; }
         if (m.state === 'peek') {
           face(near.pos.x, near.pos.z, 3);
           if (m.seenT > 0.35) { m.state = 'lurk'; m.cover = null; m.waitT = 0.6 + Math.random(); if (nd < 20) playTone(1800, 0.05, 'sine', 0.01); } // ducks back
@@ -1360,7 +1360,7 @@ export class MobManager {
         if (!near || nd > 22) { m.state = 'prowl'; break; }
         face(near.pos.x, near.pos.z, 5);
         if (nd > 9) { fwd(); speed = info.speed; }
-        else if (m.atkCD <= 0) { m.state = 'windup'; m.timer = 0.9; playTone(50, 0.6, 'sawtooth', 0.07); }
+        else if (m.atkCD <= 0) { m.state = 'windup'; m.timer = 0.9; mobVoice('thornback', m.pos, { vol: 1.2 }); }
         else { const a = m.yaw + Math.PI / 2; wantX = Math.sin(a) * 0.6; wantZ = Math.cos(a) * 0.6; speed = info.speed * 0.7; }
         break;
       case 'windup':
@@ -2065,12 +2065,14 @@ export class MobManager {
   // A high, sharp cry of pain or fright, then the animal's own call.
   yelp(m) {
     if (this._cam && this._cam.distanceTo(m.pos) < 24) {
-      const f = m.info.sound ? m.info.sound[0] : 600, k = m.baby ? 1.6 : 1;
-      playTone(Math.min(2400, f * 2.2 * k), 0.07, 'square', 0.05); setTimeout(() => playTone(Math.min(2000, f * 1.6 * k), 0.12, 'triangle', 0.04), 70);
+      mobHurt(m.type, m.pos, { baby: m.baby });
     }
     if (m.type !== 'villager') setTimeout(() => this.mobSound(m), 220);
   }
   mobSound(m) {
+    // People talk in a babble; animals each have their own synthesised call (audio.js MOBV).
+    if (m.type === 'alien' && (m.rm || m.op || m.pinky)) { sfx('babble', { at: m.pos, f: m.rm === 'rick' ? 135 : m.rm === 'morty' ? 280 : m.pinky ? 420 : 190, n: 2 }); return; }
+    if (mobVoice(m.type, m.pos, { baby: m.baby, howl: m.type === 'wolf' && (m.state === 'howl' || m.netState === 18) })) return;
     if (!m.info.sound) return;
     const [f, d, t] = m.info.sound, k = (m.baby ? 1.6 : 1) * (0.9 + Math.random() * 0.2);
     if (m.type === 'monkey') { [0, 1, 2, 3].forEach(i => setTimeout(() => playTone((i < 2 ? 520 : 820) * k + i * 30, i < 3 ? 0.08 : 0.2, 'square', 0.03), i * 130)); return; } // ooh ooh ooh AAH
@@ -2892,7 +2894,7 @@ export class MobManager {
     if (d.age > 300) { this.removeDrop(d.id); return; }
     const me = this.ctx.localPos();
     if (d.age > 0.6 && me && Math.abs(me.x - d.pos.x) < 1.3 && Math.abs(me.z - d.pos.z) < 1.3 && d.pos.y > me.y - 0.6 && d.pos.y < me.y + 2) {
-      if (this.ctx.give(d.item, d.count)) { this.removeDrop(d.id); this.ctx.netPickup(d.id); playTone(900 + Math.random() * 300, 0.05, 'sine', 0.06); }
+      if (this.ctx.give(d.item, d.count)) { this.removeDrop(d.id); this.ctx.netPickup(d.id); sfx('pickup', { pitch: 0.9 + Math.random() * 0.25 }); }
     }
   }
 

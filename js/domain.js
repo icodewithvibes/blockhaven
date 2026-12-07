@@ -3,6 +3,7 @@
 // that tears open at his citadel's throne on Earth (bring 3 Doom Shards, the Golem Heart and the
 // Queen's Fang), and you get home through the gate on the arrival island, or the one that opens when he falls.
 import * as THREE from '../vendor/three.module.min.js';
+import { sfx } from './audio.js';
 import { B } from './blocks.js';
 import { hash3 } from './noise.js';
 
@@ -278,7 +279,7 @@ export class DomainRift {
     const fx = this.ctx.fx(), cx = spot[0] + 0.5, cy = spot[1] + 2, cz = spot[2] + 0.5;
     this.ctx.vis(['shell', cx, cy, cz, [0.25, 1, 0.4], 9, 1.0, 0.5]); this.ctx.vis(['strike', cx, spot[1], cz, [0.25, 1, 0.4]]);
     fx.burst(cx, cy, cz, [[0.25, 1, 0.4], [0.8, 1, 0.85]], 60, 7, { grav: 0, life: 1.2 });
-    this.ctx.shake(0.9); this.ctx.tone(60, 1.4, 'sawtooth', 0.16); this.ctx.tone(220, 1.0, 'sine', 0.06);
+    this.ctx.shake(0.9); sfx('domain');
     this.ctx.say('DOOM: "So. You carry the heart of my golem and the fang of my queen. Come then. Come to MY domain."');
     setTimeout(() => this.ctx.toast('A rift tore open in the throne hall. Step through it to reach Doom\'s Domain.'), 2500);
     return true;
@@ -355,7 +356,7 @@ export class DomainRift {
     if (showEarth && inRect(r.x + 0.5, r.y, r.z + 0.5)) inside = 'enter';
     if (inDom && inRect(HOME_GATE.x + 0.5, HOME_GATE.y, HOME_GATE.z + 0.5)) inside = 'leave';
     if (inDom && F.domainWon && Math.hypot(p.x - (MAIN.x + 0.5), p.z - (MAIN.z + 0.5)) < 2.3 && p.y < FLOOR + 0.6) inside = 'leave';
-    if (inside && !this.inGate && this.cool <= 0) { this.ctx.tone(120, 0.9, 'sine', 0.1); this.ctx.tone(480, 0.6, 'triangle', 0.04); inside === 'enter' ? this.enter() : this.leave(); return; }
+    if (inside && !this.inGate && this.cool <= 0) { sfx('portal_whoosh'); sfx('portal_open', { vol: 0.6 }); inside === 'enter' ? this.enter() : this.leave(); return; }
     this.inGate = !!inside;
     if (!inDom) return;
     // The void: fall off and it throws you back to the arrival island (and it hurts).
