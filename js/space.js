@@ -77,7 +77,7 @@ const SKY = { space: 0x020308, domain: 0x06100a, ...Object.fromEntries(Object.en
 const _skyC = new THREE.Color(), _black = new THREE.Color(0x020308);
 export function planetSky(dim, y = 0) {
   const P = PLANETS[dim];
-  _skyC.setHex(P && P.sky !== undefined ? P.sky : SKY[dim] ?? SKY.space);
+  _skyC.setHex(P && P.sky !== undefined ? P.sky : SKY[dim] ?? (DIMS[dim] ? DIMS[dim].sky : SKY.space)); // (DIMS: made-up dimensions added later)
   if (P && dim !== 'earth') _skyC.lerp(_black, ss(H + 4, SPACE_Y, y) * 0.92); // climbing out: the sky goes black
   const D = DIMS[dim]; if (D) return { col: _skyC, day: D.day || 1, sun: D.sun };
   return { col: _skyC, day: (P && P.day) || 1, sun: (P && P.sun) || (dim === 'domain' ? [0.75, 1.0, 0.8] : [1.05, 1.0, 0.96]) };

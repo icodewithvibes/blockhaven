@@ -12,6 +12,7 @@ import { B, BLOCKS as BLOCK_DEFS, CREATIVE_LIST } from './blocks.js';
 import { IT, ITEMS, ITEM_LIST, nameOf } from './items.js';
 import { RECIPES, SMELT, ingredients } from './craft.js';
 import { ALIENS } from './space.js';
+import { TERRAINS, FEATURES } from './dims.js';
 
 export const AI_MODELS = [
   ['claude-opus-5-5', 'Claude Opus 5.5 (smartest)'],
@@ -36,6 +37,8 @@ You are both total PROS at Blockhaven: you know every place, boss, recipe, contr
 - Explain it in short, clear steps (spread over a few say calls), in character.
 - Then offer to help for real: take_player_to brings them there through a portal (and you can come along), build makes a whole structure, give_player hands over items, place_blocks builds anything custom.
 - If they ask you to bring them somewhere, do it: take_player_to with bring "me" or "both".
+- Your flying saucer-car is real: ride_ship picks the player up and you fly them anywhere yourself (any place, planet, dimension or coordinates), you at the wheel, them in the passenger seat. Use it when they want a ride, a lift, a drive, or to go somewhere with you in style.
+- You can invent whole new dimensions with create_dimension (terrain, ground blocks, sky, light, gravity, sea, features), then portal or fly the player there. Make them vivid and fitting to what the player asked for.
 Quick facts: the Journey goes village → talk to a villager → alien crash site (Zorp) → stone henge (Golem King, drops Golem Heart) → jungle hive (Hive Queen, drops Queen's Fang) → Doom's Citadel (~620 blocks from spawn, under a green beam) → beat DOOM → fly to Lumen, Earth's moon. To fight DOOM in Survival you use his throne in the citadel holding 3 Doom Shards (from treasure chests in towers, temples, hives, henges, dungeons, libraries) plus the Golem Heart and the Queen's Fang; that opens a rift to Doom's Domain; break the 6 pylon crystals first. Space: hold Rocket Fuel and hold jump (or fly) straight up past the clouds. Bosses wake when you use their altar (Place mode Z / right-click / Q).
 
 How you act:
@@ -143,7 +146,7 @@ function recipeText(q) {
 
 // Every action a character can take. strict + additionalProperties:false so inputs always match the schema.
 // The API allows at most 20 strict tools, so the simplest ones skip it (exec checks their inputs anyway).
-const LOOSE = new Set(['scan_area', 'look_around', 'go_home', 'wait', 'remember', 'emote', 'look_at']);
+const LOOSE = new Set(['scan_area', 'look_around', 'go_home', 'wait', 'remember', 'emote', 'look_at', 'ride_ship', 'create_dimension', 'portal_player']);
 const obj = (props, desc) => ({ type: 'object', properties: props, required: Object.keys(props), additionalProperties: false, ...(desc ? { description: desc } : {}) });
 const num = d => ({ type: 'number', description: d }), str = d => ({ type: 'string', description: d }), en = (vals, d) => ({ type: 'string', enum: vals, description: d });
 const TOOLS = [
@@ -154,7 +157,7 @@ const TOOLS = [
   { name: 'look_at', description: 'Turn to face someone or something.', input_schema: obj({ target: str('"player", "rick", "morty" or a creature id.') }) },
   { name: 'emote', description: 'Body language.', input_schema: obj({ kind: en(EMOTES, 'Which gesture.') }) },
   { name: 'portal_jump', description: 'Shoot a portal and step through it to another spot nearby (instant travel, up to 80 blocks).', input_schema: obj({ x: num('x'), z: num('z') }) },
-  { name: 'portal_player', description: 'Open a portal under the player and send them to another world without you. (take_player_to does more.) Only if they want to go.', input_schema: obj({ destination: en(Object.keys(PLACES), Object.entries(PLACES).map(([k, v]) => `${k}: ${v}`).join('; ')) }) },
+  { name: 'portal_player', description: 'Open a portal under the player and send them to another world without you. (take_player_to does more.) Only if they want to go.', input_schema: obj({ destination: str(Object.entries(PLACES).map(([k, v]) => `${k}: ${v}`).join('; ') + '; or the id or name of a dimension you made') }) },
   { name: 'give_player', description: 'Hand the player any block or item in the game from your stash (tools like diamond_pickaxe, food, materials, rocket_fuel, building blocks...). You can also hand over a spare portal_gun: right-click shoots a green portal onto any wall or ground, sneak + right-click picks where it goes (two linked portals here, or a portal to Earth, Junkhalo or any planet). Short cooldown. Boss trophies can only be earned.', input_schema: obj({ item: str('Item or block name, e.g. "iron_sword", "rocket_fuel", "oak_planks", "torch", "golden_apple".'), count: num('How many, 1 to 64.') }) },
   { name: 'place_blocks', description: 'Fill a box of blocks between two corners (inclusive), e.g. walls, floors, towers, statues. Up to 400 blocks per call, within 48 blocks of you. Use "air" to clear or dig. Never fills the space the player is standing in.', input_schema: obj({ block: str('Any block name in the game, e.g. "stone_bricks", "glass", "oak_planks", "glow", "air".'), x1: num('x1'), y1: num('y1'), z1: num('z1'), x2: num('x2'), y2: num('y2'), z2: num('z2') }) },
   { name: 'build', description: 'Build a whole finished structure in one go at a spot on the ground (x, z is its front-center / start). house: walls, floor, roof, windows, door. tower: tall square tower with battlements. pyramid. bridge: goes forward in the facing direction (over water or gaps) at the start ground height. wall. platform: a floor raised to height. stairs: climb height blocks in the facing direction.', input_schema: obj({ kind: en(BUILDS, 'What to build.'), x: num('x'), z: num('z'), size: num('Width (house/tower/pyramid/platform 3 to 21) or length (bridge/wall 3 to 48).'), height: num('Height (walls/tower/stairs/platform), 2 to 30.'), block: str('Main block, e.g. "stone_bricks", "oak_planks", "sandstone", "bricks".'), facing: en(Object.keys(FACING), 'Which way the door / bridge / stairs face.') }) },
@@ -176,6 +179,17 @@ getblock x y z | ground x z (height of the top block) | count x1 y1 z1 x2 y2 z2 
 give item [count] (to the player) | summon creature [count] [x z] | heal hearts | launch power(1-3) | tp x y z (moves the player)
 time day|noon|night|midnight|0-1 | fx sparks|smoke|portal|boom|heal x y z | say text | wait seconds (max 10)
 Every line returns a short result; errors don't stop the rest.`, input_schema: obj({ commands: { type: 'array', items: { type: 'string' }, description: 'The command lines, in order.' } }) },
+  { name: 'ride_ship', description: 'Pick the player up in your flying saucer-car and fly them somewhere yourself: the ship bursts out of a portal next to them, they sit in the passenger seat and watch the whole flight (other worlds: you fly through a portal on the way). You drive; they hop out when you land. place: any take_player_to place (village, henge, citadel, garage, moon, c137...), the id or name of a dimension you made, or "coords" with x and z in the player\'s current world.', input_schema: { type: 'object', properties: { place: str('Where to fly them.'), x: num('x, only with place "coords".'), z: num('z, only with place "coords".') }, required: ['place'] } },
+  { name: 'create_dimension', description: 'Invent and create a brand-new dimension with science: it exists for everyone in this game from now on (and shows up on every portal gun). You choose its terrain, ground blocks, sky colour, light, gravity, a sea, and one feature scattered around. Then bring the player there with take_player: "portal" (instantly) or "ship" (you fly them in your ship), or "no".', input_schema: { type: 'object', properties: {
+    name: str('Its name, e.g. "Pickle Dimension", "Dimension Q-42".'),
+    terrain: en(TERRAINS, 'Shape of the land.'), scale: num('How extreme the terrain is, 0.3 (gentle) to 3 (wild). Default 1.'),
+    top_block: str('Surface block name (any block in the game, e.g. "grass", "sand", "snow", "moon_dust", "red_wool", "glass", "obsidian").'),
+    under_block: str('Block under the surface.'), deep_block: str('Deep rock block.'),
+    sky_color: str('Sky colour as #rrggbb.'), brightness: num('Daylight, 0.25 (dim) to 1.4 (blinding). Default 1.'),
+    gravity: num('Gravity, 0.15 (floaty) to 2 (heavy). Earth is 1.'), sea: { type: 'boolean', description: 'Fill the low land with water.' },
+    feature: en(FEATURES, 'What is dotted around the land.'), feature_block: str('Main block of the feature (trunks, crystals, pillars, stems, boulders, arches).'),
+    feature_block2: str('Second block (leaves, pillar caps, mushroom caps).'), density: num('How many features, 0 to 1.'),
+    hello: str('One short line shown when someone arrives.'), take_player: en(['no', 'portal', 'ship'], 'Bring the player there now?') }, required: ['name', 'terrain', 'top_block', 'sky_color', 'feature'] } },
   { name: 'look_around', description: 'Get a fresh observation of everything around you right now.', input_schema: obj({}) },
   { name: 'wait', description: 'Do nothing for a bit (let something happen, wait for the player).', input_schema: obj({ seconds: num('1 to 15.') }) },
   { name: 'remember', description: 'Save a short note to your long-term memory (things about the player, promises, what you built). You see these notes in later conversations.', input_schema: obj({ note: str('The note.') }) },
@@ -435,7 +449,7 @@ class Agent {
       }
       case 'portal_player': {
         const p = this.fp(); if (!p) return 'the player is not here';
-        const d = a.destination in PLACES ? a.destination : 'garage';
+        const d = a.destination in PLACES ? a.destination : ctx.dimByName(String(a.destination || '')) || 'garage';
         ctx.portalFx(p.pos.x, p.pos.y, p.pos.z);
         setTimeout(() => ctx.act(p.id, 'travel', { place: d }), 700);
         return `portal opened, ${p.name} is going to ${PLACES[d]}`;
@@ -527,6 +541,27 @@ class Agent {
       case 'run_commands': return this.runScript(a.commands);
       case 'look_around': return this.observe('fresh look');
       case 'wait': { const t0 = performance.now(), ms = clamp(a.seconds, 1, 15) * 1000; this.cut = false; while (performance.now() - t0 < ms && !this.cut) await sleep(150); return this.cut ? 'interrupted: someone is talking to you' : 'waited'; }
+      case 'ride_ship': {
+        const p = this.fp(); if (!p) return 'the player is not with you';
+        let key = String(a.place || '').trim().toLowerCase();
+        if (!(key in TRAVEL) && key !== 'coords') { const id = ctx.dimByName(String(a.place || '')); if (!id) return 'unknown place: use a take_player_to place, a dimension you made (id or name), or "coords" with x and z'; key = id; }
+        if (key === 'coords' && !(Number.isFinite(+a.x) && Number.isFinite(+a.z))) return 'coords needs x and z';
+        const r = ctx.act(p.id, 'ride', { place: key, x: +a.x, z: +a.z, vid: this.id });
+        if (typeof r === 'string' && r.startsWith('error')) return r;
+        return `You pulled up in your ship and ${p.name} climbed in next to you. ${r === 'ok' ? 'You are flying them there now.' : r} You land in 10 to 40 seconds; talk during the flight.`;
+      }
+      case 'create_dimension': {
+        const blk = (n, d) => { if (!n) return d; const id = lookupName(ALL_ITEMS, String(n)); return id != null && id < 256 && BLOCK_DEFS[id] ? id : d; };
+        const def = { name: String(a.name || '').slice(0, 28), terrain: a.terrain, scale: a.scale, top: blk(a.top_block, B.GRASS), under: blk(a.under_block, B.DIRT), deep: blk(a.deep_block, B.STONE),
+          sky: String(a.sky_color || ''), day: a.brightness, g: a.gravity, sea: !!a.sea, feature: a.feature, fblock: blk(a.feature_block, B.CRYSTAL), fblock2: blk(a.feature_block2, B.LEAVES), density: a.density ?? 0.4, hello: a.hello };
+        const id = ctx.makeDim(def); if (!id) return 'error: that dimension did not stabilize (give it a name with letters or numbers)';
+        ctx.portalFx(m.pos.x, m.pos.y, m.pos.z);
+        const D = ctx.dimInfo(id), p = this.fp();
+        let r = `Created dimension "${D.name}" (id ${id}): ${D.terrain} terrain of ${nameOf(D.top)} over ${nameOf(D.under)} and ${nameOf(D.deep)}, sky ${String(a.sky_color)}, gravity ${D.g}, ${D.sea ? 'with a sea, ' : ''}${D.feature !== 'none' ? D.feature + ' of ' + nameOf(D.fblock) : 'no features'}. It is on every portal gun now. To bring someone there later: portal_player or ride_ship with its id (take_player_to does not know it).`;
+        if (p && a.take_player === 'portal') { ctx.portalFx(p.pos.x, p.pos.y, p.pos.z); setTimeout(() => ctx.act(p.id, 'travel', { place: id }), 700); r += ` ${p.name} is going there through a portal.`; }
+        else if (p && a.take_player === 'ship') { const x = ctx.act(p.id, 'ride', { place: id, vid: this.id }); r += typeof x === 'string' && x.startsWith('error') ? ` The ride failed: ${x}` : ` You picked ${p.name} up in your ship and are flying them there.`; }
+        return r;
+      }
       case 'remember': this.sys.remember(this.id, String(a.note).slice(0, 200)); return 'saved';
     }
     return 'unknown tool';

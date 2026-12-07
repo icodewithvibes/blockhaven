@@ -129,7 +129,7 @@ export class PortalGun {
     document.head.appendChild(st);
     this.hud = document.createElement('div'); this.hud.id = 'pgunHud'; document.body.appendChild(this.hud);
     const m = this.menu = document.createElement('div'); m.id = 'pgunMenu';
-    m.innerHTML = `<div class="box"><h3>PORTAL GUN · WHERE TO?</h3><div class="hint">Click a place (or use the arrow keys and Enter). R or Esc closes.</div><div class="grid">${DESTS.map((d, i) => `<button data-d="${d}"><span class="c">${CODE[d]}</span><span class="n">${this.destName(d)}</span><span class="a">${ABOUT[d] || ''}</span></button>`).join('')}</div></div>`;
+    this.fillMenu();
     document.body.appendChild(m);
     m.addEventListener('click', e => { const b = e.target.closest('button'); if (b) { this.setDest(b.dataset.d); this.closeMenu(); } else if (e.target === m) this.closeMenu(); });
     addEventListener('keydown', e => {
@@ -145,8 +145,14 @@ export class PortalGun {
       if (e.code === 'KeyR' && !e.repeat && this.ctx.holding() && !/^(INPUT|TEXTAREA)$/.test((e.target && e.target.tagName) || '')) { e.preventDefault(); this.openMenu(); }
     }, true);
   }
+  fillMenu() {
+    const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+    this.menu.innerHTML = `<div class="box"><h3>PORTAL GUN · WHERE TO?</h3><div class="hint">Click a place (or use the arrow keys and Enter). R or Esc closes.</div><div class="grid">${DESTS.map((d, i) => `<button data-d="${esc(d)}"><span class="c">${esc(CODE[d] || d.slice(1, 7).toUpperCase())}</span><span class="n">${esc(this.destName(d))}</span><span class="a">${esc(ABOUT[d] || '')}</span></button>`).join('')}</div></div>`;
+  }
+  // A dimension Rick and Morty just made up: it goes on the gun's list too.
+  addDest(id, about) { if (!DESTS.includes(id)) DESTS.push(id); ABOUT[id] = String(about || '').slice(0, 60); CODE[id] = id.slice(1, 7).toUpperCase(); const saved = localStorage.getItem('blockhaven_pgun_mode'); if (saved === id) this.mode = DESTS.indexOf(id); if (this.menuOn) { this.fillMenu(); this.markPick(); } }
   openMenu() {
-    this.menuOn = true; this.pick = this.mode; this.markPick(); this.menu.classList.add('on');
+    this.fillMenu(); this.menuOn = true; this.pick = this.mode; this.markPick(); this.menu.classList.add('on');
     if (document.pointerLockElement) document.exitPointerLock();
     this.ctx.tone(520, 0.08, 'sine', 0.04);
   }

@@ -30,7 +30,7 @@ import { Emotes } from './emotes.js';
 import { Agents } from './agents.js';
 import { PortalGun } from './portalgun.js';
 import { Cutscene } from './cutscene.js';
-import { DIMS } from './dims.js';
+import { DIMS, registerDim, dimId } from './dims.js';
 import { Workshop, gatePortal } from './workshop.js';
 import { chestLoot, doomPos, ITEM_DOOM_SHARD, structuresIn, villagePlan, inVillage, homeVillagePos } from './structures.js';
 import { hash3 } from './noise.js';
@@ -490,7 +490,7 @@ const net = new Net({
   },
   chat: (name, text) => addChat(name, text),
   outdated: () => showUpdateBar(),
-  onWelcome: m => { G.pendingWelcome = m; G.pendingEdits = {}; G.dim = 'earth'; agents.resetNet(); clearRemotes(); for (const p of m.players) { addRemote(p.id, p.name, p.skin, p.slim); if (p.st) net.h.remoteState(p.id, p.st); } },
+  onWelcome: m => { setTimeout(() => { if (net.online) net.sendCustom({ t: 'dimreq' }); }, 2500); G.pendingWelcome = m; G.pendingEdits = {}; G.dim = 'earth'; agents.resetNet(); clearRemotes(); for (const p of m.players) { addRemote(p.id, p.name, p.skin, p.slim); if (p.st) net.h.remoteState(p.id, p.st); } },
   onEdits: (e, d) => { const l = G.pendingEdits[d] ||= []; for (const v of e) l.push(v); },
   onReady: () => {
     const m = G.pendingWelcome; if (!m) return;
@@ -568,6 +568,9 @@ function onCustom(m, from) {
     case 'rmlog': agents.log(String(m.who).slice(0, 20), String(m.text).slice(0, 300)); return true;
     case 'rmfx': if (here && Array.isArray(m.a)) agentFx(+m.a[0], +m.a[1], +m.a[2], String(m.k)); return true;
     case 'rmdo': if (m.to === net.myId) { agentDo(m.act, m.o || {}); return false; } return true;
+    case 'dimreq': if (host) { const l = customDimList(); if (l.length) net.sendCustom({ t: 'dims', l }); } return false;
+    case 'dims': if (Array.isArray(m.l)) for (const e of m.l.slice(0, 60)) if (Array.isArray(e)) addCustomDim(String(e[0]), e[1], true, false); return true;
+    case 'dimdef': addCustomDim(String(m.id), m.d, true, false); return true;
     case 'rmhand': agents.onHand(m); return true;
     case 'pgun': pgun.onNet(m, from); return true;
     // A friend's Rick / Morty thinking goes through the host's connection to Claude (schools block it), just between those two.
@@ -669,7 +672,7 @@ function saveWorld() {
 
 function startWorld(o) {
   if (G.world) G.world.dispose();
-  G.seed = o.seed >>> 0; G.mode = o.mode || 'creative'; G.time = o.time ?? 0.3;
+  G.seed = o.seed >>> 0; G.mode = o.mode || 'creative'; G.time = o.time ?? 0.3; loadCustomDims();
   G.dim = o.dim && o.dim !== 'space' ? o.dim : 'earth'; G.dimEdits = { ...(o.dims || {}), earth: o.edits || [] }; G.dimMobs = {}; G.earthPos = o.earthPos || null; G.reentry = !!o.reentry; G.reentryT = 0; G.transT = 0;
   talk.close(); talk.load(o.talk); journey.load(o.journey); ufos.reset(); junk.reset(); setMask(!!o.mask, true);
   G.world = new World(G.seed, scene, mats, G.dim);
@@ -1152,9 +1155,53 @@ function agentDo(act, o) {
   if (act === 'launch') { G.player.vel.y = Math.min(25, +o.v || 0); return 'ok'; }
   if (act === 'hurt') { hurtLocal(Math.max(1, Math.min(6, +o.n || 1)), Array.isArray(o.f) ? new THREE.Vector3(+o.f[0], +o.f[1], +o.f[2]) : null, Math.min(8, +o.k || 0)); return 'ok'; } // Rick or Morty hit you (someone asked them to)
   if (act === 'travel') return travelTo(String(o.place));
+  if (act === 'ride') return startRide(o);
   if (act === 'tp' && Array.isArray(o.p)) { G.player.pos.set(+o.p[0], +o.p[1], +o.p[2]); G.player.vel.set(0, 0, 0); return 'ok'; } // Rick or Morty's run_commands
   return 'error: unknown';
 }
+
+// ---- Rick's ship as a taxi: Rick (or Morty) flies the player somewhere in it (junkship.js ride / autoDrive) ----
+const RIDE_PLANETS = ['moon', 'rubra', 'amora', 'glacia', 'verdant', 'ember', 'velorum', 'kessa', 'tumble', 'halo'];
+function rideTarget(place, o) {
+  if (place === 'coords') return Number.isFinite(+o.x) && Number.isFinite(+o.z) ? { dim: G.dim === 'space' ? 'earth' : G.dim, x: +o.x, z: +o.z, name: `x ${Math.round(+o.x)}, z ${Math.round(+o.z)}` } : 'error: coords needs x and z';
+  if (place === 'earth') { const e = G.dim === 'earth' ? G.player.pos : G.earthPos || { x: 8, z: 8 }; return { dim: 'earth', x: e.x, z: e.z, name: 'Earth' }; }
+  if (place === 'garage') return { dim: 'rick', x: 10, z: 6, name: "Rick's garage on Junkhalo" };
+  if (RIDE_PLANETS.includes(place)) return { dim: place, x: 0, z: 13, name: DIM_NAMES[place] || place };
+  if (DIMS[place]) return { dim: place, x: 2, z: 11, name: DIMS[place].name };
+  if (!(place in EARTH_SPOT_NAMES)) return 'error: unknown place';
+  const t = earthSpot(place); if (!t) return 'error: none of those found near the player in this world';
+  const back = { citadel: 60, henge: 14, hive: 16, temple: 14, tower: 8, dungeon: 6, library: 6, crash: 10 }[place] || 0, len = Math.hypot(t.x, t.z) || 1;
+  return { dim: 'earth', x: Math.round(t.x - t.x / len * back), z: Math.round(t.z - t.z / len * back), name: `the ${EARTH_SPOT_NAMES[place] || place}` };
+}
+const RIDE_DONE = { rick: ['*burp* We\'re here. Out. And don\'t touch the dash on the way.', 'Destination reached. Tips are appreciated, kid. Tips are mandatory.', 'Here we are. You\'re welcome. Now get out of my car.'], morty: ['W-we made it! Oh geez, I didn\'t crash! Rick, did you see that?', 'Okay, we\'re here! That was... that was actually kinda fun.', 'Landed it! Don\'t tell Rick I scraped the fin.'] };
+function startRide(o) {
+  if (G.state !== 'playing') return 'error: the player is busy (loading or in a menu)';
+  if (ufos.aboard || G.riding || cutscene.active) return 'error: the player is busy riding something else right now';
+  const t = rideTarget(String(o.place), o); if (typeof t === 'string') return t;
+  if (t.dim === G.dim && Math.hypot(t.x - G.player.pos.x, t.z - G.player.pos.z) < 8) return 'error: the player is already right there';
+  const vid = o.vid === 'morty' ? 'morty' : 'rick', who = vid === 'morty' ? 'Morty' : 'Rick';
+  junk.ride({ ...t, who, vid, done: () => { const l = RIDE_DONE[vid]; toast(`${who}: "${l[Math.floor(Math.random() * l.length)]}"`); } });
+  toast(`${who} pulls up in the ship. "Get in!" — flying you to ${t.name}.`);
+  return `flying the player to ${t.name}${t.dim !== G.dim ? ' (through a portal on the way)' : ''}.`;
+}
+// ---- Dimensions Rick and Morty make up (create_dimension): saved per world, shared with everyone in the game ----
+const CDIMS = 'bh_custom_dims';
+function customDims() { try { return JSON.parse(localStorage.getItem(CDIMS) || '{}')[G.seed >>> 0] || {}; } catch { return {}; } }
+function customDimList() { return Object.entries(DIMS).filter(([, D]) => D.custom).map(([id, D]) => [id, D]); }
+function loadCustomDims() { for (const [id, D] of Object.entries(DIMS)) if (D.custom) delete DIMS[id]; for (const [id, d] of Object.entries(customDims())) addCustomDim(id, d, false, false); }
+function addCustomDim(id, d, save = true, share = true) {
+  if (!registerDim(id, d)) return null; const D = DIMS[id];
+  GRAVITY[id] = D.g; DIM_NAMES[id] = D.name; pgun.addDest(id, D.hello.slice(0, 60));
+  if (save) try { const all = JSON.parse(localStorage.getItem(CDIMS) || '{}'), k = G.seed >>> 0; all[k] = { ...(all[k] || {}), [id]: D }; localStorage.setItem(CDIMS, JSON.stringify(all)); } catch { }
+  if (share && net.online) net.sendCustom({ t: 'dimdef', id, d: D });
+  return id;
+}
+function makeDim(d) {
+  let id = dimId(d.name || ''); if (id.length < 2) return null;
+  if (DIMS[id] && !DIMS[id].custom) id = id.slice(0, 13) + '2';
+  return addCustomDim(id, d);
+}
+function dimByName(n) { const k = String(n).trim().toLowerCase(); if (DIMS[k] && DIMS[k].custom) return k; for (const [id, D] of Object.entries(DIMS)) if (D.custom && (D.name.toLowerCase() === k || dimId(D.name) === dimId(k))) return id; return null; }
 const agentsFx = (x, y, z, k) => { agentFx(x, y, z, k); if (net.online) net.sendCustom({ t: 'rmfx', a: [+x.toFixed(2), +y.toFixed(2), +z.toFixed(2)], k }); };
 const agents = new Agents({
   findMob: id => { for (const m of mobs.mobs.values()) if (m.vid === id && m.deadT < 0 && !m.local) return m; return null; },
@@ -1165,6 +1212,7 @@ const agents = new Agents({
   dim: () => G.dim, dimName: () => DIM_NAMES[G.dim] || G.dim, maxY: () => H - 2,
   removeMob: m => { agentFx(m.pos.x, m.pos.y, m.pos.z, 'portal'); mobs.remove(m); },
   playerInfo: playerInfoText, guide: guideText, findPlace: describeSpot, travel: travelTo,
+  makeDim: d => makeDim(d), dimByName: n => dimByName(n), dimInfo: id => DIMS[id],
   online: () => net.online,
   players: () => {
     const out = G.state !== 'title' && G.world ? [{ id: 'me', name: settings.name || 'Player', pos: G.player.pos, health: G.player.health ?? 20, isPlayer: true }] : [];
@@ -2544,6 +2592,12 @@ const junk = new Junkship(scene, {
   player: () => G.player, world: () => G.world, dim: () => G.dim, state: () => G.state, seed: () => G.seed, talkOpen: () => talk.open, voyaging: () => !!voyage.seq,
   remotes: () => G.remotes, flags: () => talk.state.flags, toast, tone: playTone, fx, fovKick: n => { G.fovKick = Math.max(G.fovKick, n); },
   keyLabel: () => (tc.active ? 'Tap here' : pad.active ? '△' : 'H'),
+  // Rick driving you (ride): a stand-in at the wheel, the real one hidden meanwhile, and the jump through a portal.
+  portalFx: (x, y, z) => agentsFx(x, y, z, 'portal'),
+  hideReal: on => { for (const k of ['rick', 'morty']) { const m = agents.ctx.findMob(k); if (m) m.cineHide = on; } },
+  spawnDriver: (vid, x, y, z) => { const m = mobs.add(new Mob('alien', x, y, z, { id: vid === 'morty' ? -904 : -903, vid })); m.local = true; return m; },
+  dropDriver: m => mobs.remove(m), driverAlive: m => mobs.mobs.get(m.id) === m,
+  jump: (dim, pos, name) => switchDim(dim, pos, { msg: `Through the portal… (${name})` }),
 });
 // Flight and the trips down to planets and back up (voyage.js); each world's wild aliens (xeno.js).
 const voyage = new Voyage({ speedMul: () => powers.id === 'surfer' && powers.isOn('surfBoard') ? 4 : 1, G: () => G, flags: () => talk.state.flags, quests: () => talk.state.quests, talkOpen: () => talk.open, aboard: () => ufos.aboard || junk.aboard, switchDim: (d, pos, o) => switchDim(d, pos, o), returnEarth: () => returnEarth(), faceToward: v => faceToward(v), lookDir: v => lookDir(v), toast, questSound, fx, tone: playTone });

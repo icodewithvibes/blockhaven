@@ -17,6 +17,8 @@ const damp = (k, dt) => 1 - Math.exp(-k * dt);
 const PARK_H = 2.2, HOVER_H = 1.6;                    // hull centre above the ground: on its legs / hovering
 const HOME = { dim: 'rick', x: 10, y: 35 + PARK_H, z: 6, h: -PI / 2 }; // the garage yard, nose toward +x
 const SEAT = new THREE.Vector3(-0.62, 0.68, 0.5);       // the driver's seat (left), in body space
+const PSEAT = new THREE.Vector3(0.62, 0.68, 0.5);       // the passenger seat (right): where you sit when Rick drives
+const CRUISE = 86;                                      // autopilot cruising height: above every block in a world
 const KEY = 'bh_junkship';
 
 // ---------- shapes, little pixel textures and the bake (one mesh per joint per material) ----------
@@ -291,7 +293,7 @@ export class Junkship {
     }
     return false;
   }
-  seatWorld(out) { this.root.updateMatrixWorld(true); return this.P.body.localToWorld(out.copy(SEAT)); }
+  seatWorld(out, seat = this.at && this.at.pass ? PSEAT : SEAT) { this.root.updateMatrixWorld(true); return this.P.body.localToWorld(out.copy(seat)); }
   place() { this.root.position.copy(this.pos); this.root.rotation.set(0, this.heading, 0); }
 
   // ---------- the H key: returns true if it did something ----------
@@ -315,6 +317,8 @@ export class Junkship {
   }
   getOut(quiet) {
     const ctx = this.ctx, p = ctx.player(), dim = ctx.dim(), w = ctx.world();
+    if (this.auto && !quiet && !this.grounded && dim !== 'space') { ctx.toast('Not mid-flight! ' + this.auto.who + ' will set her down soon.'); return; }
+    if (this.auto) this.endRide(true);
     if (!quiet && dim !== 'space' && !this.grounded && w) {
       const g = this.groundUnder(w); if (this.pos.y - (g + HOVER_H) > 3) { ctx.toast('Too high to hop out! Hold Shift to set her down first.'); return; }
     }
@@ -335,8 +339,9 @@ export class Junkship {
     this.load();
     if (dim !== this.dim) this.changedWorld(dim);
     if (!A) return;
-    if (ctx.state() === 'dead') { this.at = null; return; }
-    if (p.pos.distanceTo(A.last) > 6) { this.at = null; this.save(); return; } // teleported away (a portal, respawn): you're out
+    if (ctx.state() === 'dead') { this.at = null; this.endRide(true); return; }
+    if (p.pos.distanceTo(A.last) > 6) { this.at = null; this.endRide(true); this.save(); return; } // teleported away (a portal, respawn): you're out
+    if (this.auto) return this.autoDrive(dt);
     const w = ctx.world(), space = dim === 'space';
     if (ctx.talkOpen()) input = { fwd: 0, strafe: 0, jump: false, sneak: false, sprint: false };
     // Steering: the ship turns to where you look.
@@ -396,10 +401,111 @@ export class Junkship {
     this.humT -= dt; if (this.humT <= 0) { this.humT = 0.28; ctx.tone(42 + Math.min(90, sp * (space ? 0.2 : 1.6)) + (Math.random() * 6), 0.32, 'sawtooth', 0.02); }
     if ((this.saveT -= dt) <= 0) { this.saveT = 4; this.save(); }
   }
+
+  // ---------- Rick (or Morty) drives you: the ship bursts out of a portal next to you, you ride in the passenger
+  // seat, and it flies you to o.x, o.z in world o.dim. Another world means flying through a portal on the way.
+  // o: { dim, x, z, name, who: 'Rick', vid: 'rick', done() }
+  ride(o) {
+    const ctx = this.ctx, p = ctx.player(), dim = ctx.dim(), w = ctx.world();
+    if (this.auto) this.endRide(true);
+    if (this.at) this.getOut(true);
+    this.load(); this.dim = dim; this.s.dim = dim;
+    const h = p.yaw, rx = Math.cos(h), rz = -Math.sin(h);
+    this.heading = h; this.pos.set(p.pos.x + rx * 6, p.pos.y + 2, p.pos.z + rz * 6);
+    if (w && dim !== 'space') { const g = this.groundUnder(w); if (g > -1e8) this.pos.y = Math.max(this.pos.y, g + HOVER_H + 1.5); }
+    this.vel.set(0, 0, 0); this.grounded = false; this.fold = 1; this.autoLand = false; this.place();
+    ctx.portalFx(this.pos.x, this.pos.y - 1, this.pos.z);
+    this.at = { last: new THREE.Vector3(), pass: true }; p.yaw = h; p.pitch = -0.1;
+    this.seatWorld(this.at.last); p.pos.copy(this.at.last); p.vel.set(0, 0, 0);
+    this.auto = { ...o, phase: dim === 'space' ? 'portal' : 'lift', t: 0, tt: 0 };
+    this.driver = null; ctx.hideReal(true);
+    ctx.tone(160, 0.25, 'square', 0.04); setTimeout(() => ctx.tone(90, 0.6, 'sawtooth', 0.04), 200); setTimeout(() => ctx.tone(220, 0.4, 'sine', 0.05), 520);
+    this.save(); return true;
+  }
+  endRide(cancel) {
+    const o = this.auto; if (!o) return; this.auto = null;
+    if (this.driver) { const d = this.driver; this.ctx.portalFx(d.pos.x, d.pos.y, d.pos.z); this.ctx.dropDriver(d); this.driver = null; }
+    this.ctx.hideReal(false);
+    if (!cancel) { if (this.at) this.getOut(true); if (o.done) o.done(); }
+  }
+  seatDriver() {
+    const o = this.auto, ctx = this.ctx;
+    if (!this.driver || !ctx.driverAlive(this.driver)) { this.driver = ctx.spawnDriver(o.vid, this.pos.x, this.pos.y, this.pos.z); ctx.hideReal(true); }
+    const d = this.driver; if (!d) return;
+    this.seatWorld(d.pos, SEAT); d.yaw = this.heading + PI; if (d.vel) d.vel.set(0, 0, 0);
+    if (d.root) d.root.position.copy(d.pos);
+  }
+  autoDrive(dt) {
+    const ctx = this.ctx, A = this.at, o = this.auto, p = ctx.player(), dim = ctx.dim(), w = ctx.world(), v = this.vel, space = dim === 'space';
+    o.t += dt; o.tt += dt;
+    const loaded = w && !space && w.isLoaded(this.pos.x, this.pos.z), g = loaded ? this.groundUnder(w) : -1e9;
+    const there = dim === o.dim, dx = o.x - this.pos.x, dz = o.z - this.pos.z, dist = Math.hypot(dx, dz);
+    const want = this.tmp2.set(0, 0, 0), fwdX = -Math.sin(this.heading), fwdZ = -Math.cos(this.heading);
+    let face = null;
+    if (o.phase === 'lift') { // straight up off the ground
+      want.y = 11; face = there && dist > 4 ? Math.atan2(-dx, -dz) : null;
+      if (!loaded || this.pos.y > g + 13 || o.t > 4) { o.phase = there ? 'cruise' : 'portal'; o.t = 0; }
+    } else if (o.phase === 'portal') { // a green portal opens dead ahead: punch it
+      if (!o.gate) { o.gate = true; ctx.portalFx(this.pos.x + fwdX * 18, this.pos.y - 1, this.pos.z + fwdZ * 18); ctx.tone(420, 0.5, 'sine', 0.06); }
+      want.set(fwdX, 0.05, fwdZ).multiplyScalar(Math.min(45, 8 + o.t * 40));
+      if (o.t > 1.15) {
+        // Come out on the other side 50 blocks from where we're going, high up, already pointing at it.
+        o.phase = 'warp'; o.t = 0;
+        const a = Math.random() * PI * 2, sx = o.x + Math.cos(a) * 50, sz = o.z + Math.sin(a) * 50;
+        this.pos.set(sx, CRUISE, sz); this.heading = Math.atan2(-(o.x - sx), -(o.z - sz)); this.vel.set(0, 0, 0); this.place();
+        const seat = this.seatWorld(new THREE.Vector3());
+        if (!ctx.jump(o.dim, seat, o.name)) { this.endRide(true); return; }
+        return;
+      }
+    } else if (o.phase === 'cruise') { // across the land at a safe height, slowing as we get close
+      face = dist > 2 ? Math.atan2(-dx, -dz) : null;
+      const sp = Math.min(55, 4 + dist * 0.75), ux = dist > 0.01 ? dx / dist : 0, uz = dist > 0.01 ? dz / dist : 0;
+      want.set(ux * sp, 0, uz * sp);
+      const ty = dist > 40 || !loaded ? CRUISE : g + HOVER_H + 5;
+      want.y = clamp((ty - this.pos.y) * 1.1, -14, 14);
+      if (dist < 3 && loaded) { o.phase = 'land'; o.t = 0; }
+      if (o.tt > 100) { this.pos.x = o.x; this.pos.z = o.z; } // stuck somewhere: just get there
+    } else if (o.phase === 'land') { // straight down onto the spot
+      want.set(clamp(dx * 1.5, -4, 4), 0, clamp(dz * 1.5, -4, 4));
+      want.y = loaded ? -Math.min(12, Math.max(2.5, (this.pos.y - g - HOVER_H) * 0.8)) : 0;
+      if (loaded && (this.pos.y - (g + HOVER_H) < 0.4 || o.t > 12)) { this.grounded = true; v.set(0, 0, 0); ctx.tone(80, 0.3, 'square', 0.04); dust(ctx.fx, this.pos, 18); o.phase = 'done'; o.t = 0; }
+    } else if (o.phase === 'done') { if (o.t > 0.9) { this.endRide(false); return; } }
+    if (o.phase !== 'done') v.lerp(want, damp(o.phase === 'portal' ? 4 : 1.8, dt));
+    let turn = 0;
+    if (face !== null) { turn = wrapA(face - this.heading) * Math.min(1, dt * 2.2); this.heading = wrapA(this.heading + turn); }
+    // Move, sliding along walls; bump into something and she climbs over it.
+    if (w && !space) {
+      const climb = o.phase === 'cruise' || o.phase === 'lift' ? 8 : -1e9; // bumping into something while travelling: climb over it
+      const nx = this.pos.x + v.x * dt; if (!this.hits(w, nx, this.pos.y, this.pos.z)) this.pos.x = nx; else { v.x = 0; v.y = Math.max(v.y, climb); }
+      const nz = this.pos.z + v.z * dt; if (!this.hits(w, this.pos.x, this.pos.y, nz)) this.pos.z = nz; else { v.z = 0; v.y = Math.max(v.y, climb); }
+      const ny = this.pos.y + v.y * dt;
+      if (v.y < 0 && this.hits(w, this.pos.x, ny, this.pos.z)) { v.y = 0; if (o.phase === 'land') { this.grounded = true; v.set(0, 0, 0); ctx.tone(80, 0.3, 'square', 0.04); dust(ctx.fx, this.pos, 18); o.phase = 'done'; o.t = 0; } } // set down on top of whatever is there
+      else this.pos.y = ny;
+      if (loaded && this.pos.y < g + HOVER_H) { this.pos.y = g + HOVER_H; if (v.y < 0) v.y = 0; }
+    } else this.pos.addScaledVector(v, dt);
+    // Looks, same as when you fly her yourself.
+    const sp = v.length(), thr = clamp(sp / 40 + (o.phase === 'lift' ? 0.5 : 0), 0, 1);
+    this.thrust += (thr - this.thrust) * damp(5, dt);
+    this.bank += (clamp(-turn / Math.max(dt, 1e-3) * 0.12, -0.45, 0.45) - this.bank) * damp(4, dt);
+    this.tilt += (clamp(-v.y * 0.015, -0.3, 0.3) - Math.min(0.12, sp * 0.003) - this.tilt) * damp(3, dt);
+    this.fold += ((this.grounded ? 0 : 1) - this.fold) * damp(4, dt);
+    this.spin += dt * (2 + this.thrust * 14 + (this.grounded ? 0 : 4));
+    this.P.body.rotation.set(this.tilt, 0, this.bank); this.P.body.position.y = Math.sin(this.t * 2.3) * (this.grounded ? 0.04 : 0.1);
+    this.place();
+    const seat = this.seatWorld(A.last); p.pos.copy(seat);
+    p.vel.copy(v); p.onGround = true; p.flying = false; p.maxFallY = null; p.inWater = false; p.headInWater = false; p.speed = 0; p.sneak = false;
+    ctx.fovKick(Math.min(14, sp / 6));
+    this.humT -= dt; if (this.humT <= 0) { this.humT = 0.28; ctx.tone(42 + Math.min(90, sp * 1.6) + (Math.random() * 6), 0.32, 'sawtooth', 0.02); }
+    if ((this.saveT -= dt) <= 0) { this.saveT = 4; this.save(); }
+  }
   // The world changed under us: flying between worlds brings the ship along; a portal leaves it behind.
   changedWorld(dim) {
     const was = this.dim; this.dim = dim; if (was === null) { if (this.s.dim !== dim && dim === 'rick') this.goHome(); return; }
     const p = this.ctx.player();
+    if (this.at && this.auto) { // Rick flew you through a portal: same ship, new sky
+      this.s.dim = dim; this.vel.set(0, 0, 0); this.grounded = false; this.auto.phase = 'cruise'; this.auto.t = 0;
+      this.place(); this.seatWorld(this.at.last); p.pos.copy(this.at.last); this.save(); return;
+    }
     if (this.at) {
       if (this.ctx.voyaging()) {
         this.s.dim = dim; const off = this.tmp.copy(SEAT); this.pos.copy(p.pos).sub(off); this.vel.copy(p.vel); this.grounded = false; this.autoLand = dim !== 'space';
@@ -458,6 +564,7 @@ export class Junkship {
         if (e < 1 && e > 1e-4) { const k = 1 / Math.sqrt(e) - 1; p.pos.x += dx * k; p.pos.z += dz * k; }
       }
     }
+    if (this.auto && this.at) this.seatDriver();
     pose(this.P, this.fold, this.spin, this.thrust, this.t, this.bank);
     this.P.wash.visible = !this.grounded || this.fold > 0.5 ? dim !== 'space' : false;
     if (this.P.wash.visible && w) { const g = this.groundUnder(w); this.P.wash.position.y = clamp(g - this.pos.y + 0.05, -12, -0.9); this.P.wash.scale.setScalar(clamp(1.4 - (this.pos.y - g) * 0.06, 0.3, 1.3)); }
@@ -465,7 +572,8 @@ export class Junkship {
     let txt = '';
     if (state === 'playing' && !ctx.talkOpen()) {
       const K = ctx.keyLabel ? ctx.keyLabel() : 'H';
-      if (this.at) { const v = this.vel.length(); txt = `🛸 Rick's ship   ${v.toFixed(0)} m/s${dim !== 'space' && !this.grounded ? '  ·  fly straight up to reach space' : ''}\n${K === 'H' ? (this.grounded && dim !== 'space' ? 'W/S drive · mouse steer · Space lift off · ' : 'W/S thrust · mouse steer · Space/Shift up/down · sprint boost · ') : ''}${K} — get out`; }
+      if (this.at && this.auto) { const o = this.auto; txt = `🛸 ${o.who} is flying you to ${o.name}   ${this.vel.length().toFixed(0)} m/s\nSit back. Look around.${this.grounded ? `  ${K} — get out` : ''}`; }
+      else if (this.at) { const v = this.vel.length(); txt = `🛸 Rick's ship   ${v.toFixed(0)} m/s${dim !== 'space' && !this.grounded ? '  ·  fly straight up to reach space' : ''}\n${K === 'H' ? (this.grounded && dim !== 'space' ? 'W/S drive · mouse steer · Space lift off · ' : 'W/S thrust · mouse steer · Space/Shift up/down · sprint boost · ') : ''}${K} — get out`; }
       else if (this.near()) txt = `${K} — climb into Rick's ship`;
     }
     this.prompt(txt);

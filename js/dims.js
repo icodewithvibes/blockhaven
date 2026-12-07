@@ -1,7 +1,7 @@
 // Worlds you can only reach through a portal gun (there is no planet for them in space).
 //   c137:   Earth C-137, Rick and Morty's real home: a quiet suburban street, their family house and the garage lab.
 //   cronen: the same street after a love potion went very wrong: flesh everywhere, houses torn open.
-import { B } from './blocks.js';
+import { B, BLOCKS, SOLID } from './blocks.js';
 import { hash3 } from './noise.js';
 
 const CS = 16, H = 80, G0 = 34;             // ground level
@@ -15,6 +15,7 @@ export const DIMS = {
 };
 
 export function dimHeight(world, x, z) {
+  const D = DIMS[world.dim]; if (D && D.custom) return customHeight(world, x, z, D);
   const n = world.n1, far = Math.max(0, Math.abs(z - 13) - 34) / 30;
   let h = G0 + (far > 0 ? Math.min(1, far) * (n.n2(x / 60, z / 60) * 6 + 3) : 0);
   if (world.dim === 'cronen') h += Math.abs(n.n2(x / 9, z / 9)) * (0.5 + Math.min(1, far) * 3); // lumpy, everywhere
@@ -22,6 +23,7 @@ export function dimHeight(world, x, z) {
 }
 
 export function generateDim(world, cx, cz) {
+  const D = DIMS[world.dim]; if (D && D.custom) return generateCustom(world, cx, cz, D);
   const data = new Uint8Array(CS * CS * H), ox = cx * CS, oz = cz * CS, s = world.seed, cr = world.dim === 'cronen';
   const set = (x, y, z, id) => { if (y > 0 && y < H) data[(y * CS + z) * CS + x] = id; };
   for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
@@ -203,3 +205,70 @@ function smithHouse(put, world, cr) {
   for (let y = 1; y <= 5; y++) P(-8, y0 + y, -9, B.LOG);
   for (let dy = 4; dy <= 7; dy++) for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) if (Math.abs(dx) + Math.abs(dz) + Math.max(0, dy - 5) * 2 <= 3 && !(dx === 0 && dz === 0 && dy <= 5)) P(-8 + dx, y0 + dy, -9 + dz, B.LEAVES);
 }
+
+// ---------- Dimensions Rick and Morty make up on the spot (the create_dimension tool) ----------
+// A dimension is a small recipe: terrain shape, three ground blocks, sky colour, light, gravity, a sea, and one
+// kind of feature dotted around. Everyone in a game gets the same recipe, and the world seed does the rest.
+export const TERRAINS = ['flat', 'hills', 'mountains', 'islands', 'spikes', 'craters', 'canyons', 'terraces'];
+export const FEATURES = ['none', 'trees', 'crystals', 'pillars', 'mushrooms', 'boulders', 'arches'];
+const okBlock = (id, solid = true) => Number.isInteger(id) && id > 0 && id < 256 && BLOCKS[id] && (!solid || SOLID[id] === 1);
+const clampN = (v, a, b, d) => Number.isFinite(+v) ? Math.max(a, Math.min(b, +v)) : d;
+// Never trust a recipe from the network or a model: clamp everything, and names are plain text only.
+export function sanitizeDim(d) {
+  if (!d || typeof d !== 'object') return null;
+  const name = String(d.name || '').replace(/[^\w \-'.!?,]/g, '').trim().slice(0, 28); if (!name) return null;
+  const col = /^#?[0-9a-f]{6}$/i.test(String(d.sky || '')) ? parseInt(String(d.sky).replace('#', ''), 16) : Number.isInteger(d.sky) ? d.sky & 0xffffff : 0x86c4f0;
+  const blk = (v, def) => okBlock(+v) ? +v : def;
+  return {
+    custom: true, name, sky: col, g: clampN(d.g, 0.15, 2, 1), day: clampN(d.day, 0.25, 1.4, 1),
+    sun: [1, 1, 1].map((v, i) => Array.isArray(d.sun) ? clampN(d.sun[i], 0.4, 1.6, 1) : 1),
+    terrain: TERRAINS.includes(d.terrain) ? d.terrain : 'hills', scale: clampN(d.scale, 0.3, 3, 1),
+    top: blk(d.top, B.GRASS), under: blk(d.under, B.DIRT), deep: blk(d.deep, B.STONE),
+    sea: !!d.sea, feature: FEATURES.includes(d.feature) ? d.feature : 'none', fblock: blk(d.fblock, B.CRYSTAL), fblock2: blk(d.fblock2, B.LEAVES),
+    density: clampN(d.density, 0, 1, 0.3),
+    hello: String(d.hello || '').replace(/[<>]/g, '').slice(0, 160) || `${name}. A brand-new dimension, fresh out of Rick's lab.`,
+  };
+}
+function customHeight(world, x, z, D) {
+  const n = world.n1, m = world.n2, k = D.scale, t = D.terrain;
+  let h = G0;
+  if (t === 'hills') h += n.n2(x / 48, z / 48) * 9 * k + m.n2(x / 13, z / 13) * 2;
+  else if (t === 'mountains') h += Math.abs(n.n2(x / 80, z / 80)) * 34 * k + n.n2(x / 20, z / 20) * 4 - 4;
+  else if (t === 'islands') h += Math.max(-10, n.n2(x / 52, z / 52) * 26 * k) - 6;
+  else if (t === 'spikes') h += Math.pow(Math.max(0, n.n2(x / 10, z / 10)), 3) * 44 * k + m.n2(x / 40, z / 40) * 3;
+  else if (t === 'craters') { const v = Math.abs(n.n2(x / 26, z / 26)); h += (v < 0.25 ? -(0.25 - v) * 40 : v * 6) * k; }
+  else if (t === 'canyons') h += Math.min(16, Math.abs(n.n2(x / 44, z / 44)) * 90) * k - 6;
+  else if (t === 'terraces') h += Math.floor((n.n2(x / 60, z / 60) * 18 * k + 6) / 4) * 4;
+  // the landing spot (around 2, 11) is always solid ground you can stand on
+  const d0 = Math.hypot(x - 2, z - 11); if (d0 < 9) h = h + (Math.max(h, G0) - h) * Math.min(1, (9 - d0) / 4);
+  return Math.max(4, Math.min(H - 10, Math.floor(h)));
+}
+function generateCustom(world, cx, cz, D) {
+  const data = new Uint8Array(CS * CS * H), ox = cx * CS, oz = cz * CS, s = world.seed ^ hashName(D.name);
+  const set = (x, y, z, id) => { if (y > 0 && y < H && x >= 0 && z >= 0 && x < CS && z < CS) data[(y * CS + z) * CS + x] = id; };
+  const get = (x, y, z) => (y > 0 && y < H && x >= 0 && z >= 0 && x < CS && z < CS) ? data[(y * CS + z) * CS + x] : 0;
+  const seaY = G0 - 2, hs = [];
+  for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
+    const wx = ox + x, wz = oz + z, h = customHeight(world, wx, wz, D); hs.push(h);
+    for (let y = 0; y <= h; y++) set(x, y, z, y === 0 ? B.BEDROCK : y === h ? (D.sea && h < seaY ? D.under : D.top) : y > h - 4 ? D.under : D.deep);
+    if (D.sea) for (let y = h + 1; y <= seaY; y++) set(x, y, z, B.WATER);
+  }
+  if (D.feature === 'none' || D.density <= 0) return data;
+  const rate = { trees: 0.02, crystals: 0.012, pillars: 0.006, mushrooms: 0.006, boulders: 0.008, arches: 0.0025 }[D.feature] * (0.2 + D.density * 1.8);
+  for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
+    const wx = ox + x, wz = oz + z, h = hs[z * CS + x];
+    if (Math.hypot(wx - 2, wz - 11) < 6 || (D.sea && h < seaY) || hash3(wx, 81, wz, s) > rate) continue;
+    const k = hash3(wx, 82, wz, s), F = D.fblock, L = D.fblock2;
+    if (D.feature === 'trees') { const t = 4 + Math.floor(k * 4); for (let y = 1; y <= t; y++) set(x, h + y, z, F); for (let dy = t - 2; dy <= t + 1; dy++) for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) if (Math.abs(dx) + Math.abs(dz) + Math.max(0, dy - t) * 2 <= 3 && !get(x + dx, h + dy, z + dz)) set(x + dx, h + dy, z + dz, L); }
+    else if (D.feature === 'crystals') { const t = 2 + Math.floor(k * 5); for (let y = 1; y <= t; y++) { set(x, h + y, z, F); if (y < t - 1) for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (hash3(wx + dx, h + y, wz + dz, s) < 0.35) set(x + dx, h + y, z + dz, F); } }
+    else if (D.feature === 'pillars') { const t = 6 + Math.floor(k * 14); for (let y = 1; y <= t; y++) for (let dz = 0; dz < 2; dz++) for (let dx = 0; dx < 2; dx++) set(x + dx, h + y, z + dz, y === t ? L : F); }
+    else if (D.feature === 'mushrooms') { const t = 5 + Math.floor(k * 6); for (let y = 1; y <= t; y++) set(x, h + y, z, F); for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) { const r = Math.hypot(dx, dz); if (r <= 3.2) set(x + dx, h + t + (r < 1.6 ? 1 : 0), z + dz, L); } }
+    else if (D.feature === 'boulders') { const r = 1.2 + k * 1.6; for (let dy = -1; dy <= 3; dy++) for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) if (Math.hypot(dx, dy * 1.2, dz) <= r) set(x + dx, h + 1 + dy, z + dz, F); }
+    else if (D.feature === 'arches') { const w = 4 + Math.floor(k * 4), t = 5 + Math.floor(k * 4); for (let y = 1; y <= t; y++) { set(x, h + y, z, F); set(x + w, h + y, z, F); } for (let i = 0; i <= w; i++) set(x + i, h + t + 1, z, F); }
+  }
+  return data;
+}
+function hashName(n) { let h = 2166136261; for (const c of n) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; }
+// Add (or replace) a made-up dimension. Returns its id.
+export function registerDim(id, d) { const D = sanitizeDim(d); if (!D || !/^x[a-z0-9]{1,14}$/.test(id)) return null; DIMS[id] = D; return id; }
+export const dimId = name => 'x' + String(name).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 14);
