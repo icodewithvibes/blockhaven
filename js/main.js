@@ -37,7 +37,9 @@ import { HeroSelect } from './heroselect.js';
 import { Ufos } from './ufo.js';
 import { Debris } from './physics.js';
 import { Combat } from './combat.js';
-import { SpaceView, PLANETS, SPACE_Y, GRAVITY, DIM_NAMES, alienPos, alienSpots, alienProfile, alienTree } from './space.js';
+import { SpaceView, PLANETS, SPACE_Y, GRAVITY, DIM_NAMES, alienPos, alienSpots, alienProfile, alienTree, planetSky, spaceGuideHTML } from './space.js';
+import { Voyage } from './voyage.js';
+import { Xenos, SPECIES } from './xeno.js';
 
 THREE.ColorManagement.enabled = false;
 const $ = id => document.getElementById(id);
@@ -173,15 +175,15 @@ const powerCtx = {
   toast: m => toast(m),
   ghost: () => afterImages.spawn(localModel, myColor()),
   scene,
-  mobRay: (o, d, max) => { let best = null; for (const h of [mobs.raycast(o, d, max), bosses.raycast(o, d, max), arena.ray(o, d, max), ufos.raycast(o, d, max)]) if (h && (!best || h.dist < best.dist)) best = h; return best; },
+  mobRay: (o, d, max) => { let best = null; for (const h of [mobs.raycast(o, d, max), bosses.raycast(o, d, max), arena.ray(o, d, max), ufos.raycast(o, d, max), xenos.raycast(o, d, max)]) if (h && (!best || h.dist < best.dist)) best = h; return best; },
   mobsNear: (x, y, z, r) => {
     const out = [];
     for (const m of mobs.mobs.values()) if (m.deadT < 0 && Math.hypot(m.pos.x - x, m.pos.y + (m.h || 1) / 2 - y, m.pos.z - z) < r + 0.4) out.push(m);
-    return out.concat(bosses.near(x, y, z, r), arena.near(x, y, z, r), ufos.near(x, y, z, r));
+    return out.concat(bosses.near(x, y, z, r), arena.near(x, y, z, r), ufos.near(x, y, z, r), xenos.near(x, y, z, r));
   },
-  hitMob: (m, dmg, knock, from) => (dmg >= 10 && combat.hitstop(Math.min(0.1, 0.03 + dmg * 0.004)), m.ufoCrew) ? ufos.hit(m, dmg, from) : m.isPlayer ? arena.hit(m, dmg, knock, from) : (m.isBoss ? bossAct : mobAct)(m, 'hit', { dmg, knock, from }),
-  statusMob: (m, st, t) => m.ufoCrew ? null : m.isPlayer ? arena.status(m, st, t) : (m.isBoss ? bossAct : mobAct)(m, 'status', { s: st, t }),
-  pullMob: (m, to) => { if (m.isPlayer) arena.pull(m, to); else if (!m.isBoss && !m.ufoCrew) mobAct(m, 'pull', { to: [to.x, to.y, to.z] }); },
+  hitMob: (m, dmg, knock, from) => (dmg >= 10 && combat.hitstop(Math.min(0.1, 0.03 + dmg * 0.004)), m.ufoCrew) ? ufos.hit(m, dmg, from) : m.xeno ? xenos.hit(m, dmg, from, knock) : m.isPlayer ? arena.hit(m, dmg, knock, from) : (m.isBoss ? bossAct : mobAct)(m, 'hit', { dmg, knock, from }),
+  statusMob: (m, st, t) => m.ufoCrew || m.xeno ? null : m.isPlayer ? arena.status(m, st, t) : (m.isBoss ? bossAct : mobAct)(m, 'status', { s: st, t }),
+  pullMob: (m, to) => { if (m.isPlayer) arena.pull(m, to); else if (!m.isBoss && !m.ufoCrew && !m.xeno) mobAct(m, 'pull', { to: [to.x, to.y, to.z] }); },
   canAct: () => arena.canAct(),
   hurtMobsNear: (x, y, z, r, dmg, knock) => { for (const m of powerCtx.mobsNear(x, y, z, r)) powerCtx.hitMob(m, dmg, knock, [x, y, z]); },
   timeScale: v => { G.timeScale = v; },
@@ -1046,7 +1048,7 @@ function travelTo(place) {
   if (place === 'garage') {
     if (G.dim === 'rick') { G.player.pos.set(0.5, G.world.heightAt(0, 3) + 1.05, 3.5); G.player.vel.set(0, 0, 0); agentFx(0.5, G.player.pos.y, 3.5, 'portal'); return 'the player is back in the garage yard.'; }
     r = land('rick', 0, 3, 'Through the portal…');
-  } else if (['moon', 'rubra', 'amora'].includes(place)) r = land(place, 0, 13, 'Through the portal…');
+  } else if (['moon', 'rubra', 'amora', 'glacia', 'verdant', 'ember', 'velorum'].includes(place)) r = land(place, 0, 13, 'Through the portal…');
   else {
     const t = earthSpot(place); if (!t) return 'error: none of those found near the player in this world';
     // Land outside the place, on the side facing spawn (inside a fortress or temple is no fun).
@@ -2069,7 +2071,7 @@ function frame(now) {
     net.update(dt);
     updateRemotes(dt); friends.update(dt); minimap.update(dt);
     const dts = dt * (G.timeScale || 1) * combat.scale; // hit-stop and perfect-dodge slow motion slow the world, not you
-    mobs.update(dts, camera.position);
+    mobs.update(dts, camera.position); xenos.update(dts);
     agents.update(dt);
     bosses.update(dts); rift.update(dt);
     watchers.update(dt, camera, dayAmount() < 0.2 && G.state === 'playing' && G.dim === 'earth');
@@ -2232,6 +2234,7 @@ const GUIDE = {
     <h3>Villagers</h3><p>There's always a village a short walk from spawn. <b>Click</b> a villager to talk (number keys or click to pick what to say; Esc to leave). Everyone has a name, a personality and a job.</p>
     <p>Ask if they <b>need help</b> to get a side quest: fetch something, or deal with the night creatures. Active quests show in the top-left corner. Bring the goods back for a reward.</p>
     <p>Ask about <b>rumors</b>, too. Villagers notice a lot. Some of them have seen something green out past the hills...</p>`,
+  Space: () => spaceGuideHTML(SPECIES),
   Bosses: () => `
     <h3>The Golem King</h3><p>Sleeps under an altar in the middle of a ring of standing stones. Wake the altar (Place mode / right-click). He slams the ground, throws boulders and charges through walls. Drops the <b>Golem Heart</b>.</p>
     <h3>The Hive Queen</h3><p>Her altar is deep in a web-choked jungle temple. She spits webs, pounces, and calls a brood of spiderlings. Drops the <b>Queen's Fang</b>.</p>
@@ -2375,7 +2378,10 @@ const ufos = new Ufos(scene, {
   give: (id, n) => giveOrDrop({ id, count: n }), hurt: (n, from) => hurtLocal(n, from, 3), fovKick: n => { G.fovKick = Math.max(G.fovKick, n); },
   keyLabel: () => (tc.active ? 'Tap here' : pad.active ? '△' : 'H'),
 });
-const spaceBlack = new THREE.Color(0x020308), rubraSky = new THREE.Color(0x2a0e08), moonFog = new THREE.Color(0x07070a), domainSky = new THREE.Color(0x06100a), amoraSky = new THREE.Color(0xe07ab8), rickSky = new THREE.Color(0x4f8f7a);
+// Flight and the trips down to planets and back up (voyage.js); each world's wild aliens (xeno.js).
+const voyage = new Voyage({ G: () => G, flags: () => talk.state.flags, quests: () => talk.state.quests, talkOpen: () => talk.open, aboard: () => ufos.aboard, switchDim: (d, pos, o) => switchDim(d, pos, o), returnEarth: () => returnEarth(), faceToward: v => faceToward(v), lookDir: v => lookDir(v), toast, questSound, fx, tone: playTone });
+const xenos = new Xenos(scene, { player: () => G.player, world: () => G.world, dim: () => G.dim, playing: () => G.state === 'playing', flags: () => talk.state.flags, fx, toast, tone: playTone, hurt: (n, from, knock) => hurtLocal(n, from, knock), drop: (id, n, x, y, z) => mobs.dropItem(id, n, x, y, z, true) });
+window.__bh.voyage = voyage; window.__bh.xenos = xenos;
 function fadeFlash() { const f = $('fade'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go'); }
 function switchDim(dim, pos, o = {}) {
   if (net.online) { if (!G.netSpaceWarn) { G.netSpaceWarn = true; toast('Space travel is single-player only for now.'); } return false; }
@@ -2401,58 +2407,9 @@ function returnEarth() {
   const e = G.earthPos || { x: 8, z: 8 };
   if (switchDim('earth', new THREE.Vector3(e.x, SPACE_Y - 22, e.z), { msg: 'Re-entering the atmosphere…', fall: true })) { G.reentry = true; G.reentryT = 0; G.player.pitch = -0.6; }
 }
-function checkSpace(dt) {
-  if (G.transT > 0) { G.transT -= dt; return; }
-  if (G.state !== 'playing' || talk.open) return;
-  const p = G.player, F = talk.state.flags;
-  if (G.dim === 'earth') {
-    if (p.pos.y > 104 && !F.sawDark) { F.sawDark = true; toast('The sky is getting darker... keep going?'); }
-    if (p.pos.y > SPACE_Y && switchDim('space', new THREE.Vector3(0, 0, 0))) {
-      faceToward(PLANETS.moon.c);
-      if (!F.space) { F.space = true; setTimeout(() => toast('You made it to SPACE.  W to fly · R / double-tap W to boost'), 400); setTimeout(() => toast('The Moon is up ahead. Follow the marker!'), 4200); }
-      else toast('Space! The Moon is ahead.');
-      questSound(true);
-    }
-  } else if (G.dim === 'space') {
-    for (const [k, P] of Object.entries(PLANETS)) {
-      const d = p.pos.distanceTo(P.c) - P.r;
-      if (d > 25) continue;
-      if (!P.land) { // gas giant: bounce off
-        const n = p.pos.clone().sub(P.c).normalize(); p.pos.copy(P.c).addScaledVector(n, P.r + 30); p.vel.copy(n).multiplyScalar(60);
-        if (!F.velorum) { F.velorum = true; toast('Velorum is all gas. Nothing to land on! (Nebby tried.)'); }
-        break;
-      }
-      if (k === 'earth') { returnEarth(); break; }
-      if (switchDim(k, new THREE.Vector3(0.5, 60, 13.5), { ground: true, msg: `Landing on ${P.name}…` })) {
-        G.player.yaw = 0; G.player.pitch = 0;
-        const q = talk.state.quests['story:Reach the Moon'];
-        setTimeout(() => {
-          toast(k === 'moon' ? 'You landed on the Moon! Gravity is low here. Go say hi in the dome.' : k === 'rick' ? "Rick's Garage Planet. Click Rick or Morty to talk to them." : k === 'amora' ? 'Welcome to Intercourse Island! 💕 Home of the Mwahri. Be respectful, they are linking.' : 'You landed on Rubra, the red planet.');
-          if (k === 'moon' && q && q.state === 'active') { q.state = 'done'; setTimeout(() => { toast('Quest complete: Reach the Moon!'); questSound(true); }, 2800); }
-        }, 1500);
-      }
-      break;
-    }
-  } else if (PLANETS[G.dim] && p.pos.y > SPACE_Y) {
-    const P = PLANETS[G.dim], dir = new THREE.Vector3().sub(P.c).normalize();
-    if (switchDim('space', P.c.clone().addScaledVector(dir, P.r + 70))) { faceToward(PLANETS.earth.c.clone().add(new THREE.Vector3(0, PLANETS.earth.r, 0))); toast('Back in space. Earth is the big blue one.'); }
-  }
-}
-// Zero-g flight: thrust where you look, drift when you let go.
-const sfWant = new THREE.Vector3(), sfRight = new THREE.Vector3(), sfDir = new THREE.Vector3();
-function spaceFly(dt, input) {
-  const p = G.player; lookDir(sfDir);
-  const sp = input.sprint || p.sprint ? 300 : 75;
-  sfRight.set(Math.cos(p.yaw), 0, -Math.sin(p.yaw));
-  sfWant.set(0, 0, 0).addScaledVector(sfDir, input.fwd * sp).addScaledVector(sfRight, input.strafe * sp * 0.5);
-  sfWant.y += ((input.jump ? 1 : 0) - (input.sneak ? 1 : 0)) * sp * 0.5;
-  const busy = input.fwd || input.strafe || input.jump || input.sneak;
-  p.vel.lerp(sfWant, 1 - Math.exp(-dt * (busy ? 1.4 : 0.35)));
-  p.pos.addScaledVector(p.vel, dt);
-  p.flying = true; p.onGround = false; p.maxFallY = null; p.speed = Math.min(5, p.vel.length());
-  if (!input.fwd) p.sprint = false;
-  G.fovKick = Math.max(G.fovKick, Math.min(14, p.vel.length() / 22));
-}
+// Landing, taking off and space flight live in voyage.js.
+function checkSpace(dt) { voyage.check(dt); }
+function spaceFly(dt, input) { voyage.fly(dt, input); }
 // Rocket Fuel: hold it, jump, keep holding jump.
 function rocketThrust(dt, input) {
   const p = G.player;
@@ -2478,11 +2435,11 @@ function reentry(dt) {
 function spaceSky(dt) {
   const p = G.player, sh = mats.shared;
   sh.uCloudOn.value = 0;
-  const col = G.dim === 'rick' ? rickSky : G.dim === 'amora' ? amoraSky : G.dim === 'rubra' ? rubraSky : G.dim === 'moon' ? moonFog : G.dim === 'domain' ? domainSky : spaceBlack;
+  const S = planetSky(G.dim, G.player.pos.y), col = S.col; // each world's own sky, going black as you climb out
   scene.background.copy(col); scene.fog.color.copy(col); sh.uFogColor.value.copy(col);
-  sh.uDay.value = G.dim === 'rubra' ? 0.85 : 1; skyT += dt;
+  sh.uDay.value = S.day; skyT += dt;
   if (G.dim === 'space') sunDirV.copy(spaceView.sunDir); else sunDirV.set(0.55, 0.75, -0.4).normalize();
-  if (G.dim === 'amora') sunCol.setRGB(1.1, 0.88, 0.95); else sunCol.setRGB(G.dim === 'rubra' ? 1.0 : G.dim === 'domain' ? 0.75 : 1.05, G.dim === 'rubra' ? 0.8 : 1.0, G.dim === 'rubra' ? 0.65 : G.dim === 'domain' ? 0.8 : 0.96);
+  sunCol.setRGB(...S.sun);
   sh.uTime.value = skyT; sh.uWind.value = 0.2; sh.uSkyTop.value.copy(col); sh.uSunCol.value.copy(sunCol); sh.uSunDir.value.copy(sunDirV);
   sky.setVisible(false);
   ambient.intensity = 1.6; sunLight.intensity = 1.5;

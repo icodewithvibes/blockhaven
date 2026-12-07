@@ -1,7 +1,7 @@
 // UFOs. Four kinds of alien craft (a classic saucer, a cigar mothership, a black triangle and a little scout pod),
 // each with its own hull plating, lights and a real interior you can walk around in. Every ship has a crew with
 // names and personalities. Talk them into handing over the controls, or start a fight and take the ship,
-// then sit in the pilot seat and fly it anywhere: across Earth, up to space, down onto the Moon.
+// then sit in the pilot seat and fly it anywhere: across Earth, up to space, down onto Lumen.
 import * as THREE from '../vendor/three.module.min.js';
 import { Mob } from './mobs.js';
 import { B } from './blocks.js';
@@ -485,7 +485,7 @@ const SHIP_LORE = {
   triangle: 'Stealth triangle. Matte black so nobody can see us. Then we put the big lights on. ...Yeah, we know.',
   scout: 'Scout pod. One seat, one window, one very small snack drawer. She\'s quick though.',
 };
-const DEST = ['Nowhere special. That\'s the best place to go.', 'The Moon Lounge! Blorp\'s doing a set tonight.', 'We were going to Rubra but someone forgot the snacks.', 'Just cruising. Looking at your planet. It\'s cute.', 'Velorum, to look at the rings. Again. We love the rings.'];
+const DEST = ['Nowhere special. That\'s the best place to go.', 'The Lumen Lounge! Blorp\'s doing a set tonight.', 'We were going to Cindral but someone forgot the snacks.', 'Just cruising. Looking at your planet. It\'s cute.', 'Nimbara, to look at the rings. Again. We love the rings.'];
 
 // ---------- the manager ----------
 export class Ufos {

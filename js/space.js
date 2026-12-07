@@ -1,5 +1,6 @@
-// Space! The sky has no ceiling: fly high enough and you leave Earth. Out there: stars, planets you can
-// land on (the Moon and red Rubra), a gas giant, UFOs, and a lot of very relaxed aliens.
+// Space! The sky has no ceiling: fly high enough and you leave Earth. Out there: stars, eight worlds you can
+// land on (each with its own ground, sky, gravity and wild alien species), UFOs, and a lot of very relaxed aliens.
+// The dimension ids (moon, rubra, amora, rick, velorum...) are save-file keys and never change; the names do.
 import * as THREE from '../vendor/three.module.min.js';
 import { B } from './blocks.js';
 import { IT } from './items.js';
@@ -9,19 +10,56 @@ import { generateDomain, domainHeight } from './domain.js';
 
 const CS = 16, H = 80, SEA = 28;
 const ss = (a, b, v) => { v = Math.min(1, Math.max(0, (v - a) / (b - a))); return v * v * (3 - 2 * v); };
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 
 // ---------- the solar system (space coordinates; you enter space at the origin, Earth is "below") ----------
+// sky: the colour of the sky on the ground; sun: sunlight tint; atmo: the glow round the planet seen from space.
 export const PLANETS = {
-  earth: { name: 'Earth', c: new THREE.Vector3(0, -1500, 0), r: 1400, land: true },
-  moon: { name: 'The Moon', c: new THREE.Vector3(2600, 900, -3200), r: 160, land: true },
-  rubra: { name: 'Rubra', c: new THREE.Vector3(-5200, 2400, 3800), r: 260, land: true },
-  amora: { name: 'Intercourse Island', c: new THREE.Vector3(-3400, 600, -4200), r: 200, land: true },
-  rick: { name: "Rick's Garage Planet", c: new THREE.Vector3(5600, -900, -1800), r: 180, land: true },
-  velorum: { name: 'Velorum (gas giant)', c: new THREE.Vector3(9000, 4200, 9500), r: 900, land: false },
+  earth: { name: 'Earth', c: V3(0, -1500, 0), r: 1400, land: true, atmo: [0.35, 0.6, 1.0], hud: '#6ab0ff' },
+  moon: { name: 'Lumen', c: V3(2600, 900, -3200), r: 160, land: true, g: 0.3, atmo: [0.1, 0.1, 0.12], sky: 0x07070a, sun: [1.05, 1.0, 0.96], hud: '#dddddd',
+    hello: 'You landed on Lumen, Earth\'s gray moon. Gravity is low here. Go say hi in the dome. Watch out for Dusthoppers.',
+    blurb: 'Earth\'s gray moon: dust, craters and crystals. Low gravity, so you can jump very high. The Lumen Lounge dome is where Blorp spins records.' },
+  rubra: { name: 'Cindral', c: V3(-5200, 2400, 3800), r: 260, land: true, g: 0.62, atmo: [0.9, 0.4, 0.2], sky: 0x2a0e08, sun: [1.0, 0.8, 0.65], day: 0.85, hud: '#ff7a4a',
+    hello: 'You landed on Cindral, the rust-red world. Rustbacks hide under the sand: watch for their tails.',
+    blurb: 'A rusty red desert of dunes and stepped mesas with iron and gold in the rock. Vexa paints the six-hour sunsets.' },
+  amora: { name: 'Amoretta', c: V3(-3400, 600, -4200), r: 200, land: true, g: 0.55, atmo: [1.0, 0.45, 0.8], sky: 0xe07ab8, sun: [1.1, 0.88, 0.95], hud: '#ff7ac8',
+    hello: 'Welcome to Amoretta! 💕 Home of the Mwahri. Be respectful, they are linking.',
+    blurb: 'One round tropical island in a warm pink sea, with palms, flowers and the Great Heart. The Mwahri live here.' },
+  rick: { name: 'Junkhalo', c: V3(5600, -900, -1800), r: 180, land: true, g: 0.8, atmo: [0.4, 1.0, 0.5], sky: 0x4f8f7a, sun: [1.05, 1.0, 0.96], hud: '#6aff8a',
+    hello: 'Junkhalo, the junkyard world. Click Rick or Morty in the garage to talk to them. Mind the Scrapmites.',
+    blurb: 'A grey junkyard world of gravel and scrap piles, with a garage lab and a parked flying car.' },
+  glacia: { name: 'Frostmere', c: V3(-1800, 3400, 5200), r: 220, land: true, g: 0.85, atmo: [0.6, 0.9, 1.0], sky: 0x9fd4ea, sun: [1.0, 1.02, 1.1], hud: '#9fe8ff',
+    hello: 'You landed on Frostmere. Snow, ice spikes and frozen lakes. Glimmerhorns shoot ice from far away: close in fast.',
+    blurb: 'A frozen world of snowfields, frozen lakes and tall ice spikes, with diamonds deep in the rock.' },
+  verdant: { name: 'Mossvane', c: V3(4200, 2600, 4400), r: 240, land: true, g: 1.15, atmo: [0.4, 1.0, 0.4], sky: 0x1f4a2a, sun: [0.85, 1.05, 0.8], day: 0.9, hud: '#7aff7a',
+    hello: 'You landed on Mossvane. Heavy gravity, giant glowing mushrooms... and some of the small ones are not mushrooms.',
+    blurb: 'A damp, heavy world of moss, ferns and giant glowing mushrooms. Gravity is stronger than Earth\'s.' },
+  ember: { name: 'Emberwake', c: V3(-7200, -600, -1200), r: 230, land: true, g: 1.25, atmo: [1.0, 0.4, 0.1], sky: 0x3a1206, sun: [1.15, 0.7, 0.45], day: 0.85, hud: '#ffa040',
+    hello: 'You landed on Emberwake. Heavy gravity and glowing magma pools. Magmaws lob fireballs from the pools.',
+    blurb: 'A volcanic world of dark rock, obsidian and glowing magma pools round a huge volcano. Heavy gravity.' },
+  velorum: { name: 'Nimbara', c: V3(7000, 3200, 7000), r: 700, land: true, g: 0.5, atmo: [0.6, 0.5, 1.0], sky: 0x6a58b8, sun: [1.0, 0.92, 1.1], hud: '#b48cff',
+    hello: 'You landed on Nimbara! No ground here: just islands floating over a sea of cloud. Skyrays dive from above.',
+    blurb: 'The ringed giant. There\'s no ground, only grassy islands floating over a violet sea of cloud. Low gravity makes the jumps between them.' },
 };
 export const SPACE_Y = H + 60; // fly above this on a planet to leave it
-export const GRAVITY = { earth: 1, moon: 0.3, rubra: 0.62, amora: 0.55, rick: 0.8, space: 0, domain: 1 };
-export const DIM_NAMES = { earth: 'Earth', space: 'Space', moon: 'The Moon', rubra: 'Rubra', amora: 'Intercourse Island', rick: "Rick's Garage Planet", domain: "Doom's Domain" };
+export const GRAVITY = { earth: 1, space: 0, domain: 1, ...Object.fromEntries(Object.entries(PLANETS).filter(([, P]) => P.g).map(([k, P]) => [k, P.g])) };
+export const DIM_NAMES = { earth: 'Earth', space: 'Space', domain: "Doom's Domain", ...Object.fromEntries(Object.entries(PLANETS).filter(([k]) => k !== 'earth').map(([k, P]) => [k, P.name])) };
+// The sky on each world (and fading to black as you climb out of it). day: how bright the light is.
+const SKY = { space: 0x020308, domain: 0x06100a };
+const _skyC = new THREE.Color(), _black = new THREE.Color(0x020308);
+export function planetSky(dim, y = 0) {
+  const P = PLANETS[dim];
+  _skyC.setHex(P && P.sky !== undefined ? P.sky : SKY[dim] ?? SKY.space);
+  if (P && dim !== 'earth') _skyC.lerp(_black, ss(H + 4, SPACE_Y, y) * 0.92); // climbing out: the sky goes black
+  return { col: _skyC, day: (P && P.day) || 1, sun: (P && P.sun) || (dim === 'domain' ? [0.75, 1.0, 0.8] : [1.05, 1.0, 0.96]) };
+}
+// The Guide's Space page.
+export function spaceGuideHTML(species) {
+  return `<h3>Getting there</h3><p>Fly straight up past the clouds: hold Rocket Fuel and hold jump, or fly as a flying hero. Above the sky you're in space.</p>
+    <p><b>Flying in space:</b> W thrusts where you look, S brakes, A/D slide sideways, jump / sneak go up and down. Hold sprint (or double-tap W) to boost. Let go and you drift. You slow down near planets so you can't overshoot.</p>
+    <p><b>Landing:</b> fly into a planet and you drop through its atmosphere onto the landing pad. <b>Leaving:</b> fly or rocket straight up until the sky turns black.</p>
+    <h3>The worlds</h3>${Object.entries(PLANETS).filter(([k]) => k !== 'earth').map(([k, P]) => `<div class="ab-line"><b>${P.name}</b> <span class="who">(gravity ×${P.g})</span> ${P.blurb}${species[k] ? ` <i>Wildlife: ${species[k].name}. ${species[k].about}</i>` : ''}</div>`).join('')}`;
+}
 
 // ---------- Zorp's crash site on Earth ----------
 const crashCache = new Map();
@@ -227,6 +265,14 @@ export function planetHeight(world, x, z) {
     const k = Math.hypot(x, z) / (62 + n.n2(x / 40, z / 40) * 14 + n.n2(x / 15, z / 15) * 4);
     h = k < 1 ? 33 + (1 - k * k) * 6 + n.n2(x / 30, z / 30) * 2.5 * (1 - k) : 33 - Math.min(12, (k - 1) * 40);
   } else if (dim === 'rick') h = 34 + n.n2(x / 90, z / 90) * 5 + Math.abs(n.n2(x / 20, z / 20)) * 2 + craterAt(world, x, z) * 0.3;
+  else if (dim === 'glacia') { // rolling snowfields; frozen lakes sit flat in the hollows
+    h = 35 + n.n2(x / 130, z / 130) * 7 + Math.abs(n.n2(x / 32, z / 32)) * 3;
+    const lk = world.n2.n2(x / 80, z / 80); if (lk < -0.3) h += (31 - h) * ss(-0.3, -0.42, lk);
+  } else if (dim === 'verdant') h = 34 + n.n2(x / 110, z / 110) * 9 + n.n2(x / 28, z / 28) * 3 + Math.abs(world.n2.n2(x / 60, z / 60)) * 4;
+  else if (dim === 'ember') { // broken dark rock, magma pools in the low spots, and one big volcano
+    h = 34 + n.n2(x / 90, z / 90) * 6 + Math.abs(n.n2(x / 18, z / 18)) * 3;
+    const vd = Math.hypot(x - 90, z + 70); if (vd < 48) { const c = 28 * (1 - vd / 48) ** 1.4; h = Math.max(h, 34 + c - (vd < 6 ? (6 - vd) * 1.5 : 0)); }
+  } else if (dim === 'velorum') { const top = isleTop(world, x, z); h = top === null ? CLOUD_Y : top; }
   else { // rubra: dunes, plus stepped red mesas
     h = 33 + n.n2(x / 200, z / 200) * 5 + Math.abs(n.n2(x / 26, z / 26)) * 2;
     const m = world.n2.n2(x / 120, z / 120);
@@ -245,6 +291,10 @@ export function generatePlanet(world, cx, cz) {
   if (world.dim === 'domain') return generateDomain(world, cx, cz);
   if (world.dim === 'amora') return generateAmora(world, cx, cz, data);
   if (world.dim === 'rick') return generateRick(world, cx, cz, data);
+  if (world.dim === 'glacia') return generateGlacia(world, cx, cz, data);
+  if (world.dim === 'verdant') return generateVerdant(world, cx, cz, data);
+  if (world.dim === 'ember') return generateEmber(world, cx, cz, data);
+  if (world.dim === 'velorum') return generateNimbara(world, cx, cz, data);
   const ox = cx * CS, oz = cz * CS, s = world.seed, moon = world.dim === 'moon';
   const top = moon ? B.MOON_DUST : B.MARS_SAND, rock = moon ? B.MOON_ROCK : B.MARS_ROCK;
   for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
@@ -272,8 +322,8 @@ export function generatePlanet(world, cx, cz) {
 function stampBase(world, cx, cz, data) {
   const ox = cx * CS, oz = cz * CS, R = 10;
   if (ox > R + 2 || ox + CS < -R - 2 || oz > R + 2 || oz + CS < -R - 2) return;
-  const put = chunkPut(cx, cz, data), moon = world.dim === 'moon', fy = 34;
-  const couch = moon ? B.WOOL_BLUE : B.WOOL_RED, accent = moon ? B.CRYSTAL : B.GLOW;
+  const put = chunkPut(cx, cz, data), moon = world.dim === 'moon' || world.dim === 'glacia' || world.dim === 'velorum', fy = 34;
+  const couch = { moon: B.WOOL_BLUE, glacia: B.WOOL_WHITE, verdant: B.WOOL_GREEN, ember: B.WOOL_BLACK, velorum: B.WOOL_YELLOW }[world.dim] || B.WOOL_RED, accent = moon ? B.CRYSTAL : B.GLOW;
   for (let dz = -R - 1; dz <= R + 1; dz++) for (let dx = -R - 1; dx <= R + 1; dx++) {
     const r = Math.hypot(dx, dz);
     if (r > R + 0.5) continue;
@@ -293,7 +343,7 @@ function stampBase(world, cx, cz, data) {
   put(5, fy + 2, -4, B.LANTERN); put(-3, fy + 1, -3, B.CRYSTAL); put(3, fy + 1, 3, B.CRYSTAL); put(-4, fy + 1, 4, B.GLOW);
   put(0, fy + 1, 0, B.ALIEN_METAL); put(0, fy + 2, 0, moon ? B.CRYSTAL : B.GLOW);
 }
-// ---------- Intercourse Island ----------
+// ---------- Amoretta ----------
 // A tropical island where the Mwahri live. Beaches, flowers, palms, and a giant heart in the plaza.
 const AMORA_SEA = 32;
 function generateAmora(world, cx, cz, data) {
@@ -351,7 +401,7 @@ function stampAmora(world, cx, cz, data) {
   for (let dx = -2; dx <= 2; dx++) for (let dz = -11; dz <= -9; dz++) put(dx, fy + 1, dz, B.STONE_BRICK);
   HEART.forEach((row, i) => [...row].forEach((c, j) => { if (c === 'X') { put(j - 4, fy + 9 - i, -10, B.WOOL_RED); put(j - 4, fy + 9 - i, -11, B.GLOW); } }));
 }
-// ---------- Rick's Garage Planet ----------
+// ---------- Junkhalo (Rick & Morty's garage) ----------
 // A grey junkyard world: a garage lab with a workbench, scrap piles everywhere, and a parked flying car.
 function generateRick(world, cx, cz, data) {
   const ox = cx * CS, oz = cz * CS, s = world.seed;
@@ -413,15 +463,141 @@ function stampGarage(world, cx, cz, data) {
   // Scrap piles around the yard.
   for (const [x, z, n] of [[-12, 4, 3], [-10, 9, 2], [11, -9, 3], [-13, -5, 2], [4, 12, 2]]) for (let i = 1; i <= n; i++) { put(x, fy + i, z, i === n ? B.ALIEN_METAL : B.IRON); put(x + 1, fy + 1, z, B.COBBLE); }
 }
+// ---------- Frostmere ----------
+// Snowfields over packed ice and stone, frozen lakes in the hollows, ice spikes, diamonds deep down.
+const put1 = (data, x, y, z, id) => { if (y > 0 && y < H) data[(y * CS + z) * CS + x] = id; };
+function generateGlacia(world, cx, cz, data) {
+  const ox = cx * CS, oz = cz * CS, s = world.seed;
+  for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
+    const wx = ox + x, wz = oz + z, h = planetHeight(world, wx, wz), lake = h <= 31 && world.n2.n2(wx / 80, wz / 80) < -0.36;
+    for (let y = 0; y <= h; y++) {
+      let id = y === 0 ? B.BEDROCK : y === h ? (lake ? B.ICE : B.SNOW_BLOCK) : y > h - 3 ? (lake ? B.PACKED_ICE : B.SNOW_BLOCK) : y > h - 6 ? B.PACKED_ICE : B.STONE;
+      if (id === B.STONE) { const r = hash3(wx, y, wz, s); if (r < 0.005) id = B.DIAMOND_ORE; else if (r < 0.015) id = B.IRON; else if (r < 0.02) id = B.CRYSTAL; }
+      data[(y * CS + z) * CS + x] = id;
+    }
+    const r = hash3(wx, 70, wz, s);
+    if (Math.hypot(wx, wz) < 24 || lake) continue;
+    if (r < 0.004) { const n = 4 + Math.floor(hash3(wx, 71, wz, s) * 10); for (let i = 1; i <= n; i++) put1(data, x, h + i, z, i >= n - 1 ? B.ICE : B.PACKED_ICE); } // ice spike
+    else if (r > 0.9975) put1(data, x, h + 1, z, B.CRYSTAL);
+  }
+  stampBase(world, cx, cz, data);
+  return data;
+}
+// ---------- Mossvane ----------
+// Mossy hills, ferns and little mushrooms everywhere, and giant mushrooms with glowing gills.
+const SHROOM_CELL = 22;
+function shrooms(world, gx, gz) {
+  const s = world.seed; if (hash3(gx, 90, gz, s) > 0.72) return null;
+  const x = Math.round((gx + 0.2 + hash3(gx, 91, gz, s) * 0.6) * SHROOM_CELL), z = Math.round((gz + 0.2 + hash3(gx, 92, gz, s) * 0.6) * SHROOM_CELL);
+  if (Math.hypot(x, z) < 26) return null;
+  return { x, z, h: 6 + Math.floor(hash3(gx, 93, gz, s) * 7), r: 3 + Math.floor(hash3(gx, 94, gz, s) * 3), cap: [B.WOOL_RED, B.TERRA_ORANGE, B.WOOL_BLUE][Math.floor(hash3(gx, 95, gz, s) * 3)] };
+}
+function generateVerdant(world, cx, cz, data) {
+  const ox = cx * CS, oz = cz * CS, s = world.seed;
+  for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
+    const wx = ox + x, wz = oz + z, h = planetHeight(world, wx, wz), swamp = world.n2.n2(wx / 40, wz / 40) > 0.25;
+    for (let y = 0; y <= h; y++) {
+      let id = y === 0 ? B.BEDROCK : y === h ? (swamp ? B.SWAMP_GRASS : B.LUSH_GRASS) : y > h - 4 ? B.DIRT : B.STONE;
+      if (id === B.STONE) { const r = hash3(wx, y, wz, s); if (r < 0.012) id = B.COAL; else if (r < 0.02) id = B.IRON; else if (r < 0.024) id = B.GOLD_ORE; else if (r < 0.03) id = B.MOSSY_COBBLE; }
+      data[(y * CS + z) * CS + x] = id;
+    }
+    if (Math.hypot(wx, wz) < 14) continue;
+    const r = hash3(wx, 70, wz, s);
+    const id = r < 0.11 ? B.FERN : r < 0.2 ? B.TALL_GRASS : r < 0.215 ? B.MUSHROOM_RED : r < 0.235 ? B.MUSHROOM_BROWN : r < 0.24 ? B.FLOWER_BLUE : 0;
+    if (id) put1(data, x, h + 1, z, id);
+  }
+  const put = chunkPut(cx, cz, data);
+  for (let gz = Math.floor((oz - 6) / SHROOM_CELL); gz <= Math.floor((oz + CS + 6) / SHROOM_CELL); gz++)
+    for (let gx = Math.floor((ox - 6) / SHROOM_CELL); gx <= Math.floor((ox + CS + 6) / SHROOM_CELL); gx++) {
+      const m = shrooms(world, gx, gz); if (!m) continue;
+      const g = planetHeight(world, m.x, m.z), top = g + m.h;
+      for (let y = g + 1; y < top; y++) put(m.x, y, m.z, B.BIRCH_LOG);
+      for (let dz = -m.r; dz <= m.r; dz++) for (let dx = -m.r; dx <= m.r; dx++) {
+        const d = Math.hypot(dx, dz); if (d > m.r + 0.4) continue;
+        const dome = d < m.r - 1.2 ? 1 : 0;
+        put(m.x + dx, top + dome, m.z + dz, (dx * 7 + dz * 3 & 7) === 0 ? B.WOOL_WHITE : m.cap);
+        if (dome) put(m.x + dx, top, m.z + dz, B.GLOW); else put(m.x + dx, top - 1, m.z + dz, d > m.r - 0.6 ? m.cap : 0);
+      }
+    }
+  stampBase(world, cx, cz, data);
+  return data;
+}
+// ---------- Emberwake ----------
+// Dark broken rock and obsidian, magma pools (glowing blocks) in every hollow, a volcano with a molten crater.
+export const POOL_Y = 31;
+export function emberPool(world, x, z) { return world.dim === 'ember' && planetHeight(world, x, z) < POOL_Y; }
+function generateEmber(world, cx, cz, data) {
+  const ox = cx * CS, oz = cz * CS, s = world.seed;
+  for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
+    const wx = ox + x, wz = oz + z, h = planetHeight(world, wx, wz), vd = Math.hypot(wx - 90, wz + 70);
+    const glass = world.n2.n2(wx / 24, wz / 24) > 0.35, crater = vd < 6;
+    for (let y = 0; y <= Math.max(h, POOL_Y); y++) {
+      let id = y === 0 ? B.BEDROCK : y > h ? B.GLOW : y === h ? (crater ? B.GLOW : vd < 48 ? B.TERRA_RED : glass ? B.OBSIDIAN : B.TERRA_BROWN) : y > h - 3 ? B.COBBLE : B.STONE;
+      if (id === B.STONE) { const r = hash3(wx, y, wz, s); if (r < 0.015) id = B.COAL; else if (r < 0.022) id = B.GOLD_ORE; else if (r < 0.025) id = B.DIAMOND_ORE; else if (r < 0.04) id = B.OBSIDIAN; }
+      data[(y * CS + z) * CS + x] = id;
+    }
+    if (h < POOL_Y || Math.hypot(wx, wz) < 24) continue;
+    const r = hash3(wx, 70, wz, s);
+    if (r < 0.012) put1(data, x, h + 1, z, B.DEAD_BUSH);
+    else if (r > 0.997) { const n = 2 + Math.floor(hash3(wx, 71, wz, s) * 5); for (let i = 1; i <= n; i++) put1(data, x, h + i, z, B.OBSIDIAN); }
+  }
+  stampBase(world, cx, cz, data);
+  return data;
+}
+// ---------- Nimbara ----------
+// No ground: grassy islands with rocky undersides float over a violet sea of cloud. The landing pad's island is
+// big and sits right at the middle.
+const CLOUD_Y = 20, ISLE_CELL = 44;
+function isleList(world, gx, gz) {
+  const s = world.seed;
+  if (gx === 0 && gz === 0) return { x: 0, z: 0, R: 30, top: 34 };
+  if (hash3(gx, 96, gz, s) > 0.8) return null;
+  return { x: (gx + 0.18 + hash3(gx, 97, gz, s) * 0.64) * ISLE_CELL, z: (gz + 0.18 + hash3(gx, 98, gz, s) * 0.64) * ISLE_CELL, R: 7 + hash3(gx, 99, gz, s) * 11, top: 30 + Math.floor(hash3(gx, 100, gz, s) * 18) };
+}
+function isleCol(world, x, z) {
+  let best = null;
+  const gx = Math.floor(x / ISLE_CELL), gz = Math.floor(z / ISLE_CELL);
+  for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+    const I = isleList(world, gx + i, gz + j); if (!I) continue;
+    const d = Math.hypot(x - I.x, z - I.z) / (I.R * (1 + 0.18 * world.n1.n2(x / 9, z / 9))); if (d >= 1) continue;
+    const top = I.top + Math.round((1 - d * d) * 2), bot = I.top - Math.round(3 + (1 - d) * I.R * 0.9);
+    if (!best || top > best.top) best = { top, bot };
+  }
+  return best;
+}
+function isleTop(world, x, z) { const c = isleCol(world, x, z); return c ? c.top : null; }
+function generateNimbara(world, cx, cz, data) {
+  const ox = cx * CS, oz = cz * CS, s = world.seed;
+  for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
+    const wx = ox + x, wz = oz + z;
+    data[z * CS + x] = B.BEDROCK;
+    for (let y = 1; y <= CLOUD_Y; y++) data[(y * CS + z) * CS + x] = B.WOOL_WHITE;
+    const c = isleCol(world, wx, wz); if (!c) continue;
+    for (let y = Math.max(CLOUD_Y + 2, c.bot); y <= c.top; y++) {
+      let id = y === c.top ? B.LUSH_GRASS : y > c.top - 3 ? B.DIRT : B.STONE;
+      if (id === B.STONE) { const r = hash3(wx, y, wz, s); if (r < 0.02) id = B.CRYSTAL; else if (r < 0.035) id = B.IRON; }
+      data[(y * CS + z) * CS + x] = id;
+    }
+    if (c.bot > CLOUD_Y + 3 && hash3(wx, 72, wz, s) < 0.08) put1(data, x, c.bot - 1, z, B.CRYSTAL); // crystals hang underneath
+    if (Math.hypot(wx, wz) < 14) continue;
+    const r = hash3(wx, 70, wz, s);
+    if (r > 0.993 && x > 0 && x < CS - 1 && z > 0 && z < CS - 1) { // a little birch, kept inside the chunk
+      for (let i = 1; i <= 4; i++) put1(data, x, c.top + i, z, B.BIRCH_LOG);
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) { put1(data, x + dx, c.top + 4, z + dz, dx || dz ? B.BIRCH_LEAVES : B.BIRCH_LOG); put1(data, x + dx, c.top + 5, z + dz, B.BIRCH_LEAVES); }
+    } else { const id = r < 0.06 ? B.TALL_GRASS : r < 0.075 ? B.FLOWER_BLUE : r < 0.085 ? B.FLOWER_WHITE : 0; if (id) put1(data, x, c.top + 1, z, id); }
+  }
+  stampBase(world, cx, cz, data);
+  return data;
+}
 export function planetSpawn() { return { x: 0.5, y: 36, z: 13.5 }; }
 
 // ---------- the aliens ----------
 // Everybody up here is chill. Each has a name, a vibe, some things to say, and maybe a trade.
 export const ALIENS = {
   zorp: { name: 'Zorp', title: 'Crashed pilot', col: 0 },
-  blorp: { name: 'Blorp', title: 'DJ of the Moon', col: 1, dim: 'moon', at: [-3, -4],
-    hi: ['*nodding to a beat you cannot hear* Ayyy, a new face! Welcome to the Moon Lounge, demon!', 'You hear that bassline? That\'s the moon, baby. The moon is the bassline.'],
-    talk: [['What\'s this place?', 'The Moon Lounge! Best spot in the system. Low gravity, no rent, and the view of your planet is unreal. Look up! That blue thing is home.'],
+  blorp: { name: 'Blorp', title: 'DJ of Lumen', col: 1, dim: 'moon', at: [-3, -4],
+    hi: ['*nodding to a beat you cannot hear* Ayyy, a new face! Welcome to the Lumen Lounge, demon!', 'You hear that bassline? That\'s the moon, baby. The moon is the bassline.'],
+    talk: [['What\'s this place?', 'The Lumen Lounge! Best spot in the system. Low gravity, no rent, and the view of your planet is unreal. Look up! That blue thing is home.'],
       ['How do you know Zorp?', 'ZORP?! He\'s alive?! Man, he went for snacks like three moons ago. Tell him the lounge misses him. And he owes me twelve Moon Cheese.'],
       ['Any tips for a space rookie?', 'Jump. Seriously, just jump around. Gravity\'s a third of what you\'re used to. Also, the crystals in the craters? Pretty AND useful.']] },
   quixx: { name: 'Quixx', title: 'Trader (chill prices)', col: 3, dim: 'moon', at: [4, -2],
@@ -430,14 +606,14 @@ export const ALIENS = {
     trades: [{ give: [IT.ROCKET_FUEL, 4], cost: [B.CRYSTAL, 1] }, { give: [IT.SPACE_SNACK, 3], cost: [IT.MOON_CHEESE, 2] }, { give: [IT.DIAMOND, 1], cost: [B.CRYSTAL, 3] }] },
   nebby: { name: 'Nebby', title: 'Stargazer', col: 2, dim: 'moon', at: [-6, 3],
     hi: ['Shhh... I\'m counting the stars. 4,000,812... 4,000,813...', 'Oh, hello. Did you know you\'re made of stardust? Well, star-blocks.'],
-    talk: [['What\'s out there?', 'Rubra, the red one, the other way from here. Velorum, the giant with the ring, but you can\'t land on it, it\'s all gas. Believe me. I tried.'],
+    talk: [['What\'s out there?', 'Cindral, the red one, the other way from here. Frostmere if you like snow, Mossvane if you like mushrooms, Emberwake if you like being on fire. And Nimbara, the giant with the ring: no ground at all, just islands floating on clouds. I fell off one. Twice.'],
       ['Why is everyone so chill?', 'No bills. No Shades. No gravity to speak of. And honestly? We decided to be. That\'s the whole secret, demon.']] },
   glorbo: { name: 'Glorbo', title: 'Lounge bouncer', col: 4, dim: 'moon', at: [2, 8],
     hi: ['Name\'s Glorbo. I keep the vibes safe. Your vibes are... *squints* ...approved.', 'Easy there, cube-friend. No running in the lounge. Hopping is fine.'],
     talk: [['Is there a dress code?', 'Shoes optional. Antennae optional. Bad vibes? Not optional. Leave \'em outside.']],
     lift: true },
   vexa: { name: 'Vexa', title: 'Sunset painter', col: 3, dim: 'rubra', at: [-3, -4],
-    hi: ['Oh, perfect timing! The sunset on Rubra lasts six hours. I\'m painting all of it.', 'Welcome to Rubra! Red sand, red rocks, red everything. I\'m obsessed.'],
+    hi: ['Oh, perfect timing! The sunset on Cindral lasts six hours. I\'m painting all of it.', 'Welcome to Cindral! Red sand, red rocks, red everything. I\'m obsessed.'],
     talk: [['Why is everything red?', 'Iron dust! The whole planet\'s rusty. Same stuff you smelt into ingots back home. Dig a bit and you\'ll find it.'],
       ['Can I see your painting?', '*turns the canvas* ...it\'s a red square. I know. I KNOW. But look how red it is.']] },
   krel: { name: 'Krel', title: 'UFO mechanic', col: 0, dim: 'rubra', at: [4, -1],
@@ -448,14 +624,14 @@ export const ALIENS = {
     hi: ['blip!', 'blip blip! :)'],
     talk: [['Hello little guy!', 'BLIP! *hands you a pebble* ...blip.'], ['What are you?', 'blip. (Mumu is 400 years old.)']],
     lift: true },
-  // The Mwahri of Intercourse Island. They pair up and link pinkies. All day. Very loudly.
+  // The Mwahri of Amoretta. They pair up and link pinkies. All day. Very loudly.
   // Rick and Morty live on their own planet. With a Claude API key they're run by a real Claude agent (js/agents.js).
   rick: { name: "Rick", title: "Scientist (genius, allegedly)", col: 0, dim: "rick", at: [-2, -6], species: "rm", hi: ["What. I'm busy."], talk: [] },
   morty: { name: "Morty", title: "Rick's grandson", col: 1, dim: "rick", at: [2, -5], species: "rm", hi: ["Oh, h-hey!"], talk: [] },
   pk0: { name: "Auntie Mwah", title: "Island greeter", col: 0, dim: "amora", at: [0, 8], species: "pinky", lift: true,
-    hi: ["Welcome to Intercourse Island, sweetie! Please keep your pinkies to yourself until you've been introduced.", "Oh! A visitor! Don't stare, darling, they're having a moment."],
+    hi: ["Welcome to Amoretta, sweetie! Please keep your pinkies to yourself until you've been introduced.", "Oh! A visitor! Don't stare, darling, they're having a moment."],
     talk: [["What is everyone DOING?", "Pinky linking, darling. Two Mwahri hook their little fingers together and... *fans self* ...well. It's the most intimate thing a Mwahri can do. They do it ALL day."],
-      ["Why is it called Intercourse Island?", "Inter-COURSE! Courses of love, flowing between our pinkies! What did you think it meant? ...Oh. OH. Earthlings, honestly. *clutches pearls*"],
+      ["Why is it called Amoretta?", "Amor-ETTA! A little bit of love, flowing between our pinkies! Every planet has a name, sweetie, and ours is the only one that BLUSHES. *clutches pearls*"],
       ["Why is everyone moaning?", "Have you ever had your pinky PROPERLY held? No? Then you wouldn't understand. Mmmm. Sorry. Just thinking about it."],
       ["What's the giant heart for?", "That's the Great Heart. Every Mwahri couple links pinkies under it on their first date. Some of them never unlink. Glorp and Blimbo have been going for nine years."]] },
   pk1: { name: "Smoochie", title: "Hopeless romantic", col: 0, dim: "amora", at: [-8, 2], species: "pinky",
@@ -523,18 +699,18 @@ export function alienTree(m, pr, T, ctx) {
     opts: [{ label: 'so you ARE an alien', go: () => alien() }, { label: 'where were you flying?', go: () => upWhere() }] });
   const alien = () => ({ text: 'Bro, I\'m green, I got an antenna, I crashed a flying saucer into your backyard. ...Yeah. Yeah, I\'m an alien. Don\'t trip though, there\'s a LOT of us up there.',
     opts: [{ label: 'up where?', go: () => upWhere() }, { label: 'a LOT of you?', go: () => upWhere() }] });
-  const herb = () => ({ text: 'This? Moon herb. Grows by the crystals up on the Moon. Totally normal up there. Down here? ...I don\'t know your laws, demon, and I\'m choosing not to learn them.',
+  const herb = () => ({ text: 'This? Moon herb. Grows by the crystals up on Lumen, the moon. Totally normal up there. Down here? ...I don\'t know your laws, demon, and I\'m choosing not to learn them.',
     opts: [{ label: 'wait. the MOON?', go: () => upWhere() }, { label: 'ok... anyway', go: () => hub('Anyway. *exhales* Whats the word, demon.') }] });
-  const upWhere = () => ({ text: 'Up THERE, demon. *points the joint at the sky* Past the clouds. Space! The Moon\'s got a whole lounge, Blorp spins records up there. Rubra, the red one, got the best sunsets in the system. UFOs cruisin\' around. Everybody\'s chill up there.',
+  const upWhere = () => ({ text: 'Up THERE, demon. *points the joint at the sky* Past the clouds. Space! Lumen, the moon, got a whole lounge, Blorp spins records up there. Cindral, the red one, got the best sunsets in the system. Frostmere, Mossvane, Emberwake, Nimbara... and stuff LIVES on them. UFOs cruisin\' around. Everybody\'s chill up there.',
     opts: [{ label: 'i can go to space??', go: () => canGo() }, { label: 'nah you\'re high', go: () => ({ text: 'I mean... yeah. *takes a long puff* But I\'m also right. Both things can be true, demon.', opts: [{ label: 'ok but... i can go to space?', go: () => canGo() }] }) }] });
-  const canGo = () => { st.zorpSpace = true; return { text: '*coughs* You... you didn\'t KNOW?? Oh my demon. Yeah! Your sky ain\'t got a ceiling. Just go UP. Keep goin\'. Past the clouds the sky goes black, the stars come out, and boom, you\'re out. The Moon\'s the big gray one. Can\'t miss it.',
+  const canGo = () => { st.zorpSpace = true; return { text: '*coughs* You... you didn\'t KNOW?? Oh my demon. Yeah! Your sky ain\'t got a ceiling. Just go UP. Keep goin\'. Past the clouds the sky goes black, the stars come out, and boom, you\'re out. Lumen\'s the big gray moon. Can\'t miss it.',
     opts: [{ label: 'how do i fly up there?', go: () => how() }, { label: 'this is a lot', go: () => hub('*pats your shoulder* It\'s a lot. Breathe. ...Whats the word, demon.') }] }; };
   const how = () => {
-    if (ctx.creative()) return { text: 'You already float around like a lil\' ghost! Double-tap jump to fly, then just hold jump and go up. Way up. Like, keep holding it. Sprint helps.', opts: [{ label: 'say less', go: () => { ctx.quest('Reach the Moon', 'Fly straight up past the clouds, then find the gray Moon.'); return hub('Go get \'em, demon. Say hi to Blorp for me.'); } }] };
+    if (ctx.creative()) return { text: 'You already float around like a lil\' ghost! Double-tap jump to fly, then just hold jump and go up. Way up. Like, keep holding it. Sprint helps.', opts: [{ label: 'say less', go: () => { ctx.quest('Reach Lumen', 'Fly straight up past the clouds, then find Lumen, the gray moon.'); return hub('Go get \'em, demon. Say hi to Blorp for me.'); } }] };
     const first = !st.zorpFuel; st.zorpFuel = true;
-    if (first) { ctx.give(IT.ROCKET_FUEL, 6); ctx.give(IT.STAR_CHART, 1); ctx.give(IT.SPACE_SNACK, 2); ctx.quest('Reach the Moon', 'Hold Rocket Fuel, jump, and keep holding jump. Go straight up!'); }
+    if (first) { ctx.give(IT.ROCKET_FUEL, 6); ctx.give(IT.STAR_CHART, 1); ctx.give(IT.SPACE_SNACK, 2); ctx.quest('Reach Lumen', 'Hold Rocket Fuel, jump, and keep holding jump. Go straight up!'); }
     return { text: (first ? 'Here. *hands you a bunch of stuff* Rocket Fuel, a star chart, and some snacks for the road. I\'m grounded anyway. Literally. ' : '') +
-      'Hold the Rocket Fuel in your hand, jump, and HOLD jump. Whoosh. Each can lasts a few seconds. You can craft more: coal, iron, and that gloom dust the Shades drop. Up there, aim for the gray one. Quixx on the Moon sells fuel too.',
+      'Hold the Rocket Fuel in your hand, jump, and HOLD jump. Whoosh. Each can lasts a few seconds. You can craft more: coal, iron, and that gloom dust the Shades drop. Up there, aim for the gray one. Quixx on Lumen sells fuel too.',
     opts: [{ label: 'thanks Zorp!', go: () => hub('Anytime, demon. *exhales a little cloud shaped like the Moon*') }] };
   };
   const saucer = () => {
@@ -544,7 +720,7 @@ export function alienTree(m, pr, T, ctx) {
       return { text: '*slots it in* ...*the saucer hums* YOOO. Here, take this, you earned it. Fuel, a golden apple, and Blorp\'s Moon Cheese. Don\'t tell Blorp.', opts: [{ label: 'nice!', go: () => hub('Whats the word, my demon. ...It\'s "grateful." The word is grateful.') }] };
     } }, { label: 'not yet', go: () => hub('No rush. Nothing\'s ever a rush.') }] };
     st.zorpFix = st.zorpFix || 'asked';
-    return { text: 'Needs a Crystal for the core. They grow in the craters up on the Moon. Or, if you\'re fancy, you can craft one: a diamond with gloom dust on each side. Bring me one and I\'ll make it worth your while.', opts: [{ label: 'i\'ll find one', go: () => hub('*thumbs up* Whats the word, demon.') }] };
+    return { text: 'Needs a Crystal for the core. They grow in the craters up on Lumen, the moon. Or, if you\'re fancy, you can craft one: a diamond with gloom dust on each side. Bring me one and I\'ll make it worth your while.', opts: [{ label: 'i\'ll find one', go: () => hub('*thumbs up* Whats the word, demon.') }] };
   };
   return hub(firstTime ? 'whats the word my demon' : pick(['whats the word my demon', 'whats the word my demon! *waves the joint* You came back!', 'whats the word my demon. *exhales* ...you look different. Taller? No. Same. It\'s the herb.']));
 }
@@ -603,6 +779,9 @@ function planetTexture(kind) {
     else if (kind === 'rubra') { r = 170 + n * 70; gg = 70 + n * 40; b = 40 + n * 20; }
     else if (kind === 'rick') { const spot = noise(x / 3, y / 3, 13) > 0.7; r = spot ? 90 : 120 + n * 50; gg = spot ? 220 : 125 + n * 50; b = spot ? 110 : 115 + n * 40; }
     else if (kind === 'amora') { const land = noise(x / 5, y / 5, 11) > 0.62; if (land) { r = 90 + n * 40; gg = 170 + n * 50; b = 90; } else { r = 220 + n * 30; gg = 110 + n * 50; b = 190 + n * 40; } }
+    else if (kind === 'glacia') { const lake = noise(x / 4, y / 4, 21) > 0.66; r = lake ? 120 + n * 40 : 215 + n * 40; gg = lake ? 190 + n * 30 : 230 + n * 25; b = 250; }
+    else if (kind === 'verdant') { const cap = rnd(x, y, 22) > 0.97; r = cap ? 230 : 40 + n * 50; gg = cap ? 70 : 110 + n * 80; b = cap ? 60 : 50 + n * 30; }
+    else if (kind === 'ember') { const crack = Math.abs(noise(x / 3, y / 3, 23) - 0.5) < 0.05; r = crack ? 255 : 50 + n * 40; gg = crack ? 140 : 30 + n * 25; b = crack ? 40 : 25 + n * 20; }
     else { const band = Math.sin(y / Hh * 22 + noise(x / 10, y / 3, 5) * 3); r = 150 + band * 40; gg = 110 + band * 30; b = 190 + band * 40; }
     const i = (y * W + x) * 4; d[i] = r; d[i + 1] = gg; d[i + 2] = b; d[i + 3] = 255;
   }
@@ -638,10 +817,11 @@ export class SpaceView {
     // Planets.
     this.sunDir = new THREE.Vector3(-0.5, 0.55, 0.7).normalize();
     this.planets = {};
-    const atmo = { earth: [0.35, 0.6, 1.0], moon: [0.1, 0.1, 0.12], rubra: [0.9, 0.4, 0.2], amora: [1.0, 0.45, 0.8], rick: [0.4, 1.0, 0.5], velorum: [0.6, 0.5, 1.0] };
     for (const [k, P] of Object.entries(PLANETS)) {
-      const mat = new THREE.ShaderMaterial({ uniforms: { map: { value: planetTexture(k) }, sunDir: { value: this.sunDir.clone() }, atmo: { value: new THREE.Vector3(...atmo[k]) }, spin: { value: 0 } }, vertexShader: PLANET_VS, fragmentShader: PLANET_FS });
+      const mat = new THREE.ShaderMaterial({ uniforms: { map: { value: planetTexture(k) }, sunDir: { value: this.sunDir.clone() }, atmo: { value: new THREE.Vector3(...P.atmo) }, spin: { value: 0 } }, vertexShader: PLANET_VS, fragmentShader: PLANET_FS });
       const m = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), mat); m.scale.setScalar(P.r); m.position.copy(P.c); m.frustumCulled = false;
+      // A soft glow of atmosphere round the edge, so a planet looks like somewhere you could fall into.
+      if (k !== 'moon') { const halo = new THREE.Mesh(new THREE.SphereGeometry(1.06, 40, 24), new THREE.MeshBasicMaterial({ color: new THREE.Color(...P.atmo), transparent: true, opacity: 0.16, side: THREE.BackSide, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); halo.frustumCulled = false; m.add(halo); }
       m.visible = false; scene.add(m); this.planets[k] = m;
     }
     const ring = new THREE.Mesh(new THREE.RingGeometry(1.3, 2.1, 64), new THREE.MeshBasicMaterial({ color: 0xc8b0ff, transparent: true, opacity: 0.45, side: THREE.DoubleSide, fog: false }));

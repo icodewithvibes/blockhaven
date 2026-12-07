@@ -25,8 +25,8 @@ export const STEPS = [
     guide: 'The huge dark fortress of doom steel lit by green lights, about 620 blocks from spawn, under a green beam you can see from far away. It is DOOM\'s home and the final boss fight.' },
   { id: 'doom', title: 'Beat DOOM', hint: 'Use his throne with 3 Doom Shards, the Golem Heart and the Queen\'s Fang to tear open a rift to his Domain, then beat him there.', where: 'citadel', boss: 'doom',
     guide: 'The final boss. Using his throne opens a rift to Doom\'s Domain, floating islands over a void. In Survival the rift needs 3 Doom Shards from treasure chests plus the Golem Heart and the Queen\'s Fang. In the arena six pylons shield and heal him, so break their floating crystals first. He has homing bolts, orb bursts, a sweeping beam, a vortex, Doombots, teleports, green lightning and meteors, and he gets angrier as he weakens. Drops Doom\'s Mask, and a portal home opens.' },
-  { id: 'moon', title: 'Fly to the Moon', hint: 'Get Rocket Fuel from Zorp, hold it, jump and hold jump. Go straight up!', where: 'crash',
-    guide: 'Space is above the clouds. Hold Rocket Fuel (Zorp gives you some) and hold jump, or fly with a flying hero, and keep going up. In space, aim for the gray Moon and land on it.' },
+  { id: 'moon', title: 'Fly to Lumen', hint: 'Get Rocket Fuel from Zorp, hold it, jump and hold jump. Go straight up!', where: 'crash',
+    guide: 'Space is above the clouds. Hold Rocket Fuel (Zorp gives you some) and hold jump, or fly with a flying hero, and keep going up. In space, aim for Lumen, the gray moon, and fly into it to land.' },
 ];
 const PLACE_R = { village: 0, crash: 0, henge: 14, hive: 14, citadel: 42 };
 
