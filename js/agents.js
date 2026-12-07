@@ -22,7 +22,7 @@ const STORE = 'bh_claude', MEM = 'bh_claude_mem', WITH = 'bh_rm_with';
 const SDK_URL = 'https://esm.sh/@anthropic-ai/sdk';
 // Blockhaven's own Rick & Morty server (proxy/worker.js on Cloudflare). It holds the Claude key in secret, so players
 // get the smart Rick and Morty with no setup. Empty until it's deployed. A player's own key (Settings) wins over it.
-export const PROXY_URL = '';
+export const PROXY_URL = 'https://blockhaven-rm.icodewithvibes.workers.dev';
 
 const WORLD = `You are a character in Blockhaven, a blocky voxel sandbox game in the browser. Your home is Rick's Garage Planet, a small grey junkyard world in space, but you can travel anywhere in the game with the player.
 Map of home: the garage lab is centered near (0, -7): a workbench wall at z = -11, the open door faces +z. The flying saucer-car is parked at (10, 6). Open yard around (0, 5). x and z are horizontal, y is up; the ground there is around y = 35.
@@ -127,6 +127,8 @@ function recipeText(q) {
 }
 
 // Every action a character can take. strict + additionalProperties:false so inputs always match the schema.
+// The API allows at most 20 strict tools, so the simplest ones skip it (exec checks their inputs anyway).
+const LOOSE = new Set(['look_around', 'go_home', 'wait', 'remember', 'emote', 'look_at']);
 const obj = (props, desc) => ({ type: 'object', properties: props, required: Object.keys(props), additionalProperties: false, ...(desc ? { description: desc } : {}) });
 const num = d => ({ type: 'number', description: d }), str = d => ({ type: 'string', description: d }), en = (vals, d) => ({ type: 'string', enum: vals, description: d });
 const TOOLS = [
@@ -154,7 +156,7 @@ const TOOLS = [
   { name: 'look_around', description: 'Get a fresh observation of everything around you right now.', input_schema: obj({}) },
   { name: 'wait', description: 'Do nothing for a bit (let something happen, wait for the player).', input_schema: obj({ seconds: num('1 to 15.') }) },
   { name: 'remember', description: 'Save a short note to your long-term memory (things about the player, promises, what you built). You see these notes in later conversations.', input_schema: obj({ note: str('The note.') }) },
-].map(t => ({ ...t, strict: true }));
+].map(t => ({ ...t, strict: !LOOSE.has(t.name) }));
 
 const pick = a => a[Math.floor(Math.random() * a.length)];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, +v || 0));
@@ -237,14 +239,14 @@ class Agent {
         const mem = this.sys.memory(this.id);
         obs = (mem.length ? 'Your long-term memory notes:\n- ' + mem.join('\n- ') + '\n\n' : '') + (this.sys.recent.length ? 'Recently said around you:\n' + this.sys.recent.slice(-8).join('\n') + '\n\n' : '') + obs;
       }
-      this.pushUser([{ type: 'text', text: obs }]);
+      this.said = false; this.pushUser([{ type: 'text', text: obs }]);
       for (let i = 0; i < 8; i++) {
         if (!this.mob() || !this.sys.canCall()) break;
         const res = await this.sys.call(this.id, this.messages);
         this.messages.push({ role: 'assistant', content: res.content });
         if (res.stop_reason !== 'tool_use') {
           const txt = res.content.filter(b => b.type === 'text').map(b => b.text).join(' ').trim();
-          if (txt && res.stop_reason !== 'refusal') this.speak(txt);
+          if (txt && res.stop_reason !== 'refusal' && !this.said && txt.length < 160) this.speak(txt); // a wrap-up note to itself isn't dialogue
           break;
         }
         const results = [];
@@ -279,7 +281,7 @@ class Agent {
   async exec(name, a) {
     const ctx = this.ctx, m = this.mob(); if (!m) return 'you are not here';
     switch (name) {
-      case 'say': this.speak(a.text); await sleep(400 + String(a.text).length * 25); return 'said';
+      case 'say': this.said = true; this.speak(a.text); await sleep(400 + String(a.text).length * 25); return 'said';
       case 'walk_to': return this.waitCmd(m, { kind: 'walk', x: +a.x, z: +a.z, run: !!a.run }, 32);
       case 'go_to': { const e = this.resolve(a.target); if (!e) return 'no such target'; return this.waitCmd(m, { kind: 'walk', x: e.pos.x, z: e.pos.z, run: !!a.run, stop: 1.8 }, 32); }
       case 'follow': { const e = this.resolve(a.target); if (!e) return 'no such target'; const s = clamp(a.seconds, 2, 30); return this.waitCmd(m, { kind: 'follow', target: () => this.resolve(a.target), dur: s }, s + 2); }
@@ -321,7 +323,7 @@ class Agent {
         if (Math.hypot(x - m.pos.x, z - m.pos.z) > 60) return 'too far from you, walk or portal_jump closer first';
         const boxes = plan(a.kind, x, Math.round(ctx.groundY(x, z)) + 1, z, clamp(Math.round(a.size), 3, a.kind === 'bridge' || a.kind === 'wall' ? 48 : 21), clamp(Math.round(a.height), 2, 30), id, FACING[a.facing] || FACING.south);
         m.react = { kind: 'point', t: 0, dur: 1.5 }; let placed = 0;
-        for (const b of boxes) { placed += await this.fill(...b); if (placed > 4000) break; }
+        for (const b of boxes) { placed += await this.fill(...b); if (placed > 20000) break; }
         return `built a ${a.kind} out of ${nameOf(id)} (${placed} blocks) at (${x}, ${z})`;
       }
       case 'take_player_to': {
@@ -437,13 +439,14 @@ export class Agents {
   }
   async call(id, messages) {
     const c = await this.client(); this.calls++; this.updateStatus();
+    const model = this.proxy ? 'claude-sonnet-5-5' : this.cfg.model; // the shared server always runs Sonnet 5.5
     const params = {
-      model: this.cfg.model, max_tokens: 4096, system: WORLD + '\n\n' + PERSONA[id], tools: TOOLS, messages,
+      model, max_tokens: 4096, system: WORLD + '\n\n' + PERSONA[id], tools: TOOLS, messages,
       output_config: { effort: 'low' },         // quick, in-the-moment decisions for a game character
       cache_control: { type: 'ephemeral' },     // the system prompt + tools + history are reused every call
     };
     // Opus/Sonnet: if a safety check declines a turn, the API retries it on a fallback model instead of stopping.
-    if (this.cfg.model.includes('haiku')) return c.messages.create(params);
+    if (model.includes('haiku')) return c.messages.create(params);
     return c.beta.messages.create({ ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' });
   }
   fail(e) {
@@ -548,7 +551,7 @@ export class Agents {
   }
   openChat(to) {
     this.chatTo = to; this.chatOpen = true; this.chatEl.classList.remove('hidden'); this.chatEl.querySelector('#rmTo').value = to;
-    this.chatEl.querySelector('#rmHint').textContent = !this.ctx.isAuthority() ? 'Multiplayer: Rick and Morty run on the host\'s game (smart if the host added a Claude key in Settings). Everyone can talk to them.' : this.live ? `Claude (${AI_MODELS.find(m => m[0] === this.cfg.model)?.[1] || this.cfg.model}) is playing Rick and Morty. Ask them to do anything.` : 'No Claude key: they\'re running on a simple script. Add a key in Settings to make them really smart.';
+    this.chatEl.querySelector('#rmHint').textContent = !this.ctx.isAuthority() ? 'Multiplayer: Rick and Morty run on the host\'s game (smart if the host added a Claude key in Settings). Everyone can talk to them.' : this.live ? `Claude (${this.proxy ? 'Claude Sonnet 5.5, built in' : AI_MODELS.find(m => m[0] === this.cfg.model)?.[1] || this.cfg.model}) is playing Rick and Morty. Ask them to do anything.` : 'No Claude key: they\'re running on a simple script. Add a key in Settings to make them really smart.';
     this.ctx.releasePointer(); setTimeout(() => this.chatEl.querySelector('#rmIn').focus(), 30);
   }
   closeChat() { if (!this.chatOpen) return; this.chatOpen = false; this.chatEl.classList.add('hidden'); this.chatEl.querySelector('#rmIn').blur(); this.ctx.relock(); }
