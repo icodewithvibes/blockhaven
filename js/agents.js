@@ -458,7 +458,9 @@ export class Agents {
     if (dim === 'rick' || dim === 'space' || !pl.length || !this.ctx.isAuthority()) return [];
     return ['rick', 'morty'].filter(k => this.with(k)).map((k, i) => ({ type: 'alien', vid: k, woolIdx: ALIENS[k].col, x: Math.floor(pl[0].x) + 2 + i, z: Math.floor(pl[0].z) + 2 }));
   }
-  get proxy() { return !this.cfg.key && !!PROXY_URL; }
+  // Your own key, if it's a real API key that works; otherwise the game's built-in server.
+  get ownKey() { return this.cfg.key && this.cfg.key.startsWith('sk-ant-api') && !this.keyBad ? this.cfg.key : ''; }
+  get proxy() { return !this.ownKey && !!PROXY_URL; }
   get live() { return (!!this.cfg.key || this.proxy) && this.failT <= 0; }
   memory(id) { try { return (JSON.parse(localStorage.getItem(MEM) || '{}')[id] || []); } catch { return []; } }
   remember(id, note) { let all = {}; try { all = JSON.parse(localStorage.getItem(MEM) || '{}'); } catch { } all[id] = [...(all[id] || []), note].slice(-20); localStorage.setItem(MEM, JSON.stringify(all)); }
@@ -470,11 +472,11 @@ export class Agents {
   canCall() { if (this.calls >= this.cfg.cap) { if (!this.capWarned) { this.capWarned = true; this.ctx.toast(`Rick & Morty hit this session's limit of ${this.cfg.cap} Claude calls (Settings to change).`); } return false; } return true; }
   // Load the official Anthropic SDK in the browser only when a key is set (nothing is downloaded otherwise).
   async client() {
-    const ck = this.cfg.key || (PROXY_URL ? 'proxy' : ''); if (!ck) return null;
+    const ck = this.ownKey || (PROXY_URL ? 'proxy' : this.cfg.key); if (!ck) return null;
     if (this._c && this._ck === ck) return this._c;
     if (!this.SDK) this.SDK = (await import(SDK_URL)).default;
     // Through the proxy the key is a placeholder: the server swaps in the real one.
-    this._c = new this.SDK(this.cfg.key ? { apiKey: ck, dangerouslyAllowBrowser: true } : { apiKey: 'proxy', baseURL: PROXY_URL, dangerouslyAllowBrowser: true }); this._ck = ck;
+    this._c = new this.SDK(ck !== 'proxy' ? { apiKey: ck, dangerouslyAllowBrowser: true } : { apiKey: 'proxy', baseURL: PROXY_URL, dangerouslyAllowBrowser: true }); this._ck = ck;
     return this._c;
   }
   // The game's shared server: Sonnet 5.5, and Opus 5.5 for big builds. With your own key, the model you picked.
@@ -492,7 +494,10 @@ export class Agents {
   }
   fail(e) {
     const S = this.SDK;
-    if (S && e instanceof S.AuthenticationError) { this.failT = 1e9; this.ctx.toast('Claude rejected the API key. Check it in Settings.'); this.status('Key rejected (401). Check it and save again.'); }
+    if (S && (e instanceof S.AuthenticationError || e instanceof S.PermissionDeniedError) && this.ownKey && PROXY_URL) {
+      // Your key doesn't work: switch to the game's built-in server instead of going quiet.
+      this.keyBad = true; this._c = null; this.failT = 0; this.ctx.toast('Your Claude key was rejected, so Rick and Morty use the game\'s built-in Claude.'); this.status('Your key was rejected; using the built-in server. Forget it or load a working key.');
+    } else if (S && e instanceof S.AuthenticationError) { this.failT = 1e9; this.ctx.toast('Claude rejected the API key. Check it in Settings.'); this.status('Key rejected (401). Check it and save again.'); }
     else if (S && e instanceof S.PermissionDeniedError) { this.failT = 1e9; this.ctx.toast('That API key is not allowed to use this model.'); this.status('Permission denied for ' + this.cfg.model); }
     else if (S && e instanceof S.RateLimitError) { this.failT = 30; this.status('Rate limited; trying again in 30s.'); }
     else if (S && e instanceof S.APIError) { this.failT = 20; this.status(`Claude API error ${e.status}: ${e.message}`.slice(0, 160)); if (e.status === 400 && /credit/i.test(e.message)) this.ctx.toast('Your Claude Console account is out of credits.'); }
@@ -570,20 +575,20 @@ export class Agents {
       <p id="aiStatus" class="muted"></p>`;
     panel.insertBefore(box, done);
     const $ = id => document.getElementById(id); this.statusEl = $('aiStatus');
-    if (PROXY_URL) this.status(this.cfg.key ? 'Using your own key. Forget it to go back to the game\'s built-in Claude server.' : 'Built in: Rick and Morty already run on Claude through the game\'s server. No key needed.');
+    if (PROXY_URL) this.status(this.ownKey ? 'Using your own key. Forget it to go back to the game\'s built-in Claude server.' : 'Built in: Rick and Morty already run on Claude through the game\'s server. No key needed.');
     $('aiKey').value = this.cfg.key ? '••••••••' + this.cfg.key.slice(-4) : ''; $('aiModel').value = this.cfg.model; $('aiCap').value = this.cfg.cap; $('aiAuto').checked = this.cfg.auto;
     for (const el of box.querySelectorAll('input,select')) el.addEventListener('keydown', e => e.stopPropagation());
     $('aiModel').onchange = () => { this.cfg.model = $('aiModel').value; this.save(); };
     $('aiCap').onchange = () => { this.cfg.cap = clamp(Math.round($('aiCap').value), 10, 5000); this.capWarned = false; this.save(); };
     $('aiAuto').onchange = () => { this.cfg.auto = $('aiAuto').checked; this.save(); };
-    $('aiSave').onclick = () => { const v = $('aiKey').value.trim(); if (v && !v.startsWith('••')) { this.cfg.key = v; this.failT = 0; this.save(); $('aiKey').value = '••••••••' + v.slice(-4); this.status('Saved. Rick and Morty are now run by Claude.'); } };
+    $('aiSave').onclick = () => { const v = $('aiKey').value.trim(); if (v && !v.startsWith('••')) { this.cfg.key = v; this.keyBad = false; this.failT = 0; this.save(); $('aiKey').value = '••••••••' + v.slice(-4); this.status('Saved. Rick and Morty are now run by Claude.'); } };
     // A key kept in a text file on your own computer: pick it once and the game remembers the key in this browser.
     $('aiFile').onclick = () => $('aiFileIn').click();
     $('aiFileIn').onchange = async () => {
       const f = $('aiFileIn').files[0]; $('aiFileIn').value = ''; if (!f) return;
       const k = ((await f.text()).match(/sk-ant-[A-Za-z0-9_-]+/) || [])[0];
       if (!k) return this.status('No key found in that file. Put your key (it starts with sk-ant-) on the first line and save it.');
-      this.cfg.key = k; this.failT = 0; this.save(); this._c = null; $('aiKey').value = '••••••••' + k.slice(-4); this.status('Key loaded from ' + f.name + '. Rick and Morty are now run by Claude.');
+      this.cfg.key = k; this.keyBad = false; this.failT = 0; this.save(); this._c = null; $('aiKey').value = '••••••••' + k.slice(-4); this.status('Key loaded from ' + f.name + '. Rick and Morty are now run by Claude.');
     };
     $('aiForget').onclick = () => { this.cfg.key = ''; this.save(); this._c = null; $('aiKey').value = ''; this.status('Key removed from this browser.'); };
     // Checking a key reads the model's info from the Models API: it costs nothing.
