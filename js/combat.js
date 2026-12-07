@@ -163,6 +163,56 @@ export class Combat {
   // While tumbling or lying there you can't steer.
   helpless() { return !!this.rag && this.rag.phase !== 'up'; }
 
+  // ---------- aim assist, combos, instant dash ----------
+  // What a punch should hit when the crosshair is near a target but not right on it: the locked target if
+  // it's in reach, otherwise the best enemy or player in a cone in front of you. Villagers are never picked.
+  assist(reach = 4.8) {
+    const e = this.ctx.eye(this.e), look = this.look(this.lk), t = this.target;
+    if (t && this.alive(t) && this.centre(t, this.c).distanceTo(e) < reach + 0.8) return t;
+    let best = null, bs = 1e9;
+    for (const m of this.ctx.mobsNear(e.x, e.y, e.z, reach + 1)) {
+      if (!this.alive(m) || (m.info && m.info.npc) || m === this.ctx.riding?.()) continue;
+      const c = this.centre(m, this.c), dx = c.x - e.x, dy = c.y - e.y, dz = c.z - e.z, L = Math.hypot(dx, dy, dz) || 1;
+      if (L > reach + 0.6) continue;
+      const ang = Math.acos(Math.max(-1, Math.min(1, (dx * look.x + dy * look.y + dz * look.z) / L)));
+      if (ang > (L < 2 ? 1.0 : 0.6)) continue;
+      const s = ang * 2 + L / reach - (m.isPlayer || m.isBoss || (m.info && m.info.hostile) ? 0.3 : 0);
+      if (s < bs) { bs = s; best = m; }
+    }
+    return best;
+  }
+  // Swing at an assisted target: the view snaps most of the way onto it so the hit reads.
+  face(m, k = 0.6) {
+    const p = this.ctx.player(), e = this.ctx.eye(this.e), c = this.centre(m, this.c), dx = c.x - e.x, dy = c.y - e.y, dz = c.z - e.z;
+    p.yaw += wrap(Math.atan2(-dx, -dz) - p.yaw) * k;
+    p.pitch += (Math.max(-1.45, Math.min(1.45, Math.atan2(dy, Math.hypot(dx, dz)))) - p.pitch) * k;
+  }
+  // Punch combo: hits within 0.8 s chain 1 -> 2 -> 3; the third is a finisher.
+  combo() { const now = performance.now(); this.comboN = now - (this.comboAt || 0) < 800 ? (this.comboN || 0) % 3 + 1 : 1; this.comboAt = now; return this.comboN; }
+  // Impact effects for a punch that landed (step 3 = finisher: shockwave, bigger shake, launch).
+  impact(m, step) {
+    const c = this.ctx, fx = c.fx; if (!fx) return;
+    const e = c.eye(this.e), q = this.centre(m, this.c), d = this.d.subVectors(q, e).normalize(), hit = q.clone().addScaledVector(d, -0.45);
+    const col = c.color();
+    fx.burst(hit.x, hit.y, hit.z, [[1, 1, 1], [1, 0.92, 0.6], col], 8 + step * 6, 3 + step * 2, { grav: 2, life: 0.25 });
+    fx.shape(fx.ringGeo2, step === 3 ? col : [1, 1, 1], hit, { look: hit.clone().add(d), s0: [0.2, 0.2, 0.2], s1: [1.1 + step * 0.5, 1.1 + step * 0.5, 1.1 + step * 0.5], dur: 0.16 + step * 0.04, op: 0.85 });
+    if (step === 3) {
+      fx.shell(q.x, q.y, q.z, [1, 1, 1], 2.6, 0.22, 0.4);
+      fx.shape(fx.ringGeo2, [1, 0.95, 0.8], q, { look: q.clone().add(d), s0: [0.6, 0.6, 0.6], s1: [4.2, 4.2, 4.2], dur: 0.35, op: 0.6, ease: 3 });
+      for (let i = 0; i < 6; i++) { const a = Math.random() * 6.283, s = 0.6 + Math.random() * 0.5; const s0 = hit.clone().add({ x: Math.cos(a) * s, y: Math.sin(a) * s * 0.7, z: 0 }); fx.beam(s0, s0.clone().addScaledVector(d, 2.5 + Math.random() * 2), [1, 0.95, 0.8], 0.02, 0.12, false); }
+      c.shake(0.35); c.fovKick(5);
+      this.hint.textContent = 'x3 FINISHER'; this.hint.style.opacity = 1; clearTimeout(this.hintTO); this.hintTO = setTimeout(() => (this.hint.style.opacity = 0), 600);
+      playTone(60, 0.35, 'sawtooth', 0.12); playTone(240, 0.1, 'square', 0.06);
+    } else { c.shake(0.08 + step * 0.06); playTone(150 + step * 60, 0.08, 'square', 0.06); playTone(90, 0.12, 'triangle', 0.06); }
+  }
+  // Instant dash (tap Shift): locked on, it's the rush; otherwise a quick dash the way you're moving.
+  dash(fwd, strafe) {
+    if (this.target && this.alive(this.target)) return this.rush();
+    const ok = this.dodge(fwd || (strafe ? 0 : 1), strafe);
+    if (ok) { this.speed0 *= 1.7; this.kind = this.kind === 'roll' ? 'airdash' : this.kind; if (this.ctx.fx) { const q = this.ctx.player().pos; this.ctx.fx.ring(q.x, q.y + 0.1, q.z, this.ctx.color(), 1.8, 0.25); } } // a dash covers more ground than a dodge
+    return ok;
+  }
+
   // ---------- rush: dash straight at your target and hit it ----------
   rush() {
     const c = this.ctx, p = c.player();

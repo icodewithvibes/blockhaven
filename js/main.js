@@ -881,27 +881,35 @@ function updateInteraction(dt) {
   if (hit) selBox.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
   G.breakCD -= dt; G.placeCD -= dt;
   const locked = !!document.pointerLockElement || G.testInput || pad.active || tc.active;
-  const mh = powerCtx.mobRay(eyePos(tmpV), lookDir(dirV), 4.5);
-  const mobFirst = mh && (!hit || mh.dist < eyePos(new THREE.Vector3()).distanceTo(new THREE.Vector3(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5)) - 0.4);
+  const mh = powerCtx.mobRay(eyePos(tmpV), lookDir(dirV), 4.5) || {};
+  let mobFirst = mh.mob && (!hit || mh.dist < eyePos(new THREE.Vector3()).distanceTo(new THREE.Vector3(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5)) - 0.4);
+  // A touchpad tap presses and releases between two frames: G.clickQ remembers it so the attack still happens.
+  const wantHit = (G.mouseL || G.clickQ) && locked; G.clickQ = false;
+  // Aim assist: clicking near an enemy (or with one locked on in reach) hits it even off the crosshair.
+  if (wantHit && !mobFirst && G.breakCD <= 0) {
+    const a = combat.assist(), e = eyePos(new THREE.Vector3());
+    if (a && (!hit || a.pos.distanceTo(e) < e.distanceTo(new THREE.Vector3(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5)) + 0.6)) { combat.face(a); mobFirst = true; mh.mob = a; } // a wall in between: mine it instead
+  }
   if (mobFirst) selBox.visible = false;
   // Hitting animals
-  if (G.mouseL && locked && mobFirst) {
+  if (wantHit && mobFirst) {
     if (G.breakCD <= 0) {
       const p = G.player, pu = powers.punch(), strong = pu.big, held = heldItemId(), tool = ITEMS[held] && ITEMS[held].kind === 'tool' ? ITEMS[held] : null;
       if (mh.mob.info.npc && !G.keyPlace) { /* don't punch people by accident: a click talks */ talkTo(mh.mob); G.breakCD = 0.5; G.mouseL = false; return; }
       if (!arena.canAct()) { G.mouseL = false; return; }
       powers.lastAbility = tool ? nameOf(held) : 'punch';
-      const cm = combat.counter();
-      powerCtx.hitMob(mh.mob, (pu.dmg + (tool ? tool.dmg - 1 : 0)) * cm, pu.knock * (cm > 1 ? 1.6 : 1), [p.pos.x, p.pos.y, p.pos.z]);
-      combat.hitstop(strong || cm > 1 ? 0.085 : 0.04);
+      const cm = combat.counter(), step = combat.combo(); // 1, 2, 3 = finisher that launches them
+      powerCtx.hitMob(mh.mob, (pu.dmg + (tool ? tool.dmg - 1 : 0)) * cm * [1, 1, 1.15, 1.6][step], pu.knock * (cm > 1 ? 1.6 : 1) * (step === 3 ? 2.2 : 1), [p.pos.x, p.pos.y, p.pos.z]);
+      combat.hitstop(strong || cm > 1 || step === 3 ? 0.085 : 0.04);
+      combat.impact(mh.mob, step);
       if (tool && G.mode === 'survival' && G.inv.wear(tool.tool === 'sword' ? 1 : 2)) toolBroke(held);
       surv.exhaust(0.1);
       if (strong) { fx.ring(mh.mob.pos.x, mh.mob.pos.y + 0.5, mh.mob.pos.z, [1, 0.9, 0.6], 2, 0.3); shakeAmt = Math.max(shakeAmt, 0.2); }
       fx.burst(mh.mob.pos.x, mh.mob.pos.y + mh.mob.h * 0.6, mh.mob.pos.z, [1, 1, 1], 6, 2, { grav: 2, life: 0.3 });
-      swing(); G.breakCD = 0.4;
+      swing(); G.breakCD = step === 3 ? 0.5 : 0.3;
     }
     G.mining = null; crackMesh.visible = false;
-  } else if (G.mouseL && locked && hit) {
+  } else if ((G.mouseL || wantHit) && locked && hit) {
     const smash = powers.punch().breakAll && BLOCKS[hit.id].hardness !== Infinity;
     if (G.mode === 'creative' || smash) {
       if (smash && G.breakCD <= 0) { fx.burst(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, [1, 0.9, 0.6], 8, 3, { grav: 2, life: 0.3 }); shakeAmt = Math.max(shakeAmt, 0.08); }
@@ -1249,7 +1257,8 @@ document.addEventListener('mousemove', e => {
 document.addEventListener('mousedown', e => {
   if (document.pointerLockElement !== canvas) return;
   // Chromebook-friendly: in Place mode (Z) or with Alt held, a normal click places/uses instead of breaking.
-  if (e.button === 0) { if (e.altKey || G.placeMode) { G.mouseR = true; G.placeCD = 0; G.leftAsRight = true; } else { G.mouseL = true; G.breakCD = 0; } }
+  // (In Place mode a click on or near an enemy still attacks.)
+  if (e.button === 0) { if ((e.altKey || G.placeMode) && !(G.placeMode && !e.altKey && (combat.assist() || (powerCtx.mobRay(eyePos(tmpV), lookDir(dirV), 4.5) || {}).mob))) { G.mouseR = true; G.placeCD = 0; G.leftAsRight = true; } else { G.mouseL = true; G.clickQ = true; G.breakCD = 0; } }
   if (e.button === 2) { G.mouseR = true; G.placeCD = 0; }
   if (e.button === 1) { combat.toggle(); e.preventDefault(); } // middle click: lock on / let go
 });
@@ -1288,6 +1297,7 @@ document.addEventListener('keydown', e => {
     else if (dodgeDir) { lastTap.k = k; lastTap.t = now; }
     if (k === 'w' && !combat.target) { if (now - lastW < 280) G.player.sprint = true; lastW = now; }
     if (k === 'tab') combat.cycle();
+    if (k === 'shift') { G.shiftAt = now; G.shiftUsed = false; } else G.shiftUsed = true;
     if (k === ' ') { if ((G.mode === 'creative' || G.player.canFly) && now - lastSpace < 280) { G.player.flying = !G.player.flying; G.player.vel.y = 0; lastSpace = 0; } else lastSpace = now; }
     if (k >= '1' && k <= '9') selectSlot(+k - 1);
     if (k === 'e') { openInventory(); e.preventDefault(); return; }
@@ -1304,7 +1314,9 @@ document.addEventListener('keydown', e => {
   keys.add(k);
   if ([' ', 'tab'].includes(k)) e.preventDefault();
 });
-document.addEventListener('keyup', e => { const k = e.key.toLowerCase(); keys.delete(k); if (k === 'q') G.keyPlace = false; const slot = ABIL_KEYS[k]; if (slot !== undefined) powers.release(slot); });
+document.addEventListener('keyup', e => { const k = e.key.toLowerCase(); keys.delete(k); if (k === 'q') G.keyPlace = false;
+  // Tap Shift (quick press, nothing else) for an instant dash; holding it still sneaks.
+  if (k === 'shift' && G.state === 'playing' && performance.now() - (G.shiftAt || 0) < 200 && !G.shiftUsed) { const i = readInput(); combat.dash(i.fwd, i.strafe); } const slot = ABIL_KEYS[k]; if (slot !== undefined) powers.release(slot); });
 const ABIL_KEYS = Object.fromEntries(KEYS.map((key, i) => [key.toLowerCase(), i]));
 function togglePlaceMode() {
   G.placeMode = !G.placeMode; settings.placeMode = G.placeMode; saveSettings();
@@ -2258,7 +2270,7 @@ const GUIDE = {
   },
   Controls: () => `
     <h3>Moving</h3><p><b>WASD</b> move · <b>Space</b> jump / swim up · <b>Shift</b> sneak / fly down · <b>Double-tap W</b> or hold <b>R</b> to sprint · <b>Double-tap Space</b> to fly (Creative, or heroes who fly)</p>
-    <h3>Combat</h3><p><b>Tab</b> or <b>middle click</b> locks on to the nearest enemy you're facing (Tab again switches target) · <b>Double-tap A / S / D</b> to dodge; you can't be hit mid-dodge · <b>Double-tap W while locked on</b> to rush straight at your target and land a heavy strike · dodge right as a hit lands for a <b>Perfect Dodge</b>: the world slows down and your next punch counters for double damage · a big hit sends you (or them) tumbling · all of it works in space too</p>
+    <h3>Combat</h3><p><b>Tab</b> or <b>middle click</b> locks on to the nearest enemy you're facing (Tab again switches target) · <b>Double-tap A / S / D</b> to dodge; you can't be hit mid-dodge · <b>Double-tap W while locked on</b> (or <b>tap Shift</b>) to rush straight at your target and land a heavy strike; not locked on, tapping Shift is an instant dash · punches chain into a <b>3-hit combo</b> whose finisher launches them · aim assist: click near an enemy and the punch finds it (touchpad taps work too) · dodge right as a hit lands for a <b>Perfect Dodge</b>: the world slows down and your next punch counters for double damage · a big hit sends you (or them) tumbling · all of it works in space too</p>
     <h3>Breaking &amp; placing (Chromebook friendly)</h3>
     <p><b>Click</b> breaks blocks and attacks. To place blocks or use things (feed animals, open chests, ride horses, wake altars) you can:</p>
     <p>• press <b>Z</b> to switch to <b>Place mode</b>: now a normal one-finger click places. Press <b>Z</b> again to go back to Break mode (the corner shows which mode you're in), or</p>
