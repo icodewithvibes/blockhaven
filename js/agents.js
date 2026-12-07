@@ -23,7 +23,9 @@ const STORE = 'bh_claude', MEM = 'bh_claude_mem', WITH = 'bh_rm_with';
 const SDK_URL = '../vendor/anthropic-sdk.js';
 // Blockhaven's own Rick & Morty server (proxy/worker.js on Cloudflare). It holds the Claude key in secret, so players
 // get the smart Rick and Morty with no setup. Empty until it's deployed. A player's own key (Settings) wins over it.
-export const PROXY_URL = 'https://blockhaven-rm.icodewithvibes.workers.dev';
+// The game's Claude server, and a backup address on pages.dev for networks that block workers.dev (same server behind it).
+export const PROXY_URLS = ['https://blockhaven-rm.icodewithvibes.workers.dev', 'https://blockhaven-rm.pages.dev'];
+export const PROXY_URL = PROXY_URLS[0];
 
 const WORLD = `You are a character in Blockhaven, a blocky voxel sandbox game in the browser. Your home is Junkhalo, a small grey junkyard planet in space, but you can travel anywhere in the game with the player.
 Map of home: the garage lab is centered near (0, -7): a workbench wall at z = -11, the open door faces +z. The flying saucer-car is parked at (10, 6). Open yard around (0, 5). x and z are horizontal, y is up; the ground there is around y = 35.
@@ -479,10 +481,11 @@ export class Agents {
   // Load the official Anthropic SDK in the browser only when a key is set (nothing is downloaded otherwise).
   async client() {
     const ck = this.ownKey || (PROXY_URL ? 'proxy' : this.cfg.key); if (!ck) return null;
-    if (this._c && this._ck === ck) return this._c;
+    if (this._c && this._ck === ck && this._px === (this.px || 0)) return this._c;
+    this._px = this.px || 0;
     if (!this.SDK) this.SDK = (await import(SDK_URL)).default;
     // Through the proxy the key is a placeholder: the server swaps in the real one.
-    this._c = new this.SDK(ck !== 'proxy' ? { apiKey: ck, dangerouslyAllowBrowser: true } : { apiKey: 'proxy', baseURL: PROXY_URL, dangerouslyAllowBrowser: true }); this._ck = ck;
+    this._c = new this.SDK(ck !== 'proxy' ? { apiKey: ck, dangerouslyAllowBrowser: true } : { apiKey: 'proxy', baseURL: PROXY_URLS[this.px || 0], dangerouslyAllowBrowser: true }); this._ck = ck;
     return this._c;
   }
   // The game's shared server: Sonnet 5.5, and Opus 5.5 for big builds. With your own key, the model you picked.
@@ -506,7 +509,10 @@ export class Agents {
     } else if (S && e instanceof S.AuthenticationError) { this.failT = 1e9; this.ctx.toast('Claude rejected the API key. Check it in Settings.'); this.status('Key rejected (401). Check it and save again.'); }
     else if (S && e instanceof S.PermissionDeniedError) { this.failT = 1e9; this.ctx.toast('That API key is not allowed to use this model.'); this.status('Permission denied for ' + this.cfg.model); }
     else if (S && e instanceof S.RateLimitError) { this.failT = 8; this.status('Busy for a moment; trying again in a few seconds.'); }
-    else if (S && e instanceof S.APIError) { this.failT = 10; this.status(`Claude API error ${e.status}: ${e.message}`.slice(0, 160)); if (e.status === 400 && /credit/i.test(e.message)) this.ctx.toast('Your Claude Console account is out of credits.'); }
+    else if (S && e instanceof S.APIConnectionError && this.proxy && (this.px || 0) < PROXY_URLS.length - 1) {
+      this.px = (this.px || 0) + 1; this._c = null; this.failT = 1; this.status('Main server blocked here; trying the backup address.'); // e.g. a school blocking workers.dev
+    }
+    else if (S && e instanceof S.APIError && !(e instanceof S.APIConnectionError)) { this.failT = 10; this.status(`Claude API error ${e.status}: ${e.message}`.slice(0, 160)); if (e.status === 400 && /credit/i.test(e.message)) this.ctx.toast('Your Claude Console account is out of credits.'); }
     else {
       this.failT = 20; this.status('Could not reach Claude: ' + (e && e.message || e));
       // Usually a school or work network blocking esm.sh or workers.dev: say so once, instead of quietly going dumb.

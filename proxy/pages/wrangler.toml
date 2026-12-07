@@ -1,0 +1,8 @@
+# Backup address (blockhaven-rm.pages.dev) for the Rick & Morty proxy, for networks that block workers.dev.
+name = "blockhaven-rm"
+pages_build_output_dir = "public"
+compatibility_date = "2026-11-01"
+
+[[services]]
+binding = "RM"
+service = "blockhaven-rm"
