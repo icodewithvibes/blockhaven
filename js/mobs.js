@@ -2069,7 +2069,7 @@ export class MobManager {
     if (this.authority) this.naturalSpawn(dt);
     for (const m of [...this.mobs.values()]) {
       if (m.deadT >= 0) { m.deadT += dt; if (m.deadT > 0.9) { if (!m.shattered) this.ctx.fx().burst(m.pos.x, m.pos.y + m.h / 2, m.pos.z, [0.9, 0.9, 0.9], 14, 2, { glow: false, grav: -1, life: 0.6 }); this.remove(m); continue; } }
-      else if (this.authority) {
+      else if (this.authority || m.local) { // m.local: a cutscene stand-in, simulated here and never sent
         if (m.rider) {/* driven by rider */ }
         else if (world.isLoaded(m.pos.x, m.pos.z)) {
           for (const k in m.status) { m.status[k] -= dt; if (m.status[k] <= 0) delete m.status[k]; }
@@ -2190,10 +2190,10 @@ export class MobManager {
     m.prevPos.copy(m.pos);
     const spd = moved / Math.max(dt, 1e-4);
     m.speedVis += (spd - m.speedVis) * Math.min(1, dt * 8);
-    if (!this.authority && spd > 0.3) { const ty = Math.atan2(m.target.x - m.pos.x, m.target.z - m.pos.z); m.yaw += wrap(ty - m.yaw) * Math.min(1, dt * 8); }
+    if (!this.authority && !m.local && spd > 0.3) { const ty = Math.atan2(m.target.x - m.pos.x, m.target.z - m.pos.z); m.yaw += wrap(ty - m.yaw) * Math.min(1, dt * 8); }
     m.root.position.copy(m.pos);
     const camD = camPos ? camPos.distanceTo(m.pos) : 0;
-    m.root.visible = !camPos || camD < 48;
+    m.root.visible = !m.cineHide && (!camPos || camD < 48);
     if (!m.root.visible) return;
     // Turn the body smoothly toward its heading (AI and network yaw can jump), and keep the turn rate for
     // banking, head-leading and tail swing.
@@ -2828,7 +2828,7 @@ export class MobManager {
   stateCode(m) { return m.deadT >= 0 ? 5 : m.state === 'chase' || m.state === 'charge' || m.state === 'attack' || m.state === 'butt' || m.state === 'fight' ? 10 : m.state === 'graze' ? 2 : m.state === 'flee' ? 3 : m.love > 0 ? 4 : m.state === 'sleep' || m.state === 'sit' || m.state === 'gaze' ? 6 : m.state === 'root' || m.state === 'scratch' ? 7 : m.state === 'freeze' || m.state === 'hide' || m.state === 'still' ? 8 : m.state === 'dust' ? 9 : m.state === 'work' ? 11 : m.state === 'chat' ? 12 : m.state === 'hang' ? 13 : m.state === 'swing' ? 14 : m.state === 'climb' ? 15 : m.state === 'peek' ? 16 : m.state === 'roar' ? 17 : m.state === 'howl' ? 18 : m.state === 'ram' ? 19 : m.state === 'wave' ? 20 : m.state === 'perch' ? 21 : m.state === 'snap' ? 22 : m.state === 'dig' ? 23 : m.state === 'cower' || m.state === 'alarm' ? 24 : 0; }
   snapshot() {
     const out = [];
-    for (const m of this.mobs.values()) out.push([m.id, MOB_TYPES.indexOf(m.type), +m.pos.x.toFixed(2), +m.pos.y.toFixed(2), +m.pos.z.toFixed(2), +m.yaw.toFixed(2), this.stateCode(m), (m.baby ? 1 : 0) | (m.sheared ? 2 : 0) | (m.hurtT > 0 ? 4 : 0) | (m.status.freeze ? 8 : 0) | (m.status.web ? 16 : 0) | (m.status.burn ? 32 : 0) | (m.status.stun ? 64 : 0) | (m.tumbleT > 0.1 ? 128 : 0), m.woolIdx, m.rider || 0, m.rm === 'rick' ? 1 : m.rm === 'morty' ? 2 : 0]);
+    for (const m of this.mobs.values()) if (!m.local) out.push([m.id, MOB_TYPES.indexOf(m.type), +m.pos.x.toFixed(2), +m.pos.y.toFixed(2), +m.pos.z.toFixed(2), +m.yaw.toFixed(2), this.stateCode(m), (m.baby ? 1 : 0) | (m.sheared ? 2 : 0) | (m.hurtT > 0 ? 4 : 0) | (m.status.freeze ? 8 : 0) | (m.status.web ? 16 : 0) | (m.status.burn ? 32 : 0) | (m.status.stun ? 64 : 0) | (m.tumbleT > 0.1 ? 128 : 0), m.woolIdx, m.rider || 0, m.rm === 'rick' ? 1 : m.rm === 'morty' ? 2 : 0]);
     return out;
   }
   applySnapshot(list, myId) {
@@ -2849,7 +2849,7 @@ export class MobManager {
       if (baby !== m.baby || sh !== m.sheared) { m.baby = baby; m.sheared = sh; m.applyLook(); }
       m.rider = rider || null;
     }
-    for (const m of [...this.mobs.values()]) if (!seen.has(m.id) && m.deadT < 0 && !m.riderLocal) this.remove(m);
+    for (const m of [...this.mobs.values()]) if (!seen.has(m.id) && m.deadT < 0 && !m.riderLocal && !m.local) this.remove(m);
   }
 
   serialize() { return [...this.mobs.values()].filter(m => m.deadT < 0 && ANIMALS.includes(m.type)).map(m => ({ t: m.type, x: m.pos.x, y: m.pos.y, z: m.pos.z, b: m.baby, s: m.sheared, w: m.woolIdx, g: m.growT })); }

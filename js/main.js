@@ -12,7 +12,7 @@ import { playSound, playTone, setVolume, resumeAudio } from './audio.js';
 import { hashStr } from './noise.js';
 import { ITEMS, ITEM_LIST, EGG, isItem, nameOf, addItemIcons, IT, maxStack } from './items.js';
 import { Survival, HUD_ICONS, FOOD_MAX, AIR_MAX } from './survival.js';
-import { MobManager, MOB_INFO, CREATURES, civOf } from './mobs.js';
+import { MobManager, MOB_INFO, CREATURES, civOf, Mob } from './mobs.js';
 import { High } from './high.js';
 import { Journey, STEPS as JOURNEY_STEPS } from './journey.js';
 import { FX, AfterImages } from './fx.js';
@@ -1151,7 +1151,7 @@ function agentDo(act, o) {
 }
 const agentsFx = (x, y, z, k) => { agentFx(x, y, z, k); if (net.online) net.sendCustom({ t: 'rmfx', a: [+x.toFixed(2), +y.toFixed(2), +z.toFixed(2)], k }); };
 const agents = new Agents({
-  findMob: id => { for (const m of mobs.mobs.values()) if (m.vid === id && m.deadT < 0) return m; return null; },
+  findMob: id => { for (const m of mobs.mobs.values()) if (m.vid === id && m.deadT < 0 && !m.local) return m; return null; },
   mobById: n => mobs.mobs.get(n) || null,
   alive: m => m.deadT < 0 && mobs.mobs.get(m.id) === m,
   player: () => G.player, playerName: () => settings.name || 'Player', mode: () => G.mode,
@@ -2555,12 +2555,22 @@ const cutscene = new Cutscene({
   eye: () => eyePos(new THREE.Vector3()), lookDir: () => lookDir(new THREE.Vector3()),
   begin: () => { agents.hold = true; $('hud').classList.add('cine'); G.mouseL = G.mouseR = false; },
   giftGun: () => cineGun(),
+  worldKey: () => String(G.seed),
+  // Stand-ins for the scene: local copies, so it plays the same for the host, solo, or someone who joined.
+  actor: (vid, x, y, z) => { const m = mobs.add(new Mob('alien', x, y, z, { id: vid === 'rick' ? -901 : -902, vid })); m.local = true; return m; },
+  dropActor: m => mobs.remove(m),
+  hideReal: on => { for (const k of ['rick', 'morty']) { const m = agents.ctx.findMob(k); if (m) m.cineHide = on; } },
   end: () => {
     agents.hold = false; $('hud').classList.remove('cine'); cineGun();
     for (const k of ['rick', 'morty']) if (agents.runs(k)) agents.agents[k].hear('(event)', `${settings.name || 'The player'} just arrived on Junkhalo for the first time. You already introduced yourselves and handed them a spare portal gun.`, false);
   },
 });
-function cineGun() { if (localStorage.getItem('blockhaven_rm_gun')) return; localStorage.setItem('blockhaven_rm_gun', '1'); giveOrDrop({ id: IT.PORTAL_GUN, count: 1 }); toast('You got a Portal Gun! Right-click to shoot a portal. Sneak + right-click picks where it goes.'); }
+function cineGun() {
+  const inv = G.inv; if (inv.count(IT.PORTAL_GUN)) { inv.sel = inv.slots.findIndex(s => s && s.id === IT.PORTAL_GUN) < 9 ? inv.slots.findIndex(s => s && s.id === IT.PORTAL_GUN) : inv.sel; inv.touch(); return; }
+  let i = inv.slots.slice(0, 9).findIndex(s => !s); if (i < 0) i = inv.sel;
+  const old = inv.slots[i]; inv.slots[i] = { id: IT.PORTAL_GUN, count: 1 }; inv.sel = i; inv.touch(); if (old) giveOrDrop(old);
+  toast('You got a Portal Gun! It\'s in your hand. Click to shoot a portal, R to pick where it goes.');
+}
 window.__bh.cutscene = cutscene;
 // Rick's workshop (workshop.js): when nobody's giving them orders, Rick and Morty get on with their work.
 let wsFxT = 0;

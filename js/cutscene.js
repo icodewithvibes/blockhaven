@@ -11,7 +11,7 @@ export class Cutscene {
     this.ctx = ctx; this.active = false; this.pos = new THREE.Vector3(); this.look = new THREE.Vector3();
     this.shot = null; this.waitT = 0;
     const el = this.el = document.createElement('div'); el.id = 'cine';
-    el.innerHTML = '<div class="cineBar top"></div><div class="cineBar bot"></div><div class="cineCard"><div class="cineName"></div><div class="cineSub"></div></div><div class="cineTitle"></div><div class="cineSkip">Space to skip</div>';
+    el.innerHTML = '<div class="cineBar top"></div><div class="cineBar bot"></div><div class="cineCard"><div class="cineName"></div><div class="cineSub"></div></div><div class="cineTitle"></div><div class="cineSkip">Skip ▸ (Esc)</div>';
     document.body.appendChild(el);
     const st = document.createElement('style');
     st.textContent = `
@@ -27,10 +27,15 @@ export class Cutscene {
 #cine .cineSub { margin-top: 6px; font: 600 clamp(13px, 1.8vw, 20px)/1.3 system-ui, sans-serif; color: var(--glow, #b8ff8a); text-shadow: 0 2px 0 #000; }
 #cine .cineTitle { position: absolute; top: 28vh; left: 0; right: 0; text-align: center; font: 900 clamp(34px, 8vw, 96px)/1 system-ui, sans-serif; letter-spacing: 0.18em; color: #c8ff7a; text-shadow: 0 4px 0 #1b3d0a, 0 0 40px #6fff3a; opacity: 0; transition: opacity 0.8s; }
 #cine .cineTitle.show { opacity: 1; }
-#cine .cineSkip { position: absolute; right: 2vw; bottom: 3vh; font: 600 12px system-ui, sans-serif; color: rgba(255,255,255,0.55); }`;
+#cine .cineSkip { position: absolute; right: 2vw; bottom: 3vh; font: 600 13px system-ui, sans-serif; color: rgba(255,255,255,0.7); pointer-events: auto; cursor: pointer; padding: 6px 10px; border: 1px solid rgba(255,255,255,0.3); border-radius: 6px; background: rgba(0,0,0,0.35); }`;
     document.head.appendChild(st);
-    const skip = e => { if (this.active && (e.type !== 'keydown' || e.code === 'Space' || e.code === 'Escape' || e.code === 'Enter')) { this.skipped = true; e.preventDefault && e.code && e.preventDefault(); } };
-    addEventListener('keydown', skip, true); addEventListener('mousedown', skip, true); addEventListener('touchstart', skip, { capture: true, passive: true });
+    const sk = this.q('.cineSkip');
+    sk.addEventListener('click', () => { if (this.active) this.skipped = true; }); sk.addEventListener('touchend', e => { e.preventDefault(); if (this.active) this.skipped = true; });
+    addEventListener('keydown', e => {
+      if (!this.active || e.repeat || performance.now() - this.t0 < 1500) return;
+      if (e.code === 'Escape') { this.skipped = true; return; }
+      if (e.code === 'Space') { e.preventDefault(); if (performance.now() - (this.spaceAt || 0) < 1500) this.skipped = true; else { this.spaceAt = performance.now(); sk.textContent = 'Press Space again to skip'; setTimeout(() => { sk.textContent = 'Skip ▸ (Esc)'; }, 1500); } }
+    }, true);
   }
   q(s) { return this.el.querySelector(s); }
   card(name, sub, glow) {
@@ -62,15 +67,18 @@ export class Cutscene {
   // ---- triggers ----
   maybeStart() {
     const c = this.ctx;
-    if (c.dim() !== 'rick' || !c.playing() || localStorage.getItem(SEEN + 'rm')) { this.waitT = 0; return; }
-    if ((this.waitT += 1 / 60) < 1.2) return;                       // let the landing settle
-    if (!c.findMob('rick') || !c.findMob('morty')) return;          // they need to be here
+    if (c.dim() !== 'rick' || !c.playing() || localStorage.getItem(SEEN + 'rm_' + c.worldKey())) { this.waitT = 0; return; }
+    if ((this.waitT += 1 / 60) < 1.5) return;                       // let the landing settle
+    if (!(c.groundY(0, 4) > 20)) return;                            // the garage yard has loaded
     this.play('rm');
   }
   async play(which) {
     if (this.active) return; const c = this.ctx;
-    localStorage.setItem(SEEN + which, '1');
-    this.active = true; this.skipped = false; c.begin();
+    localStorage.setItem(SEEN + which + '_' + c.worldKey(), '1');
+    this.active = true; this.skipped = false; this.t0 = performance.now(); c.begin();
+    // the cast: stand-ins we fully control, and the real two hidden till it's over
+    const g = (x, z) => c.groundY(x, z) + 1.05;
+    this.cast = { R: c.actor('rick', -2, g(-2, -8), -8), M: c.actor('morty', 2, g(2, -8), -8) }; c.hideReal(true);
     const cam = c.camera(); this.pos.copy(cam.position); this.look.copy(cam.position).add(new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion));
     this.el.classList.add('on'); void this.el.offsetWidth; this.el.classList.add('bars');
     try { if (which === 'rm') await this.rickAndMorty(); }
@@ -78,19 +86,23 @@ export class Cutscene {
     this.card(null); this.title(null); this.el.classList.remove('bars');
     for (const m of this.facing || []) if (m.cmd && m.cmd.kind === 'face') m.cmd = null;
     this.facing = null;
+    // hand back to the real Rick and Morty: they take their stand-ins' places (if we run them), then the copies go
+    if (this.cast) { const { R, M } = this.cast;
+      if (c.runs()) for (const [k, a] of [['rick', R], ['morty', M]]) { const m = c.findMob(k); if (m) { m.pos.copy(a.pos); m.yaw = a.yaw; m.cmd = null; } }
+      c.dropActor(R); c.dropActor(M); c.hideReal(false); this.cast = null; }
     await sleep(500); this.el.classList.remove('on'); this.shot = null; this.active = false;
     c.end(which, this.skipped);
   }
 
   // ---- Rick & Morty's introduction ----
   async rickAndMorty() {
-    const c = this.ctx, R = c.findMob('rick'), M = c.findMob('morty'), me = c.player();
+    const c = this.ctx, { R, M } = this.cast, me = c.player();
     const g = (x, z) => c.groundY(x, z) + 1.05, V = (x, y, z) => new THREE.Vector3(x, y, z);
     const head = m => () => m.pos.clone().add(V(0, 1.55 * (m.scale || 1), 0));
     const toMe = m => { const d = V(me.pos.x - m.pos.x, 0, me.pos.z - m.pos.z); if (d.lengthSq() < 0.01) d.set(0, 0, 1); return d.normalize(); };
     // A close-up from in front of someone (the side the player is on), a little off to one side.
     const front = (m, side, dist = 3.3) => () => { const d = toMe(m); return m.pos.clone().addScaledVector(d, dist).add(V(-d.z * side, 1.8, d.x * side)); };
-    const mine = c.runs(), gy = c.groundY(0, 0);
+    const mine = true, gy = c.groundY(0, 0);
     // their marks: both start out of sight inside the garage; they come out through portals in the yard
     const RX = -1.5, RZ = 4, MX = 3.5, MZ = 5;
     if (mine) for (const [m, x, z] of [[R, -2, -8], [M, 2, -8]]) { m.pos.set(x, g(x, z), z); m.vel.set(0, 0, 0); m.cmd = null; m.stroll = null; }
