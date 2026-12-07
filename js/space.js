@@ -16,11 +16,12 @@ export const PLANETS = {
   moon: { name: 'The Moon', c: new THREE.Vector3(2600, 900, -3200), r: 160, land: true },
   rubra: { name: 'Rubra', c: new THREE.Vector3(-5200, 2400, 3800), r: 260, land: true },
   amora: { name: 'Intercourse Island', c: new THREE.Vector3(-3400, 600, -4200), r: 200, land: true },
+  rick: { name: "Rick's Garage Planet", c: new THREE.Vector3(5600, -900, -1800), r: 180, land: true },
   velorum: { name: 'Velorum (gas giant)', c: new THREE.Vector3(9000, 4200, 9500), r: 900, land: false },
 };
 export const SPACE_Y = H + 60; // fly above this on a planet to leave it
-export const GRAVITY = { earth: 1, moon: 0.3, rubra: 0.62, amora: 0.55, space: 0, domain: 1 };
-export const DIM_NAMES = { earth: 'Earth', space: 'Space', moon: 'The Moon', rubra: 'Rubra', amora: 'Intercourse Island', domain: "Doom's Domain" };
+export const GRAVITY = { earth: 1, moon: 0.3, rubra: 0.62, amora: 0.55, rick: 0.8, space: 0, domain: 1 };
+export const DIM_NAMES = { earth: 'Earth', space: 'Space', moon: 'The Moon', rubra: 'Rubra', amora: 'Intercourse Island', rick: "Rick's Garage Planet", domain: "Doom's Domain" };
 
 // ---------- Zorp's crash site on Earth ----------
 const crashCache = new Map();
@@ -225,7 +226,8 @@ export function planetHeight(world, x, z) {
   else if (dim === 'amora') { // one round island in a warm pink sea
     const k = Math.hypot(x, z) / (62 + n.n2(x / 40, z / 40) * 14 + n.n2(x / 15, z / 15) * 4);
     h = k < 1 ? 33 + (1 - k * k) * 6 + n.n2(x / 30, z / 30) * 2.5 * (1 - k) : 33 - Math.min(12, (k - 1) * 40);
-  } else { // rubra: dunes, plus stepped red mesas
+  } else if (dim === 'rick') h = 34 + n.n2(x / 90, z / 90) * 5 + Math.abs(n.n2(x / 20, z / 20)) * 2 + craterAt(world, x, z) * 0.3;
+  else { // rubra: dunes, plus stepped red mesas
     h = 33 + n.n2(x / 200, z / 200) * 5 + Math.abs(n.n2(x / 26, z / 26)) * 2;
     const m = world.n2.n2(x / 120, z / 120);
     if (m > 0.25) { const top = 44 + Math.floor(n.n2(x / 60, z / 60) * 3) * 3; h += (top - h) * ss(0.25, 0.4, m); }
@@ -242,6 +244,7 @@ export function generatePlanet(world, cx, cz) {
   if (world.dim === 'space') return data;
   if (world.dim === 'domain') return generateDomain(world, cx, cz);
   if (world.dim === 'amora') return generateAmora(world, cx, cz, data);
+  if (world.dim === 'rick') return generateRick(world, cx, cz, data);
   const ox = cx * CS, oz = cz * CS, s = world.seed, moon = world.dim === 'moon';
   const top = moon ? B.MOON_DUST : B.MARS_SAND, rock = moon ? B.MOON_ROCK : B.MARS_ROCK;
   for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
@@ -348,6 +351,68 @@ function stampAmora(world, cx, cz, data) {
   for (let dx = -2; dx <= 2; dx++) for (let dz = -11; dz <= -9; dz++) put(dx, fy + 1, dz, B.STONE_BRICK);
   HEART.forEach((row, i) => [...row].forEach((c, j) => { if (c === 'X') { put(j - 4, fy + 9 - i, -10, B.WOOL_RED); put(j - 4, fy + 9 - i, -11, B.GLOW); } }));
 }
+// ---------- Rick's Garage Planet ----------
+// A grey junkyard world: a garage lab with a workbench, scrap piles everywhere, and a parked flying car.
+function generateRick(world, cx, cz, data) {
+  const ox = cx * CS, oz = cz * CS, s = world.seed;
+  for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
+    const wx = ox + x, wz = oz + z, h = planetHeight(world, wx, wz), patch = world.n2.n2(wx / 18, wz / 18);
+    for (let y = 0; y <= h; y++) {
+      let id = y === 0 ? B.BEDROCK : y === h ? (patch > 0.2 ? B.STONE : B.GRAVEL) : y > h - 3 ? B.GRAVEL : B.STONE;
+      if (id === B.STONE && y < h - 2) { const r = hash3(wx, y, wz, s); if (r < 0.012) id = B.IRON; else if (r < 0.02) id = B.COAL; else if (r < 0.023) id = B.CRYSTAL; }
+      data[(y * CS + z) * CS + x] = id;
+    }
+    const r = hash3(wx, 70, wz, s), d = Math.hypot(wx, wz);
+    if (d > 18 && h + 3 < H) {
+      if (r < 0.02) data[((h + 1) * CS + z) * CS + x] = B.DEAD_BUSH;
+      else if (r > 0.996) { const n = 1 + Math.floor(hash3(wx, 71, wz, s) * 3); for (let i = 1; i <= n; i++) data[((h + i) * CS + z) * CS + x] = i === n ? B.ALIEN_METAL : B.IRON; } // scrap pile
+    }
+  }
+  stampGarage(world, cx, cz, data);
+  return data;
+}
+function stampGarage(world, cx, cz, data) {
+  const ox = cx * CS, oz = cz * CS, R = 16;
+  if (ox > R + 2 || ox + CS < -R - 2 || oz > R + 2 || oz + CS < -R - 2) return;
+  const put = chunkPut(cx, cz, data), fy = 34;
+  // A concrete yard.
+  for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) if (Math.hypot(dx, dz) <= R) { put(dx, fy, dz, B.STONE_BRICK); for (let y = fy + 1; y < fy + 10; y++) put(dx, y, dz, 0); }
+  // The garage: plaster walls, slate roof, the front wide open.
+  for (let dz = -12; dz <= -2; dz++) for (let dx = -7; dx <= 7; dx++) {
+    const wall = dx === -7 || dx === 7 || dz === -12 || dz === -2;
+    put(dx, fy, dz, B.PLANKS);
+    for (let y = fy + 1; y <= fy + 5; y++) put(dx, y, dz, wall && !(dz === -2 && Math.abs(dx) <= 4 && y <= fy + 4) ? (y === fy + 3 && dz !== -2 && Math.abs(dx) !== 7 ? B.WINDOW : B.PLASTER) : 0);
+    put(dx, fy + 6, dz, (dx + dz) % 5 === 0 && !wall ? B.GLOW : B.ROOF_SLATE);
+  }
+  for (let dz = -11; dz <= -3; dz++) { put(-7, fy + 3, dz, dz % 3 === 0 ? B.WINDOW : B.PLASTER); put(7, fy + 3, dz, dz % 3 === 0 ? B.WINDOW : B.PLASTER); }
+  // Workbench wall: crafting table, furnaces, chests, shelves of weird science.
+  [B.CRAFTING_TABLE, B.FURNACE, B.FURNACE, B.CHEST, B.CRAFTING_TABLE, B.BOOKSHELF, B.BOOKSHELF, B.CHEST, B.ALIEN_METAL, B.CRAFTING_TABLE, B.FURNACE].forEach((b, i) => put(-5 + i, fy + 1, -11, b));
+  for (let i = -5; i <= 5; i++) put(i, fy + 2, -11, i % 2 ? B.BOOKSHELF : B.CRYSTAL);
+  for (const [x, z] of [[-6, -6], [6, -6], [-6, -9], [6, -9]]) { put(x, fy + 1, z, B.ALIEN_METAL); put(x, fy + 2, z, B.LANTERN); }
+  // Their ship, parked out front: a silver, rounded flying car. A smooth oval hull of silver panels over a
+  // darker underside, an open top with a raised rim all the way round, two black seats side by side behind a
+  // clear windscreen and dashboard, a cargo deck at the back, headlights up front and twin glowing thrusters
+  // at the tail. Nose points +x.
+  { const sx = 10, sz = 6, inO = (dx, dz, a, b) => (dx * dx) / (a * a) + (dz * dz) / (b * b) <= 1;
+    for (let dx = -6; dx <= 6; dx++) for (let dz = -4; dz <= 4; dz++) {
+      const X = sx + dx, Z = sz + dz;
+      if (inO(dx, dz, 4.2, 2.0)) put(X, fy + 1, Z, B.STONE);                          // dark underside
+      if (inO(dx, dz, 5.6, 3.1)) {
+        put(X, fy + 2, Z, B.ALIEN_METAL);                                           // hull
+        if (!inO(dx, dz, 4.6, 2.1)) put(X, fy + 3, Z, B.ALIEN_METAL);               // the raised rim
+      }
+    }
+    for (let dz = -2; dz <= 2; dz++) put(sx + 3, fy + 4, sz + dz, B.GLASS);        // windscreen, sitting on the rim line
+    for (let dz = -1; dz <= 1; dz++) put(sx + 3, fy + 3, sz + dz, B.GLASS);
+    put(sx + 2, fy + 3, sz, B.ALIEN_METAL); put(sx + 2, fy + 3, sz - 1, B.STONE); put(sx + 2, fy + 3, sz + 1, B.STONE); // dashboard
+    for (const dz of [-1, 1]) { put(sx, fy + 3, sz + dz, B.WOOL_BLACK); put(sx - 1, fy + 3, sz + dz, B.WOOL_BLACK); put(sx - 1, fy + 4, sz + dz, B.WOOL_BLACK); } // two seats
+    put(sx - 3, fy + 3, sz - 1, B.CHEST); put(sx - 3, fy + 3, sz + 1, B.STONE);    // cargo deck
+    for (const dz of [-1, 1]) put(sx + 5, fy + 2, sz + dz, B.GLOW);                // headlights
+    for (const dz of [-1, 1]) { put(sx - 6, fy + 2, sz + dz, B.STONE); put(sx - 7, fy + 2, sz + dz, B.GLOW); } // thrusters
+  }
+  // Scrap piles around the yard.
+  for (const [x, z, n] of [[-12, 4, 3], [-10, 9, 2], [11, -9, 3], [-13, -5, 2], [4, 12, 2]]) for (let i = 1; i <= n; i++) { put(x, fy + i, z, i === n ? B.ALIEN_METAL : B.IRON); put(x + 1, fy + 1, z, B.COBBLE); }
+}
 export function planetSpawn() { return { x: 0.5, y: 36, z: 13.5 }; }
 
 // ---------- the aliens ----------
@@ -384,6 +449,9 @@ export const ALIENS = {
     talk: [['Hello little guy!', 'BLIP! *hands you a pebble* ...blip.'], ['What are you?', 'blip. (Mumu is 400 years old.)']],
     lift: true },
   // The Mwahri of Intercourse Island. They pair up and link pinkies. All day. Very loudly.
+  // Rick and Morty live on their own planet. With a Claude API key they're run by a real Claude agent (js/agents.js).
+  rick: { name: "Rick", title: "Scientist (genius, allegedly)", col: 0, dim: "rick", at: [-2, -6], species: "rm", hi: ["What. I'm busy."], talk: [] },
+  morty: { name: "Morty", title: "Rick's grandson", col: 1, dim: "rick", at: [2, -5], species: "rm", hi: ["Oh, h-hey!"], talk: [] },
   pk0: { name: "Auntie Mwah", title: "Island greeter", col: 0, dim: "amora", at: [0, 8], species: "pinky", lift: true,
     hi: ["Welcome to Intercourse Island, sweetie! Please keep your pinkies to yourself until you've been introduced.", "Oh! A visitor! Don't stare, darling, they're having a moment."],
     talk: [["What is everyone DOING?", "Pinky linking, darling. Two Mwahri hook their little fingers together and... *fans self* ...well. It's the most intimate thing a Mwahri can do. They do it ALL day."],
@@ -433,7 +501,7 @@ export function alienSpots(dim, world, pl) {
   if (dim === 'earth') {
     const c = alienPos(world.seed, world);
     for (const p of pl) if (Math.hypot(p.x - c.x, p.z - c.z) < 90) { const lo = zorpSpot(world); out.push({ type: 'alien', vid: 'zorp', woolIdx: 0, x: lo.x, z: lo.z }); break; }
-  } else for (const [vid, a] of Object.entries(ALIENS)) if (a.dim === dim) out.push({ type: 'alien', vid, woolIdx: a.col, x: a.at[0], y: a.species ? undefined : 34, z: a.at[1] });
+  } else for (const [vid, a] of Object.entries(ALIENS)) if (a.dim === dim) out.push({ type: 'alien', vid, woolIdx: a.col, x: a.at[0], y: a.species === 'pinky' ? undefined : 34, z: a.at[1] });
   return out;
 }
 export function alienProfile(m) { const a = ALIENS[m.vid] || ALIENS.zorp; return { name: a.name, title: a.title, trait: 'alien', h: 0 }; }
@@ -533,6 +601,7 @@ function planetTexture(kind) {
       const cl = noise(x / 5, y / 3, 9); if (cl > 0.62) { const k = Math.min(1, (cl - 0.62) * 4); r += (250 - r) * k; gg += (250 - gg) * k; b += (255 - b) * k; }
     } else if (kind === 'moon') { const v = 120 + n * 80; r = v; gg = v; b = v + 6; if (rnd(x, y, 4) > 0.985) { r = gg = b = 90; } }
     else if (kind === 'rubra') { r = 170 + n * 70; gg = 70 + n * 40; b = 40 + n * 20; }
+    else if (kind === 'rick') { const spot = noise(x / 3, y / 3, 13) > 0.7; r = spot ? 90 : 120 + n * 50; gg = spot ? 220 : 125 + n * 50; b = spot ? 110 : 115 + n * 40; }
     else if (kind === 'amora') { const land = noise(x / 5, y / 5, 11) > 0.62; if (land) { r = 90 + n * 40; gg = 170 + n * 50; b = 90; } else { r = 220 + n * 30; gg = 110 + n * 50; b = 190 + n * 40; } }
     else { const band = Math.sin(y / Hh * 22 + noise(x / 10, y / 3, 5) * 3); r = 150 + band * 40; gg = 110 + band * 30; b = 190 + band * 40; }
     const i = (y * W + x) * 4; d[i] = r; d[i + 1] = gg; d[i + 2] = b; d[i + 3] = 255;
@@ -569,7 +638,7 @@ export class SpaceView {
     // Planets.
     this.sunDir = new THREE.Vector3(-0.5, 0.55, 0.7).normalize();
     this.planets = {};
-    const atmo = { earth: [0.35, 0.6, 1.0], moon: [0.1, 0.1, 0.12], rubra: [0.9, 0.4, 0.2], amora: [1.0, 0.45, 0.8], velorum: [0.6, 0.5, 1.0] };
+    const atmo = { earth: [0.35, 0.6, 1.0], moon: [0.1, 0.1, 0.12], rubra: [0.9, 0.4, 0.2], amora: [1.0, 0.45, 0.8], rick: [0.4, 1.0, 0.5], velorum: [0.6, 0.5, 1.0] };
     for (const [k, P] of Object.entries(PLANETS)) {
       const mat = new THREE.ShaderMaterial({ uniforms: { map: { value: planetTexture(k) }, sunDir: { value: this.sunDir.clone() }, atmo: { value: new THREE.Vector3(...atmo[k]) }, spin: { value: 0 } }, vertexShader: PLANET_VS, fragmentShader: PLANET_FS });
       const m = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), mat); m.scale.setScalar(P.r); m.position.copy(P.c); m.frustumCulled = false;
@@ -582,7 +651,7 @@ export class SpaceView {
   // dim: 'earth' | 'space' | 'moon' | 'rubra'. alt: 0..1 how far up the Earth sky the player is.
   update(dt, camera, dim, o = {}) {
     this.t += dt;
-    const cam = camera.position, inSpace = dim === 'space', onPlanet = dim === 'moon' || dim === 'rubra' || dim === 'amora';
+    const cam = camera.position, inSpace = dim === 'space', onPlanet = !!PLANETS[dim] && dim !== 'earth';
     const starK = inSpace || onPlanet ? 1 : 0; this.stars.scale.setScalar(Math.min(1, camera.far * 0.95 / 9000));
     this.stars.visible = starK > 0.01; this.stars.position.copy(cam); this.starMat.opacity = starK;
     this.dust.visible = inSpace;

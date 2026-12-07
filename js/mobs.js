@@ -607,9 +607,36 @@ function pinkyModel(look) {
     armL: { p: [3.6, 10.5, 0], b: arm(1) }, armR: { p: [-3.6, 10.5, 0], b: arm(-1) },
   };
 }
+// Rick and Morty: blocky humanoids. Rick is tall with spiky blue-grey hair, a unibrow and a long lab coat;
+// Morty is shorter, in a yellow tee and blue jeans.
+function rmModel(who) {
+  const rick = who === 'rick', S = rick ? 1 : 0.84, k = v => v * S;
+  const skin = '#f2d2b4', hair = rick ? '#a6d4ec' : '#6a4224', shirt = rick ? '#86bcdc' : '#f3dc46', pants = rick ? '#7a5a3a' : '#3c5c9a', shoe = rick ? '#3a2a20' : '#f0f0f0', coat = '#f2f2f2';
+  const L = k(12), Bh = k(12), legB = [[-2, -L, -2, 4, L, 4, pants], [-2.15, -L - 0.05, -2.15, 4.3, 1.6, 4.4, shoe]];
+  const body = [[-4, 0, -2, 8, Bh, 4, shirt]];
+  if (rick) body.push([-4.35, -4.5, -2.35, 8.7, Bh + 4.8, 0.6, coat], [-4.35, -4.5, -2.35, 0.6, Bh + 4.8, 4.7, coat], [3.75, -4.5, -2.35, 0.6, Bh + 4.8, 4.7, coat],
+    [-4.35, -4.5, 1.75, 2.3, Bh + 4.8, 0.6, coat], [2.05, -4.5, 1.75, 2.3, Bh + 4.8, 0.6, coat], [-1.6, Bh - 2.5, 2.02, 3.2, 0.4, 0.1, '#5a8aaa']);
+  else body.push([-1.2, Bh - 1, 2.02, 2.4, 0.6, 0.1, '#e8c830']);
+  const armLen = k(12), arm = rick ? [[-2, -armLen, -2, 4, armLen, 4, coat], [-1.8, -armLen - 1.4, -1.8, 3.6, 2.4, 3.6, skin]] : [[-2, -4, -2, 4, 4, 4, shirt], [-1.8, -armLen, -1.8, 3.6, armLen - 4, 3.6, skin]];
+  const eyeW = rick ? '#ffffff' : '#ffffff', face = [[-4, 0, -4, 8, 8, 8, skin],
+    [-3.2, 3.2, 4.0, 2.6, rick ? 1.6 : 2.2, 0.2, eyeW], [0.6, 3.2, 4.0, 2.6, rick ? 1.6 : 2.2, 0.2, eyeW],
+    [-2.2, 3.6, 4.1, 0.8, 0.9, 0.12, '#111'], [1.4, 3.6, 4.1, 0.8, 0.9, 0.12, '#111'],
+    [-0.4, 1.9, 4.0, 0.8, 1.2, 0.4, '#e6bc9a'], [-1.6, 0.9, 4.05, 3.2, 0.45, 0.12, '#7a3a3a']];
+  if (rick) face.push([-3.4, 5.0, 4.05, 6.8, 0.7, 0.15, '#7aa4bc'], [-0.6, 0.3, 4.05, 1.4, 0.7, 0.12, '#b8d8a0'], // the unibrow, and a bit of drool
+    [-4.35, 6.5, -4.35, 8.7, 2, 8.7, hair], [-3.2, 8.4, -3.5, 2.2, 2.6, 2.2, hair], [1, 8.4, -3.5, 2.2, 2.6, 2.2, hair], [-1.1, 8.4, -1.6, 2.2, 3.4, 2.2, hair],
+    [-4.6, 3.5, -4.6, 9.2, 5, 0.9, hair], [-4.7, 3, -3.5, 0.7, 4.5, 5, hair], [4.0, 3, -3.5, 0.7, 4.5, 5, hair], [-3, 4.5, -5.4, 2, 3, 1, hair], [1, 4.5, -5.4, 2, 3, 1, hair]);
+  else face.push([-4.35, 6.4, -4.35, 8.7, 2.3, 8.7, hair], [-4.45, 2, -4.6, 8.9, 6.5, 0.9, hair], [-4.6, 4, -4, 0.7, 4, 6, hair], [3.9, 4, -4, 0.7, 4, 6, hair], [-4.35, 6.2, 3.6, 8.7, 0.9, 0.9, hair]);
+  return {
+    legL: { p: [2, L, 0], b: legB }, legR: { p: [-2, L, 0], b: legB },
+    body: { p: [0, L, 0], b: body },
+    head: { p: [0, L + Bh, 0], b: face },
+    armL: { p: [6, L + Bh - 2, 0], b: arm.map(b => [b[0], b[1] + 2, b[2], b[3], b[4], b[5], b[6]]) },
+    armR: { p: [-6, L + Bh - 2, 0], b: arm.map(b => [b[0], b[1] + 2, b[2], b[3], b[4], b[5], b[6]]) },
+  };
+}
 function buildModel(type, woolIdx, look) {
   const wool = look || (WOOL_COLORS[woolIdx || 0] || WOOL_COLORS[0])[0];
-  const d = look && look.pinky ? pinkyModel(look) : defs(type, wool, woolIdx || 0);
+  const d = look && look.rm ? rmModel(look.rm) : look && look.pinky ? pinkyModel(look) : defs(type, wool, woolIdx || 0);
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, map: type === 'alien' ? null : type === 'villager' ? clothTex : furTex }); // people get woven cloth, not fur
   const root = new THREE.Group(), inner = new THREE.Group();
   inner.scale.setScalar(PXM); root.add(inner);
@@ -664,7 +691,7 @@ export class Mob {
       const v = (hashS(this.vid || String(this.id)) >>> 3) % 8;
       look = { look: VILLAGER_LOOKS[this.prof] || VILLAGER_LOOKS.farmer, skin: SKINS[sk % SKINS.length], kid: this.kid, civ: this.civ, prof: this.prof, v };
     }
-    if (type === 'alien') { this.vid = o.vid || 'alien'; this.pinky = /^pk\d/.test(this.vid); look = this.pinky ? { alienCol: this.woolIdx % 3, pinky: true } : { alienCol: this.woolIdx % 5 }; }
+    if (type === 'alien') { this.vid = o.vid || 'alien'; this.pinky = /^pk\d/.test(this.vid); this.rm = this.vid === 'rick' || this.vid === 'morty' ? this.vid : null; look = this.rm ? { rm: this.rm } : this.pinky ? { alienCol: this.woolIdx % 3, pinky: true } : { alienCol: this.woolIdx % 5 }; }
     const m = buildModel(type, this.woolIdx, look);
     Object.assign(this, { root: m.root, inner: m.inner, parts: m.parts, mat: m.mat });
     this.pos = new THREE.Vector3(x, y, z); this.vel = new THREE.Vector3(); this.target = this.pos.clone();
@@ -888,6 +915,7 @@ export class MobManager {
     const info = m.info;
     if (info.hostile) return this.thinkHostile(m, dt, world, players);
     if (m.type === 'villager') { const r = this.thinkVillager(m, dt, world, players); this.villagerDoors(m, world, r, players); return r; }
+    if (m.type === 'alien' && m.rm) return this.thinkAgent(m, dt, world, players);
     if (m.type === 'alien') return m.pinky ? this.thinkPinky(m, dt, world, players) : this.thinkAlien(m, dt, world, players);
     if (info.swim) return this.thinkFish(m, dt, world, players);
     if (m.type === 'parrot') return this.thinkParrot(m, dt, world, players);
@@ -1861,6 +1889,32 @@ export class MobManager {
     return { wantX, wantZ, speed };
   }
 
+  // ----- Rick and Morty: a Claude agent (js/agents.js) sets m.cmd and this walks it out -----
+  thinkAgent(m, dt, world, players) {
+    m.talkT = Math.max(0, (m.talkT || 0) - dt);
+    let near = null, nd = 1e9;
+    for (const p of players) { const d = p.pos.distanceTo(m.pos); if (d < nd) { nd = d; near = p; } }
+    const face = (tx, tz, k = 4) => { m.yaw += wrap(Math.atan2(tx - m.pos.x, tz - m.pos.z) - m.yaw) * Math.min(1, dt * k); };
+    let wantX = 0, wantZ = 0, speed = 2.4;
+    const c = m.cmd;
+    if (c && !c.done) {
+      c.t = (c.t || 0) + dt;
+      if (c.kind === 'walk' || c.kind === 'follow') {
+        let tx = c.x, tz = c.z, stop = c.stop ?? 0.8;
+        if (c.kind === 'follow') { const e = c.target(); if (!e) c.done = 'target is gone'; else { tx = e.pos.x; tz = e.pos.z; stop = 2.2; } if (c.t > c.dur) c.done = 'done following'; }
+        if (!c.done) {
+          const dx = tx - m.pos.x, dz = tz - m.pos.z, d = Math.hypot(dx, dz);
+          if (d < stop) { if (c.kind === 'walk') c.done = 'arrived'; else face(tx, tz, 4); }
+          else { face(tx, tz, 7); wantX = dx / d; wantZ = dz / d; if (c.run) speed *= 1.7; }
+          if ((m.stuckT || 0) > 1.6) { m.stuckT = 0; m.hopFails = 0; if (c.kind === 'walk') c.done = 'stuck (something is in the way)'; }
+          if (c.kind === 'walk' && c.t > 30) c.done = 'gave up, too far';
+        }
+      } else if (c.kind === 'face') { face(c.x, c.z, 8); if (c.t > 0.5) c.done = 'ok'; }
+    } else if (near && nd < 10) face(near.pos.x, near.pos.z, 2);
+    m.lookAt = near && nd < 10 ? near : null;
+    return { wantX, wantZ, speed };
+  }
+
   // ----- the Mwahri: pairs who stand face to face with their pinkies hooked, all day, moaning about it -----
   pinkyMate(m) {
     if (m.mateM && m.mateM.deadT < 0 && this.mobs.get(m.mateM.id) === m.mateM) return m.mateM;
@@ -2325,7 +2379,8 @@ export class MobManager {
       else if (m.state === 'wave' || m.netState === 20) { P.armR.rotation.x = -2.8; P.armR.rotation.z = -0.35 + Math.sin(m.age * 12) * 0.4; P.head.rotation.z = 0.1; }
       else if (m.glare) { P.armL.rotation.x = P.armR.rotation.x = -1.25; P.armL.rotation.z = -0.75; P.armR.rotation.z = 0.75; P.head.rotation.x -= 0.12; } // arms folded
     } else if (m.type === 'alien') {
-      if (m.pinky) this.animPinky(m, P, dt); else this.animSmoker(m, P, dt);
+      if (m.rm) { if (m.talkT > 0) P.head.rotation.x += Math.sin(m.age * 9) * 0.04; if (m.rm === 'morty' && m.speedVis < 0.3) P.armL.rotation.z = 0.12 + Math.sin(m.age * 7) * 0.03; } // Morty fidgets
+      else if (m.pinky) this.animPinky(m, P, dt); else this.animSmoker(m, P, dt);
       if (m.talkT > 0) P.head.rotation.x += Math.sin(m.age * 6) * 0.05;
       if (m.react) this.animReact(m, P, dt);
     }

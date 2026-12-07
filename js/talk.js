@@ -374,6 +374,8 @@ export class Talk {
   // how they feel about you (did you help them? hit them?) and what they can see (your gear, your health,
   // the time of day). Lines rotate so the same person doesn't repeat themselves.
   chatter(m) {
+    if (m.rm) return null; // Rick and Morty speak for themselves (js/agents.js)
+    if (m.pinky) return this.pick(['mmm~ hi~', '*waves with the free hand*', 'shh, we\'re linking~', 'welcome to the island, sweetie~']);
     if (m.type === 'alien') return this.pick(['*vibing*', 'ayy, demon!', 'stay chill', '*exhales a tiny smoke ring*', 'welcome to the lounge', 'you want a hit? just ask, demon']);
     const pr = this.profile(m), q = this.questOf(m), P = this.ctx.playerInfo ? this.ctx.playerInfo() : {};
     const civ = pr.civ, now = performance.now();

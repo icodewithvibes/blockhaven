@@ -26,6 +26,7 @@ import { Ambient } from './ambient.js';
 import { Pad, glyph } from './gamepad.js';
 import { Touch } from './touch.js';
 import { Emotes } from './emotes.js';
+import { Agents } from './agents.js';
 import { chestLoot, doomPos, ITEM_DOOM_SHARD, structuresIn, villagePlan, inVillage } from './structures.js';
 import { hash3 } from './noise.js';
 import { Talk } from './talk.js';
@@ -932,7 +933,7 @@ const pad = new Pad({
   toast: m => toast(m),
   hasMouseLock: () => document.pointerLockElement === canvas,
   activated: () => { if (G.state === 'playing' && isNoScreen()) $('clickToPlay').classList.add('hidden'); },
-  playing: () => G.state === 'playing' && isNoScreen() && !talk.open && !emotes.open,
+  playing: () => G.state === 'playing' && isNoScreen() && !talk.open && !emotes.open && !agents.chatOpen,
   // the menu the pad drives: a villager conversation, else whichever screen is open (not the loading screen)
   menuRoot: () => talk.open ? $('talk') : emotes.open ? $('emoteWheel') : document.querySelector('.screen:not(.hidden):not(#scrLoading)'),
   closeInv: () => { closeInventory(false); $('clickToPlay').classList.add('hidden'); },
@@ -973,9 +974,44 @@ const emotes = new Emotes({
   summon: () => { if (!ufos.summon()) toast('...nothing answers. Try again in a moment.'); },
 });
 
+// Rick and Morty: each is run by its own Claude agent when a key is set (js/agents.js).
+const agentsV = new THREE.Vector3();
+function agentFx(x, y, z, kind) {
+  const C = { sparks: [1, 0.9, 0.4], smoke: [0.55, 0.55, 0.55], portal: [0.35, 1, 0.45], boom: [1, 0.55, 0.2], lightning: [0.7, 0.85, 1], heal: [1, 0.4, 0.6] }[kind] || [1, 1, 1];
+  if (kind === 'portal') for (let i = 0; i < 36; i++) { const a = i / 36 * Math.PI * 2; fx.emit({ x: x + Math.cos(a) * 1.1, y: y + 1 + Math.sin(a) * 1.1, z, vx: -Math.cos(a) * 0.6, vy: -Math.sin(a) * 0.6, vz: 0, life: 0.9, color: C, grav: 0, drag: 0, glow: true }); }
+  else if (kind === 'lightning') { for (let i = 0; i < 40; i++) fx.emit({ x: x + (Math.random() - 0.5) * 0.4, y: y + i * 0.35, z: z + (Math.random() - 0.5) * 0.4, vx: 0, vy: 0, vz: 0, life: 0.35, color: C, grav: 0, drag: 0, glow: true }); fx.flash = Math.max(fx.flash || 0, 0.4); playTone(90, 0.4, 'sawtooth', 0.06); }
+  else fx.burst(x, y, z, C, kind === 'boom' ? 40 : 18, kind === 'boom' ? 7 : 3, { glow: kind !== 'smoke', grav: kind === 'smoke' ? -1 : 2, life: kind === 'smoke' ? 1.6 : 0.7 });
+  if (kind === 'boom') { playTone(70, 0.5, 'sawtooth', 0.08); powerCtx.shake(0.3); } else if (kind !== 'lightning') playTone(kind === 'portal' ? 420 : 900, 0.15, 'sine', 0.04);
+}
+const agents = new Agents({
+  findMob: id => { for (const m of mobs.mobs.values()) if (m.vid === id && m.deadT < 0) return m; return null; },
+  mobById: n => mobs.mobs.get(n) || null,
+  alive: m => m.deadT < 0 && mobs.mobs.get(m.id) === m,
+  player: () => G.player, playerName: () => settings.name || 'Player', mode: () => G.mode,
+  onPlanet: () => G.dim === 'rick', playerHere: () => G.dim === 'rick' && G.state === 'playing', paused: () => G.state !== 'playing',
+  isAuthority: () => !net.online || net.role === 'host',
+  creaturesNear: (pos, r) => [...mobs.mobs.values()].filter(m => !m.rm && m.deadT < 0 && m.pos.distanceTo(pos) < r).slice(0, 10),
+  groundY: (x, z) => G.world.heightAt(Math.floor(x), Math.floor(z)),
+  setBlock: (x, y, z, id) => { G.world.setBlock(x, y, z, id); net.sendBlock(x, y, z, id); },
+  spawn: (kind, x, y, z) => mobs.spawn(kind, x, y, z),
+  hurtMob: (m, dmg, from) => mobs.hurt(m, dmg, from, 5),
+  give: (id, n) => giveOrDrop({ id, count: n }),
+  heal: n => { G.player.health = Math.min(20, (G.player.health ?? 20) + n); renderHearts(true); },
+  launch: v => { G.player.vel.y = v; },
+  sendPlayer: d => {
+    if (d === 'earth') return returnEarth();
+    if (d === 'garage') { G.player.pos.set(0.5, G.world.heightAt(0, 3) + 1.05, 3.5); G.player.vel.set(0, 0, 0); agentFx(0.5, G.player.pos.y, 3.5, 'portal'); return; }
+    if (switchDim(d, agentsV.set(0.5, 60, 13.5).clone(), { ground: true, msg: 'Through the portal…' })) setTimeout(() => toast('You stumble out of a green portal on ' + DIM_NAMES[d] + '.'), 1500);
+  },
+  portalFx: (x, y, z) => agentFx(x, y, z, 'portal'), fxAt: agentFx,
+  say: (m, t) => say(m, t), toast, tone: (f, d, t, v) => playTone(f, d, t, v),
+  releasePointer: () => { if (document.pointerLockElement) { G.expectUnlock = true; document.exitPointerLock(); } },
+  relock: () => { if (G.state === 'playing') lockPointer(); },
+});
+
 const tc = new Touch({
   padActive: () => pad.active,
-  playing: () => G.state === 'playing' && isNoScreen() && !talk.open && !emotes.open,
+  playing: () => G.state === 'playing' && isNoScreen() && !talk.open && !emotes.open && !agents.chatOpen,
   player: () => G.player, sens: () => settings.sens, invertY: () => settings.invertY,
   setBreak: v => { G.mouseL = v; if (v) G.breakCD = 0; },
   setPlace: v => { G.mouseR = v; if (v) G.placeCD = 0; },
@@ -1012,7 +1048,7 @@ function lockPointer() {
   } catch { plain(); }
 }
 $('clickToPlay').addEventListener('click', () => { $('clickToPlay').classList.add('hidden'); lockPointer(); });
-canvas.addEventListener('click', () => { if (G.state === 'playing' && !document.pointerLockElement && isNoScreen() && !talk.open) lockPointer(); });
+canvas.addEventListener('click', () => { if (G.state === 'playing' && !document.pointerLockElement && isNoScreen() && !talk.open && !agents.chatOpen) lockPointer(); });
 
 document.addEventListener('pointerlockchange', () => {
   const locked = document.pointerLockElement === canvas;
@@ -1921,6 +1957,7 @@ function frame(now) {
     updateRemotes(dt); friends.update(dt); minimap.update(dt);
     const dts = dt * (G.timeScale || 1);
     mobs.update(dts, camera.position);
+    agents.update(dt);
     bosses.update(dts); rift.update(dt);
     watchers.update(dt, camera, dayAmount() < 0.2 && G.state === 'playing' && G.dim === 'earth');
     nightLife.update(dt, camera, dayAmount(), G.state === 'playing' && G.dim === 'earth' && !G.player.headInWater);
@@ -2164,8 +2201,9 @@ const friends = new Friends({
 window.__friends = friends;
 const minimap = new Minimap({ world: () => G.world, player: () => G.player, remotes: () => G.remotes, playing: () => G.state === 'playing' && !!G.world, dim: () => G.dim, color: id => friends.color(id) });
 window.__minimap = minimap;
-function talkTo(m) { if (talk.open || G.state !== 'playing') return; G.mouseL = G.mouseR = false; talk.talk(m); }
+function talkTo(m) { if (talk.open || G.state !== 'playing') return; if (m.rm) { G.mouseL = G.mouseR = false; agents.openChat(m.rm); return; } G.mouseL = G.mouseR = false; talk.talk(m); }
 function npcHurt(m) {
+  if (m.rm) { agents.hurt(m); return; }
   if (m.pinky) say(m, pick(['OW! Not the pinky!', 'Violence?! On the island of LOVE?!', '*gasps* I will never link with YOU.', 'Rude! We were having a moment!']));
   else if (m.type === 'alien') say(m, pick(['ow. demon. rude.', 'whoa whoa whoa, chill', '*coughs* not cool, demon', 'violence is so not the word']));
   else { talk.bump(m, -2); say(m, talk.hurtLine(m)); }
@@ -2191,7 +2229,7 @@ let chatT = 1;
 function chatter(dt) {
   chatT -= dt; if (chatT > 0 || G.state !== 'playing' || talk.open) return; chatT = 0.8;
   const p = G.player.pos; let best = null, bd = 1e9;
-  for (const m of mobs.mobs.values()) if (m.info.npc && m.deadT < 0) { const d = m.pos.distanceTo(p); if (d < bd) { bd = d; best = m; } }
+  for (const m of mobs.mobs.values()) if (m.info.npc && m.deadT < 0 && !m.rm) { const d = m.pos.distanceTo(p); if (d < bd) { bd = d; best = m; } }
   if (!best || bd > (best.type === 'alien' ? 11 : 6.5) || (best.chatCD || 0) > performance.now()) return;
   best.chatCD = performance.now() + (best.type === 'alien' ? 25000 : 14000 + Math.random() * 12000);
   say(best, best.vid === 'zorp' ? 'whats the word my demon' : talk.chatter(best));
@@ -2220,7 +2258,7 @@ const ufos = new Ufos(scene, {
   give: (id, n) => giveOrDrop({ id, count: n }), hurt: (n, from) => hurtLocal(n, from, 3), fovKick: n => { G.fovKick = Math.max(G.fovKick, n); },
   keyLabel: () => (tc.active ? 'Tap here' : pad.active ? '△' : 'H'),
 });
-const spaceBlack = new THREE.Color(0x020308), rubraSky = new THREE.Color(0x2a0e08), moonFog = new THREE.Color(0x07070a), domainSky = new THREE.Color(0x06100a), amoraSky = new THREE.Color(0xe07ab8);
+const spaceBlack = new THREE.Color(0x020308), rubraSky = new THREE.Color(0x2a0e08), moonFog = new THREE.Color(0x07070a), domainSky = new THREE.Color(0x06100a), amoraSky = new THREE.Color(0xe07ab8), rickSky = new THREE.Color(0x4f8f7a);
 function fadeFlash() { const f = $('fade'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go'); }
 function switchDim(dim, pos, o = {}) {
   if (net.online) { if (!G.netSpaceWarn) { G.netSpaceWarn = true; toast('Space travel is single-player only for now.'); } return false; }
@@ -2272,7 +2310,7 @@ function checkSpace(dt) {
         G.player.yaw = 0; G.player.pitch = 0;
         const q = talk.state.quests['story:Reach the Moon'];
         setTimeout(() => {
-          toast(k === 'moon' ? 'You landed on the Moon! Gravity is low here. Go say hi in the dome.' : k === 'amora' ? 'Welcome to Intercourse Island! 💕 Home of the Mwahri. Be respectful, they are linking.' : 'You landed on Rubra, the red planet.');
+          toast(k === 'moon' ? 'You landed on the Moon! Gravity is low here. Go say hi in the dome.' : k === 'rick' ? "Rick's Garage Planet. Click Rick or Morty to talk to them." : k === 'amora' ? 'Welcome to Intercourse Island! 💕 Home of the Mwahri. Be respectful, they are linking.' : 'You landed on Rubra, the red planet.');
           if (k === 'moon' && q && q.state === 'active') { q.state = 'done'; setTimeout(() => { toast('Quest complete: Reach the Moon!'); questSound(true); }, 2800); }
         }, 1500);
       }
@@ -2323,7 +2361,7 @@ function reentry(dt) {
 function spaceSky(dt) {
   const p = G.player, sh = mats.shared;
   sh.uCloudOn.value = 0;
-  const col = G.dim === 'amora' ? amoraSky : G.dim === 'rubra' ? rubraSky : G.dim === 'moon' ? moonFog : G.dim === 'domain' ? domainSky : spaceBlack;
+  const col = G.dim === 'rick' ? rickSky : G.dim === 'amora' ? amoraSky : G.dim === 'rubra' ? rubraSky : G.dim === 'moon' ? moonFog : G.dim === 'domain' ? domainSky : spaceBlack;
   scene.background.copy(col); scene.fog.color.copy(col); sh.uFogColor.value.copy(col);
   sh.uDay.value = G.dim === 'rubra' ? 0.85 : 1; skyT += dt;
   if (G.dim === 'space') sunDirV.copy(spaceView.sunDir); else sunDirV.set(0.55, 0.75, -0.4).normalize();
@@ -2358,5 +2396,5 @@ function updateSpaceHud() {
 
 // ---------------- Boot ----------------
 applySettings();
-window.__bh.pad = pad; window.__bh.emotes = emotes; window.__bh.tc = tc; window.__bh.setSkin = (c, slim) => setMySkin(c, !!slim, false); window.__bh.powers = powers; window.__bh.bosses = bosses; window.__bh.watchers = watchers; window.__bh.sky = sky; window.__bh.lootChest = lootChest; window.__bh.mobs = mobs; window.__bh.fx = fx; window.__bh.localModel = localModel; window.__bh.openInventory = openInventory; window.__bh.surv = surv; window.__bh.talk = talk; window.__bh.talkTo = m => talkTo(m); window.__bh.switchDim = switchDim; window.__bh.spaceView = spaceView; window.__bh.ufos = ufos; window.__bh.craftGrid = craftGrid; window.__bh.setMask = setMask; window.__bh.doomBolt = doomBolt; window.__bh.rift = rift; window.__bh.useAltar = useAltar; window.__bh.clickSlot = (k, b, sh) => { clickSlot(k, b, sh); G.inv.touch(); renderInventory(); };
+window.__bh.agents = agents; window.__bh.pad = pad; window.__bh.emotes = emotes; window.__bh.tc = tc; window.__bh.setSkin = (c, slim) => setMySkin(c, !!slim, false); window.__bh.powers = powers; window.__bh.bosses = bosses; window.__bh.watchers = watchers; window.__bh.sky = sky; window.__bh.lootChest = lootChest; window.__bh.mobs = mobs; window.__bh.fx = fx; window.__bh.localModel = localModel; window.__bh.openInventory = openInventory; window.__bh.surv = surv; window.__bh.talk = talk; window.__bh.talkTo = m => talkTo(m); window.__bh.switchDim = switchDim; window.__bh.spaceView = spaceView; window.__bh.ufos = ufos; window.__bh.craftGrid = craftGrid; window.__bh.setMask = setMask; window.__bh.doomBolt = doomBolt; window.__bh.rift = rift; window.__bh.useAltar = useAltar; window.__bh.clickSlot = (k, b, sh) => { clickSlot(k, b, sh); G.inv.touch(); renderInventory(); };
 initSkin().then(() => { refreshTitle(); refreshPowerUI(); showScreen('scrTitle'); requestAnimationFrame(frame); });
