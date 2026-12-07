@@ -38,7 +38,7 @@ for (const [id, name, kind, mob, colors] of defs) ITEMS[id] = { id, name, kind, 
 export const IT = {
   STICK: 120, COAL: 121, IRON_INGOT: 122, GOLD_INGOT: 123, DIAMOND: 124, SEEDS: 125, WHEAT: 126, GLOOM_DUST: 127, STRING: 128,
   APPLE: 130, BREAD: 131, RAW_MEAT: 132, COOKED_MEAT: 133, GOLDEN_APPLE: 134, SPACE_SNACK: 135, MOON_CHEESE: 136, BERRIES: 137,
-  STAR_CHART: 138, ROCKET_FUEL: 139,
+  STAR_CHART: 138, ROCKET_FUEL: 139, PORTAL_GUN: 191,
   // Each animal drops its own meat (raw id, cooked id = raw + 1).
   RAW_CHICKEN: 170, COOKED_CHICKEN: 171, RAW_PORK: 172, COOKED_PORK: 173, RAW_YAK: 174, YAK_STEAK: 175, RAW_MUTTON: 176, COOKED_MUTTON: 177,
   RAW_RABBIT: 178, COOKED_RABBIT: 179, RAW_VENISON: 180, COOKED_VENISON: 181, RAW_CAMEL: 182, COOKED_CAMEL: 183, RAW_FISH: 184, COOKED_FISH: 185,
@@ -54,6 +54,8 @@ const MAT = [
   [IT.ROCKET_FUEL, 'Rocket Fuel', 'can', ['#ff7a2a', '#7a7a80']],
 ];
 for (const [id, name, shape, colors] of MAT) ITEMS[id] = { id, name, kind: 'mat', shape, colors, stack: 64 };
+// Rick's portal gun (from Rick or Morty): use it to shoot portals, sneak + use to pick where they go.
+ITEMS[IT.PORTAL_GUN] = { id: IT.PORTAL_GUN, name: 'Portal Gun', kind: 'mat', shape: 'portalgun', colors: ['#dfe4e6', '#8dff3a'], stack: 1 };
 // food: hunger points restored and saturation
 const FOOD = [
   [IT.APPLE, 'Apple', 'apple', ['#e23a2a', '#7a1a10'], 4, 2.4], [IT.BREAD, 'Bread', 'bread', ['#c88a3a', '#8a5a1a'], 5, 6],
@@ -145,6 +147,11 @@ function drawItem(g, it) {
     case 'sword': line(5, 10, 12, 3, c0, c1); P(13, 2, c0); line(3, 9, 6, 12, '#4a3a2a'); line(2, 13, 4, 11, wood, woodD); P(2, 14, '#c8a040'); break;
     case 'hoe': line(3, 13, 10, 6, wood, woodD); line(8, 3, 12, 3, c0); line(8, 4, 10, 4, c1); P(12, 4, c1); line(10, 4, 11, 5, wood); break;
     case 'stick': line(4, 12, 11, 3, c0, c1); break;
+    case 'portalgun': { // body pointing up-right, handle down-left, green tube on top
+      for (let i = 0; i < 9; i++) for (let w = 0; w < 3; w++) P(4 + i + w, 11 - i + w, i > 6 ? '#6d7478' : w === 2 ? '#a8b0b4' : c0);
+      line(5, 12, 3, 14, '#6d7478'); line(6, 13, 4, 15, '#4a5054');
+      line(5, 8, 10, 3, c1); line(6, 8, 11, 3, '#c8ff8a'); P(4, 9, '#6d7478'); P(11, 2, '#6d7478');
+      P(14, 3, c1); P(15, 2, '#c8ff8a'); P(8, 12, '#c23a2a'); break; }
     case 'lump': disc(8, 8, 4, c0, c1); P(6, 6, '#7a7a84'); P(9, 9, '#7a7a84'); P(7, 10, '#111'); break;
     case 'ingot': for (let y = 6; y < 11; y++) for (let x = 3; x < 13; x++) if (x - 3 >= (10 - y) * 0.5 && 12 - x >= (10 - y) * 0.5) P(x, y, y === 6 ? '#ffffff' : y === 10 ? c1 : c0); break;
     case 'gem': for (let y = 3; y < 13; y++) for (let x = 3; x < 13; x++) if (Math.abs(x - 7.5) + Math.abs(y - 7.5) < 5.5) P(x, y, x < 7 && y < 8 ? '#ffffff' : x + y > 16 ? c1 : c0); P(6, 5, '#ffffff'); break;

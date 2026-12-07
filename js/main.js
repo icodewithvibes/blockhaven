@@ -27,6 +27,7 @@ import { Pad, glyph } from './gamepad.js';
 import { Touch } from './touch.js';
 import { Emotes } from './emotes.js';
 import { Agents } from './agents.js';
+import { PortalGun } from './portalgun.js';
 import { chestLoot, doomPos, ITEM_DOOM_SHARD, structuresIn, villagePlan, inVillage, homeVillagePos } from './structures.js';
 import { hash3 } from './noise.js';
 import { Talk } from './talk.js';
@@ -561,6 +562,7 @@ function onCustom(m, from) {
     case 'rmfx': if (here && Array.isArray(m.a)) agentFx(+m.a[0], +m.a[1], +m.a[2], String(m.k)); return true;
     case 'rmdo': if (m.to === net.myId) { agentDo(m.act, m.o || {}); return false; } return true;
     case 'rmhand': agents.onHand(m); return true;
+    case 'pgun': pgun.onNet(m, from); return true;
     // A friend's Rick / Morty thinking goes through the host's connection to Claude (schools block it), just between those two.
     case 'rmcall': if (host) agents.onCall(m, from); return false;
     case 'rmres': agents.onRes(m); return false;
@@ -956,6 +958,7 @@ function updateInteraction(dt) {
     G.placeCD = 0.25;
     const s = G.inv.selected(), id = s ? s.id : 0;
     if (mobFirst && mh.mob.info.npc) { talkTo(mh.mob); G.placeCD = 0.5; return; }
+    if (id === IT.PORTAL_GUN) { pgun.fire(G.player.sneak); G.placeCD = 0.45; swing(); return; }
     if (hit && !mobFirst && hit.id === B.CRAFTING_TABLE) { openInventory(3); G.placeCD = 0.4; return; }
     if (hit && !mobFirst && hit.id === B.FURNACE) { openInventory(3, 'furnace'); G.placeCD = 0.4; return; }
     if (hit && !mobFirst && ITEMS[id] && ITEMS[id].tool === 'hoe' && (hit.id === B.GRASS || hit.id === B.DIRT || hit.id === B.DRY_GRASS || hit.id === B.LUSH_GRASS || hit.id === B.SWAMP_GRASS || hit.id === B.PATH) && !SOLID[G.world.getBlock(hit.x, hit.y + 1, hit.z)]) {
@@ -1074,6 +1077,7 @@ const emotes = new Emotes({
 // Rick and Morty: each is run by its own Claude agent when a key is set (js/agents.js).
 const agentsV = new THREE.Vector3();
 function agentFx(x, y, z, kind) {
+  if (kind === 'portal') try { pgun.blink(x, y, z); } catch { } // a real swirling portal opens (once the gun exists)
   const C = { sparks: [1, 0.9, 0.4], smoke: [0.55, 0.55, 0.55], portal: [0.35, 1, 0.45], boom: [1, 0.55, 0.2], lightning: [0.7, 0.85, 1], heal: [1, 0.4, 0.6] }[kind] || [1, 1, 1];
   if (kind === 'portal') for (let i = 0; i < 36; i++) { const a = i / 36 * Math.PI * 2; fx.emit({ x: x + Math.cos(a) * 1.1, y: y + 1 + Math.sin(a) * 1.1, z, vx: -Math.cos(a) * 0.6, vy: -Math.sin(a) * 0.6, vz: 0, life: 0.9, color: C, grav: 0, drag: 0, glow: true }); }
   else if (kind === 'lightning') { for (let i = 0; i < 40; i++) fx.emit({ x: x + (Math.random() - 0.5) * 0.4, y: y + i * 0.35, z: z + (Math.random() - 0.5) * 0.4, vx: 0, vy: 0, vz: 0, life: 0.35, color: C, grav: 0, drag: 0, glow: true }); fx.flash = Math.max(fx.flash || 0, 0.4); playTone(90, 0.4, 'sawtooth', 0.06); }
@@ -1970,8 +1974,9 @@ function updateHand(dt) {
   const id = s ? s.id : 0;
   if (id !== heldId) {
     heldId = id;
-    if (heldMesh) { handHolder.remove(heldMesh); if (heldMesh.geometry !== eggHandGeo) heldMesh.geometry.dispose(); else heldMesh.material.dispose(); heldMesh = null; }
-    if (id && isItem(id)) { heldMesh = new THREE.Mesh(eggHandGeo, new THREE.MeshLambertMaterial({ color: ITEMS[id].colors[0], emissive: new THREE.Color(ITEMS[id].colors[1]).multiplyScalar(0.3) })); heldMesh.scale.setScalar(0.7); heldMesh.position.set(0.02, 0.06, -0.06); handHolder.add(heldMesh); }
+    if (heldMesh) { handHolder.remove(heldMesh); if (heldMesh.userData.portalGun) { /* its own little model */ } else if (heldMesh.geometry !== eggHandGeo) heldMesh.geometry.dispose(); else heldMesh.material.dispose(); heldMesh = null; }
+    if (id === IT.PORTAL_GUN) { heldMesh = pgun.handMesh(); heldMesh.position.set(0.03, 0.02, -0.08); handHolder.add(heldMesh); }
+    else if (id && isItem(id)) { heldMesh = new THREE.Mesh(eggHandGeo, new THREE.MeshLambertMaterial({ color: ITEMS[id].colors[0], emissive: new THREE.Color(ITEMS[id].colors[1]).multiplyScalar(0.3) })); heldMesh.scale.setScalar(0.7); heldMesh.position.set(0.02, 0.06, -0.06); handHolder.add(heldMesh); }
     else if (id) { heldMesh = new THREE.Mesh(buildBlockGeometry(id), mats.opaque); heldMesh.scale.setScalar(0.32); heldMesh.position.set(0.02, 0.02, -0.06); heldMesh.rotation.set(0, Math.PI / 4, 0); handHolder.add(heldMesh); }
     fpArm.visible = !id;
   }
@@ -2160,6 +2165,7 @@ function frame(now) {
     }
     if (G.dim === 'space' && G.state === 'playing' && !ufos.aboard && !junk.aboard) spaceFly(dt, input);
     checkSpace(dt);
+    pgun.update(dt);
     talk.update(dt); updateBubbles(dt); chatter(dt); renderQuests(dt); journey.update(dt);
     updateInteraction(dt);
     updateSurvival(dt);
@@ -2496,6 +2502,15 @@ const junk = new Junkship(scene, {
 const voyage = new Voyage({ G: () => G, flags: () => talk.state.flags, quests: () => talk.state.quests, talkOpen: () => talk.open, aboard: () => ufos.aboard || junk.aboard, switchDim: (d, pos, o) => switchDim(d, pos, o), returnEarth: () => returnEarth(), faceToward: v => faceToward(v), lookDir: v => lookDir(v), toast, questSound, fx, tone: playTone });
 const xenos = new Xenos(scene, { player: () => G.player, world: () => G.world, dim: () => G.dim, playing: () => G.state === 'playing', flags: () => talk.state.flags, fx, toast, tone: playTone, hurt: (n, from, knock) => hurtLocal(n, from, knock), heal: n => { const pl = G.player; if (pl.health > 0 && pl.health < 20) { pl.health = Math.min(20, pl.health + n); renderHearts(true); } }, drop: (id, n, x, y, z) => mobs.dropItem(id, n, x, y, z, true) });
 window.__bh.voyage = voyage; window.__bh.xenos = xenos; window.__bh.junk = junk;
+// Rick's portal gun (portalgun.js): green portals you can shoot and walk through; Rick and Morty's portals look the same.
+const pgun = new PortalGun(scene, {
+  player: () => G.player, dim: () => G.dim, eye: v => eyePos(v), look: v => lookDir(v), raycast: (o, d, m) => G.world.raycast(o, d, m),
+  groundAt: (x, z) => { for (let y = H - 2; y > 0; y--) if (SOLID[G.world.getBlock(x, y, z)] && !SOLID[G.world.getBlock(x, y + 1, z)]) return y + 1; return 0; },
+  toast, tone: (f, d, t, v) => playTone(f, d, t, v), fx, camPos: () => camera.position, hand: () => powerCtx.handPos().clone(),
+  send: m => { if (net.online) net.sendCustom(m); }, flash: () => fadeFlash(), travel: place => travelTo(place),
+  teleport: (pos, yaw, vel) => { const p = G.player; p.pos.copy(pos); p.yaw = yaw; p.vel.copy(vel); p.maxFallY = null; },
+});
+window.__bh.pgun = pgun;
 function fadeFlash() { const f = $('fade'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go'); }
 function switchDim(dim, pos, o = {}) {
   const p = G.player, from = G.dim;
