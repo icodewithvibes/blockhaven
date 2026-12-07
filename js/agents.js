@@ -169,6 +169,13 @@ const TOOLS = [
   { name: 'launch_player', description: 'Gadget that throws the player up into the air (harmless here; low gravity). For fun or to get them somewhere high.', input_schema: obj({ power: num('1 (hop) to 3 (big launch).') }) },
   { name: 'science_fx', description: 'Visual and sound effect around you or a target: sparks, smoke, portal swirl, a fake harmless explosion, or lightning.', input_schema: obj({ kind: en(['sparks', 'smoke', 'portal', 'boom', 'lightning'], 'Effect.'), target: str('"self", "player", "rick", "morty" or a creature id.') }) },
   { name: 'scan_area', description: 'See the blocks from above: a top-down grid of the highest block in each column around a spot (its height and type). Use it to check a build or plan around terrain.', input_schema: obj({ x: num('Center x.'), z: num('Center z.'), radius: num('1 to 10.') }) },
+  { name: 'run_commands', description: `Run a script of game commands, one per line, all at once: your live-coding console for building, terraforming, pranks and big effects (much faster than place_blocks). Up to 300 lines and 30000 blocks per call. Coordinates are numbers, or ~ for your own spot (~3 = 3 blocks +x/+y/+z from you) or ^ for the player's spot (^-2), and can be math like 10+5*2. "repeat N <command>" runs it N times with {i} = 0..N-1 inside, e.g. "repeat 8 setblock ~{i*2} ~ ~5 gold_block". Commands:
+setblock x y z block | fill x1 y1 z1 x2 y2 z2 block [hollow|outline|keep] | clear x1 y1 z1 x2 y2 z2 | replace x1 y1 z1 x2 y2 z2 from_block to_block
+sphere x y z radius block [hollow] | cylinder x y z radius height block [hollow] | line x1 y1 z1 x2 y2 z2 block | pyramid x y z size block
+getblock x y z | ground x z (height of the top block) | count x1 y1 z1 x2 y2 z2 block
+give item [count] (to the player) | summon creature [count] [x z] | heal hearts | launch power(1-3) | tp x y z (moves the player)
+time day|noon|night|midnight|0-1 | fx sparks|smoke|portal|boom|heal x y z | say text | wait seconds (max 10)
+Every line returns a short result; errors don't stop the rest.`, input_schema: obj({ commands: { type: 'array', items: { type: 'string' }, description: 'The command lines, in order.' } }) },
   { name: 'look_around', description: 'Get a fresh observation of everything around you right now.', input_schema: obj({}) },
   { name: 'wait', description: 'Do nothing for a bit (let something happen, wait for the player).', input_schema: obj({ seconds: num('1 to 15.') }) },
   { name: 'remember', description: 'Save a short note to your long-term memory (things about the player, promises, what you built). You see these notes in later conversations.', input_schema: obj({ note: str('The note.') }) },
@@ -198,6 +205,8 @@ const REPLY = {
 };
 
 const CONVO = 'blockhaven_rm_convo_';
+// Numbers in run_commands: plain arithmetic only (digits, + - * / % . and parentheses), nothing else gets evaluated.
+function evalNum(e) { e = String(e).trim(); if (!/^[-+*/%().\d\s]+$/.test(e)) return NaN; try { const v = Function('"use strict";return (' + e + ')')(); return typeof v === 'number' ? v : NaN; } catch { return NaN; } }
 // Keep the last part of a conversation (about max messages), cut where a fresh turn starts so tool calls stay paired.
 function trimConvo(msgs, max = 60) {
   let l = Array.isArray(msgs) ? msgs : [];
@@ -309,6 +318,90 @@ class Agent {
       this.messages = []; // a broken exchange can't be continued; start clean next time
       this.sys.fail(e);
     } finally { this.busy = false; this.nextT = 22 + Math.random() * 14; this.sys.saveConvo(this); }
+  }
+  // ---- run_commands: a little command language for building and messing with the world live ----
+  async runScript(lines) {
+    const ctx = this.ctx, m = this.mob(); if (!m) return 'you are not here';
+    if (!Array.isArray(lines)) lines = String(lines || '').split('\n');
+    const flat = [];
+    for (const raw of lines.slice(0, 300)) {
+      const l = String(raw).trim(); if (!l || l.startsWith('#') || l.startsWith('//')) continue;
+      const rp = /^repeat\s+(\d+)\s+(.+)$/i.exec(l);
+      if (rp) { const n = Math.min(+rp[1], 300); for (let i = 0; i < n && flat.length < 600; i++) flat.push(rp[2].replace(/\{([^}]*)\}/g, (_, e) => String(evalNum(e.replace(/\bi\b/g, '(' + i + ')'))))); }
+      else flat.push(l);
+    }
+    const me = m.pos, pl = this.fp(), pp = pl ? pl.pos : me, budget = { n: 30000 }, out = [];
+    const R = 128, cx = Math.floor(me.x), cz = Math.floor(me.z);
+    const coord = (t, axis) => {
+      t = String(t); const base = t[0] === '~' ? me : t[0] === '^' ? pp : null;
+      const v = evalNum(base ? (t.slice(1) || '0') : t); if (!Number.isFinite(v)) throw new Error(`bad number "${t}"`);
+      return Math.floor((base ? base[axis] : 0) + v);
+    };
+    const xyz = (a, i) => [coord(a[i], 'x'), coord(a[i + 1], 'y'), coord(a[i + 2], 'z')];
+    const near = (x, z) => { if (Math.abs(x - cx) > R || Math.abs(z - cz) > R) throw new Error(`(${x}, ${z}) is more than ${R} blocks from you`); };
+    const blk = s => { const id = blockId(s); if (id === undefined) throw new Error(`unknown block "${s}"`); return id; };
+    let placed = 0, since = 0;
+    const put = async (x, y, z, id) => {
+      if (y < 1 || y > ctx.maxY()) return; if (budget.n-- <= 0) throw new Error('block budget used up for this call');
+      ctx.setBlock(x, y, z, id); placed++; if (++since >= 1500) { since = 0; await sleep(16); } // let the game breathe
+    };
+    const box = async (a, i, fn) => {
+      const [x1, y1, z1] = xyz(a, i), [x2, y2, z2] = xyz(a, i + 3);
+      const X = [Math.min(x1, x2), Math.max(x1, x2)], Y = [Math.min(y1, y2), Math.max(y1, y2)], Z = [Math.min(z1, z2), Math.max(z1, z2)];
+      near(X[0], Z[0]); near(X[1], Z[1]);
+      if ((X[1] - X[0] + 1) * (Y[1] - Y[0] + 1) * (Z[1] - Z[0] + 1) > 60000) throw new Error('that box is too big');
+      for (let y = Y[0]; y <= Y[1]; y++) for (let x = X[0]; x <= X[1]; x++) for (let z = Z[0]; z <= Z[1]; z++) await fn(x, y, z, x === X[0] || x === X[1] || y === Y[0] || y === Y[1] || z === Z[0] || z === Z[1], X, Y, Z);
+    };
+    for (const line of flat) {
+      const a = line.match(/"[^"]*"|\S+/g) || [], cmd = (a.shift() || '').toLowerCase(), before = placed;
+      try {
+        let r = 'ok';
+        switch (cmd) {
+          case 'setblock': { const [x, y, z] = xyz(a, 0); near(x, z); await put(x, y, z, blk(a[3])); break; }
+          case 'fill': { const id = blk(a[6]), mode = (a[7] || '').toLowerCase();
+            await box(a, 0, async (x, y, z, edge) => {
+              if (mode === 'hollow') return put(x, y, z, edge ? id : 0);
+              if (mode === 'outline' && !edge) return;
+              if (mode === 'keep' && ctx.getBlock(x, y, z)) return;
+              await put(x, y, z, id);
+            }); break; }
+          case 'clear': await box(a, 0, (x, y, z) => put(x, y, z, 0)); break;
+          case 'replace': { const from = blk(a[6]), to = blk(a[7]); await box(a, 0, async (x, y, z) => { if (ctx.getBlock(x, y, z) === from) await put(x, y, z, to); }); break; }
+          case 'count': { const id = blk(a[6]); let n = 0; await box(a, 0, (x, y, z) => { if (ctx.getBlock(x, y, z) === id) n++; }); r = `${n}`; break; }
+          case 'sphere': { const [x0, y0, z0] = xyz(a, 0), rad = Math.min(24, Math.max(1, evalNum(a[3]))), id = blk(a[4]), hol = /hollow/i.test(a[5] || ''); near(x0, z0);
+            for (let y = -rad; y <= rad; y++) for (let x = -rad; x <= rad; x++) for (let z = -rad; z <= rad; z++) { const d = Math.hypot(x, y, z); if (d <= rad + 0.3 && (!hol || d > rad - 1.2)) await put(x0 + x, y0 + y, z0 + z, id); } break; }
+          case 'cylinder': { const [x0, y0, z0] = xyz(a, 0), rad = Math.min(24, Math.max(1, evalNum(a[3]))), h = Math.min(64, Math.max(1, evalNum(a[4]))), id = blk(a[5]), hol = /hollow/i.test(a[6] || ''); near(x0, z0);
+            for (let y = 0; y < h; y++) for (let x = -rad; x <= rad; x++) for (let z = -rad; z <= rad; z++) { const d = Math.hypot(x, z); if (d <= rad + 0.3 && (!hol || d > rad - 1.2)) await put(x0 + x, y0 + y, z0 + z, id); } break; }
+          case 'line': { const [x1, y1, z1] = xyz(a, 0), [x2, y2, z2] = xyz(a, 3), id = blk(a[6]); near(x1, z1); near(x2, z2); const n = Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1), Math.abs(z2 - z1), 1);
+            for (let i = 0; i <= n; i++) await put(Math.round(x1 + (x2 - x1) * i / n), Math.round(y1 + (y2 - y1) * i / n), Math.round(z1 + (z2 - z1) * i / n), id); break; }
+          case 'pyramid': { const [x0, y0, z0] = xyz(a, 0), s = Math.min(30, Math.max(1, evalNum(a[3]))), id = blk(a[4]); near(x0, z0);
+            for (let k = 0; k < s; k++) for (let x = -(s - 1 - k); x <= s - 1 - k; x++) for (let z = -(s - 1 - k); z <= s - 1 - k; z++) await put(x0 + x, y0 + k, z0 + z, id); break; }
+          case 'getblock': { const [x, y, z] = xyz(a, 0); r = nameOf(ctx.getBlock(x, y, z)) || 'air'; break; }
+          case 'ground': { const x = coord(a[0], 'x'), z = coord(a[1], 'z'), t = ctx.topBlock(x, z); r = t ? `top block at y ${t.y} (${nameOf(t.id)}), stand at y ${t.y + 1}` : 'nothing there'; break; }
+          case 'give': { if (!pl) throw new Error('no player here'); const id = GIFTS[a[0]] ?? lookupName(ALL_ITEMS, a[0]); if (id == null) throw new Error(`no item "${a[0]}"`); if (ITEMS[id] && ITEMS[id].kind === 'trophy') throw new Error('trophies must be earned');
+            if ((budget.g = (budget.g || 0) + 1) > 12) throw new Error('max 12 gives per call'); const n = clamp(Math.round(evalNum(a[1] || '1')), 1, 64); ctx.act(pl.id, 'give', { id, n }); r = `gave ${n} ${nameOf(id)}`; break; }
+          case 'summon': case 'spawn': { const k = String(a[0] || '').toLowerCase(); if (!CREATURES.includes(k)) throw new Error(`unknown creature "${k}"`);
+            const n = clamp(Math.round(evalNum(a[1] || '1')), 1, 6); if ((budget.s = (budget.s || 0) + n) > 16) throw new Error('max 16 creatures per call');
+            for (let i = 0; i < n; i++) { const x = a[2] != null ? coord(a[2], 'x') + Math.random() : me.x + Math.random() * 4 - 2, z = a[3] != null ? coord(a[3], 'z') + Math.random() : me.z + Math.random() * 4 - 2; near(x, z);
+              const s = ctx.spawn(k, x, ctx.groundY(Math.floor(x), Math.floor(z)) + 1.05, z); if (s) { this.sys.spawned.push(s); ctx.fxAt(x, s.pos.y + 0.5, z, 'portal'); } }
+            r = `summoned ${n} ${k}`; break; }
+          case 'heal': { if (!pl) throw new Error('no player here'); const n = clamp(Math.round(evalNum(a[0] || '5')), 1, 10); ctx.act(pl.id, 'heal', { n: n * 2 }); ctx.fxAt(pp.x, pp.y + 1, pp.z, 'heal'); break; }
+          case 'launch': { if (!pl) throw new Error('no player here'); const k = clamp(evalNum(a[0] || '2'), 1, 3); ctx.act(pl.id, 'launch', { v: 6 + k * 5 }); ctx.fxAt(pp.x, pp.y, pp.z, 'boom'); break; }
+          case 'tp': { if (!pl) throw new Error('no player here'); const [x, y, z] = xyz(a, 0); near(x, z); ctx.act(pl.id, 'tp', { p: [x + 0.5, y, z + 0.5] }); ctx.portalFx(pp.x, pp.y, pp.z); ctx.portalFx(x + 0.5, y, z + 0.5); break; }
+          case 'time': { const w = String(a[0] || '').toLowerCase(), t = { day: 0.3, noon: 0.5, night: 0.75, midnight: 0.0 }[w] ?? evalNum(w); if (!Number.isFinite(t)) throw new Error('time is day, noon, night, midnight or 0-1'); ctx.setTime(((t % 1) + 1) % 1); break; }
+          case 'fx': { const [x, y, z] = a.length >= 4 ? xyz(a, 1) : [me.x, me.y + 1, me.z]; ctx.fxAt(x, y, z, String(a[0] || 'sparks')); break; }
+          case 'say': this.said = true; this.speak(a.join(' ').replace(/^"|"$/g, '')); await sleep(300); break;
+          case 'wait': await sleep(clamp(evalNum(a[0] || '1'), 0.1, 10) * 1000); break;
+          default: throw new Error(`unknown command "${cmd}"`);
+        }
+        if (placed > before) r = `${placed - before} blocks`;
+        out.push(`${line.slice(0, 60)} -> ${r}`);
+      } catch (e) { out.push(`${line.slice(0, 60)} -> ERROR ${e.message}`); }
+      if (!this.mob()) { out.push('(stopped: you left this world)'); break; }
+    }
+    if (placed) { m.react = { kind: 'point', t: 0, dur: 1.2 }; ctx.fxAt(me.x, me.y + 1.2, me.z, 'sparks'); }
+    const s = out.length > 40 ? [...out.slice(0, 20), `... ${out.length - 40} more lines ...`, ...out.slice(-20)] : out;
+    return `Ran ${flat.length} commands, ${placed} blocks changed.\n` + s.join('\n');
   }
   // Wait for the mob to finish walking/following (or time out).
   async waitCmd(m, cmd, max) {
@@ -431,6 +524,7 @@ class Agent {
         for (let z = cz - r; z <= cz + r; z++) { const row = []; for (let x = cx - r; x <= cx + r; x++) { const t = ctx.topBlock(x, z); row.push(t ? `${t.y}${code(t.id)}` : '-'); } rows.push(`z ${z}: ${row.join(' ')}`); }
         return `Top block per column, x from ${cx - r} to ${cx + r} left to right (height + letter):\n${rows.join('\n')}\nLetters: ${[...codes].map(([id, c]) => `${c} = ${nameOf(id)}`).join(', ')}.`;
       }
+      case 'run_commands': return this.runScript(a.commands);
       case 'look_around': return this.observe('fresh look');
       case 'wait': { const t0 = performance.now(), ms = clamp(a.seconds, 1, 15) * 1000; this.cut = false; while (performance.now() - t0 < ms && !this.cut) await sleep(150); return this.cut ? 'interrupted: someone is talking to you' : 'waited'; }
       case 'remember': this.sys.remember(this.id, String(a.note).slice(0, 200)); return 'saved';

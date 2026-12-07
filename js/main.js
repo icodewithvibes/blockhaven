@@ -561,6 +561,7 @@ function onCustom(m, from) {
     // A friend's Rick / Morty thinking goes through the host's connection to Claude (schools block it), just between those two.
     case 'rmcall': if (host) agents.onCall(m, from); return false;
     case 'rmres': agents.onRes(m); return false;
+    case 'rmtime': if (Number.isFinite(+m.v)) G.time = +m.v; return true;
     case 'rmst': agents.onState(m); return true;
     case 'summon': if (here && bosses.authority && ['golem', 'queen', 'doom'].includes(m.kind)) bosses.summon(m.kind, m.x | 0, m.y | 0, m.z | 0); return host && !(here && bosses.authority);
   }
@@ -1131,6 +1132,7 @@ function agentDo(act, o) {
   if (act === 'launch') { G.player.vel.y = Math.min(25, +o.v || 0); return 'ok'; }
   if (act === 'hurt') { hurtLocal(Math.max(1, Math.min(6, +o.n || 1)), Array.isArray(o.f) ? new THREE.Vector3(+o.f[0], +o.f[1], +o.f[2]) : null, Math.min(8, +o.k || 0)); return 'ok'; } // Rick or Morty hit you (someone asked them to)
   if (act === 'travel') return travelTo(String(o.place));
+  if (act === 'tp' && Array.isArray(o.p)) { G.player.pos.set(+o.p[0], +o.p[1], +o.p[2]); G.player.vel.set(0, 0, 0); return 'ok'; } // Rick or Morty's run_commands
   return 'error: unknown';
 }
 const agentsFx = (x, y, z, k) => { agentFx(x, y, z, k); if (net.online) net.sendCustom({ t: 'rmfx', a: [+x.toFixed(2), +y.toFixed(2), +z.toFixed(2)], k }); };
@@ -1163,6 +1165,8 @@ const agents = new Agents({
   creaturesNear: (pos, r) => [...mobs.mobs.values()].filter(m => !m.rm && m.deadT < 0 && m.pos.distanceTo(pos) < r).slice(0, 10),
   groundY: (x, z) => G.world.heightAt(Math.floor(x), Math.floor(z)),
   topBlock: (x, z) => { for (let y = H - 2; y > 0; y--) { const id = G.world.getBlock(x, y, z); if (id) return { y, id }; } return null; },
+  getBlock: (x, y, z) => G.world.getBlock(x, y, z),
+  setTime: t => { G.time = t; if (net.online) net.sendCustom({ t: 'rmtime', v: t }); },
   setBlock: (x, y, z, id) => { G.world.setBlock(x, y, z, id); net.sendBlock(x, y, z, id); },
   spawn: (kind, x, y, z) => mobs.spawn(kind, x, y, z),
   hurtMob: (m, dmg, from) => mobs.hurt(m, dmg, from, 5),
