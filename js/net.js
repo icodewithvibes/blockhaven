@@ -133,6 +133,9 @@ export class Net {
       case 'block': // m.d: which world it happened in (the host stores edits for worlds it isn't in)
         if (this.h.applyBlock(m.x, m.y, m.z, m.b, m.d)) this.broadcast({ t: 'block', x: m.x, y: m.y, z: m.z, b: m.b, d: m.d }, id);
         break;
+      case 'blocks':
+        if (this.applyBlocks(m)) this.broadcast({ t: 'blocks', l: m.l, d: m.d }, id);
+        break;
       case 'chat': {
         const c = this.clients.get(id); if (!c) return;
         const text = String(m.text).slice(0, 200);
@@ -190,6 +193,7 @@ export class Net {
       case 'leave': this.h.removeRemote(m.id); break;
       case 'state': this.h.remoteState(m.id, m.s); break;
       case 'block': this.h.applyBlock(m.x, m.y, m.z, m.b, m.d); break;
+      case 'blocks': this.applyBlocks(m); break;
       case 'chat': this.h.chat(m.name, m.text); break;
       case 'skin': this.h.remoteSkin(m.id, m.skin, m.slim); break;
       case 'time': this.h.setTime(m.v); break;
@@ -197,10 +201,29 @@ export class Net {
     }
   }
 
+  // Block edits are queued and sent once a frame: one or two go as single 'block' messages, a blast's
+  // hundreds go as one compact 'blocks' message [x, y, z, b, ...] instead of a message per block.
   sendBlock(x, y, z, b) {
-    const m = { t: 'block', x, y, z, b, d: this.h.dim() };
-    if (this.role === 'host') this.broadcast(m);
-    else if (this.role === 'client' && this.hostConn.open) this.hostConn.send(m);
+    if (!this.online) return;
+    const d = this.h.dim();
+    if (this.blockQ && this.blockQ.d !== d) this.flushBlocks();
+    if (!this.blockQ) this.blockQ = { d, l: [] };
+    this.blockQ.l.push(x, y, z, b);
+    if (this.blockQ.l.length >= 1600) this.flushBlocks();
+  }
+  flushBlocks() {
+    const q = this.blockQ; this.blockQ = null;
+    if (!q || !q.l.length) return;
+    const send = m => { if (this.role === 'host') this.broadcast(m); else if (this.role === 'client' && this.hostConn.open) this.hostConn.send(m); };
+    if (q.l.length <= 8) { for (let i = 0; i < q.l.length; i += 4) send({ t: 'block', x: q.l[i], y: q.l[i + 1], z: q.l[i + 2], b: q.l[i + 3], d: q.d }); }
+    else send({ t: 'blocks', l: q.l, d: q.d });
+  }
+  // Apply a 'blocks' batch; returns true if any of it was valid (so the host passes it on).
+  applyBlocks(m) {
+    const l = Array.isArray(m.l) ? m.l : null; if (!l || l.length > 1600 * 4) return false;
+    let ok = false;
+    for (let i = 0; i + 3 < l.length; i += 4) if (this.h.applyBlock(l[i], l[i + 1], l[i + 2], l[i + 3], m.d, i >= 48)) ok = true; // break puffs for the first dozen only
+    return ok;
   }
   sendChat(text) {
     if (this.role === 'host') this.broadcast({ t: 'chat', name: this.h.getProfile().name, text });
@@ -214,6 +237,7 @@ export class Net {
 
   update(dt) {
     if (!this.online) return;
+    this.flushBlocks();
     this.sendT += dt; this.timeT += dt;
     if (this.sendT >= 1 / 20) {
       this.sendT = 0; this.tick = (this.tick || 0) + 1;

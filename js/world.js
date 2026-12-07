@@ -486,6 +486,7 @@ export class World {
     this.scene = scene; this.mats = mats;
     this.chunks = new Map();
     this.edits = new Map();
+    this.remesh = new Set(); // chunks whose mesh is out of date after edits: rebuilt once each by flushRemesh()
     this.pad = new Uint8Array(PL * H);
     this.mask = new Int32Array(H * CS); this.lmask = new Uint16Array(H * CS);
     this.lightV = new Uint8Array(LA * H); this.lightO = new Uint8Array(LA * H); this.lightQ = new Int32Array(LA * H * 2);
@@ -817,9 +818,24 @@ export class World {
     if (touch.length === 3) touch.push([touch[1][0] + touch[2][0], touch[1][1] + touch[2][1]]);
     for (const [dx, dz] of touch) {
       const n = this.chunks.get(this.key(cx + dx, cz + dz));
-      if (n) { n.dirty = true; if (this.canMesh(n)) this.buildMesh(n); }
+      if (n) { n.dirty = true; this.remesh.add(n); }
     }
     return true;
+  }
+  // Rebuild edited chunks: each one once, however many of its blocks changed, nearest first, within a time
+  // budget so a huge blast spreads its rebuilds over a few frames instead of freezing one. Call once a frame.
+  flushRemesh(px, pz, budgetMs = 5) {
+    if (!this.remesh.size) return;
+    const list = [...this.remesh];
+    if (list.length > 1) { const k = c => (c.cx * CS + 8 - px) ** 2 + (c.cz * CS + 8 - pz) ** 2; list.sort((a, b) => k(a) - k(b)); }
+    const t0 = performance.now();
+    let done = 0;
+    for (const ch of list) {
+      if (done && performance.now() - t0 > budgetMs) break;
+      this.remesh.delete(ch);
+      if (this.chunks.get(this.key(ch.cx, ch.cz)) !== ch || !ch.dirty || !this.canMesh(ch)) continue;
+      this.buildMesh(ch); done++;
+    }
   }
 
   serializeEdits() {

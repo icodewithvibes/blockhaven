@@ -138,6 +138,7 @@ const trailOpts = { camPos: () => camera.position };
 // Physical debris from smashed blocks (thrown out of the blast, bouncing, settling, crumbling).
 let thudT = 0;
 const debris = new Debris(scene, { world: () => G.world, setBlock: (x, y, z, id) => powerCtx.setBlock(x, y, z, id), sound: v => { if (thudT > 0) return; thudT = 0.07; playTone(70 + Math.random() * 50, 0.07, 'square', 0.015 + v * 0.03); } });
+const debrisOut = [];
 function debrisFx(x, y, z, r, cells, falls, own) {
   debris.burst(x, y, z, r, cells);
   // Sand and gravel left hanging drop as whole blocks (and land as blocks); loose floating blocks fall and shatter.
@@ -167,7 +168,8 @@ const powerCtx = {
   handPosBody,
   myId: () => net.myId || 'me',
   remoteBeams: new RemoteBeams(scene),
-  debris: (x, y, z, r, cells, falls) => { debrisFx(x, y, z, r, cells, falls, true); if (net.online) net.sendCustom({ t: 'fx', k: 'vb', l: [['debris', +x.toFixed(2), +y.toFixed(2), +z.toFixed(2), +r.toFixed(2), cells, falls]] }); },
+  // Debris for friends goes out once a frame, every blast of that frame in one message.
+  debris: (x, y, z, r, cells, falls) => { debrisFx(x, y, z, r, cells, falls, true); if (net.online) debrisOut.push(['debris', +x.toFixed(2), +y.toFixed(2), +z.toFixed(2), +r.toFixed(2), cells.length > 400 ? cells.slice(0, 400) : cells, falls]); },
   debrisFx: (x, y, z, r, cells, falls, own) => debrisFx(x, y, z, Math.min(8, r || 1), cells.slice(0, 1200), falls.slice(0, 240), own),
   color: () => myColor(),
   eye: () => eyePos(new THREE.Vector3()), dir: () => lookDir(new THREE.Vector3()),
@@ -467,12 +469,12 @@ const net = new Net({
     else if (mobs.authority) for (const m of mobs.mobs.values()) if (m.rider === id) m.rider = null;
   },
   remoteSkin: (id, skin, slim) => { const r = G.remotes.get(id); if (r) applyRemoteSkin(r, skin, slim); },
-  applyBlock: (x, y, z, b, d) => {
+  applyBlock: (x, y, z, b, d, quiet) => {
     if (!G.world || ![x, y, z, b].every(Number.isInteger) || b < 0 || !(b === 0 || BLOCKS[b])) return false;
     if (d && d !== G.dim) { if (d !== 'space') (G.dimEdits[d] ||= []).push(x, y, z, b); return true; } // another world: kept for when you go there
     const old = G.world.getBlock(x, y, z);
     G.world.setBlock(x, y, z, b);
-    if (b === 0 && old) spawnBreak(x, y, z, old);
+    if (b === 0 && old && !quiet) spawnBreak(x, y, z, old);
     return true;
   },
   chat: (name, text) => addChat(name, text),
@@ -2136,6 +2138,10 @@ function frame(now) {
     heldT -= dt; if (heldT <= 0) $('heldName').style.opacity = 0;
   }
 
+  // Big blasts: each edited chunk is rebuilt once (spread over frames if there are many), and their debris
+  // goes to friends in one message.
+  G.world.flushRemesh(p.pos.x, p.pos.z);
+  if (debrisOut.length) { if (net.online) net.sendCustom({ t: 'fx', k: 'vb', l: debrisOut.splice(0, 12) }); if (debrisOut.length > 24) debrisOut.length = 24; }
   updateCamera(); ufos.camera(camera, G.camMode, eyePos);
   camera.rotation.z += combat.roll; combat.draw(dt);
   updateSky(dt);

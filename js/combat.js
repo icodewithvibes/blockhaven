@@ -263,7 +263,14 @@ export class Combat {
     return 2;
   }
   // A heavy blow freezes the world for a few frames so it lands with weight.
-  hitstop(t) { const now = performance.now(); if (now - this.lastStop < 180 && t < 0.1) return; this.lastStop = now; this.stopT = Math.max(this.stopT, t); }
+  // Never stacks into a long pause: at most 0.14 s at a time, and a budget of ~0.2 s of freeze per second
+  // (a big AOE hitting twenty things freezes once, not twenty times).
+  hitstop(t) {
+    const now = performance.now(); if (now - this.lastStop < 180 && t < 0.1) return;
+    this.stopBudget = Math.min(0.2, (this.stopBudget ?? 0.2) + (now - (this.budgetAt || now)) / 1000 * 0.2); this.budgetAt = now;
+    t = Math.min(t, 0.14, this.stopT + this.stopBudget); if (t <= this.stopT + 0.01) return;
+    this.lastStop = now; this.stopBudget -= t - this.stopT; this.stopT = t;
+  }
   // Time scale for everything except you: hit-stop, then perfect-dodge slow motion easing back.
   get scale() {
     if (this.stopT > 0) return 0.04;

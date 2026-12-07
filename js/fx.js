@@ -23,6 +23,7 @@ export class FX {
   }
   // Generic animated mesh: grows from s0 to s1 (per axis) and fades over dur.
   shape(geo, color, pos, opt = {}) {
+    if (this.shapes.length >= 160) { const o = this.shapes.shift(); this.scene.remove(o.m); o.m.material.dispose(); } // cap: drop the oldest
     const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: new THREE.Color(...color), transparent: true, opacity: opt.op ?? 0.6, blending: opt.normal ? THREE.NormalBlending : THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
     m.position.copy(pos); if (opt.look) m.lookAt(opt.look); if (opt.quat) m.quaternion.copy(opt.quat);
     m.renderOrder = 4; m.frustumCulled = false; this.scene.add(m);
@@ -89,8 +90,10 @@ export class FX {
   // p: {x,y,z,vx,vy,vz,life,color:[r,g,b],grav,drag,glow,fade}
   emit(p) {
     const sys = p.glow ? this.glow : this.solid;
-    if (sys.list.length >= MAXP) sys.list.shift();
-    p.max = p.life; sys.list.push(p);
+    p.max = p.life;
+    // Full: overwrite one slot in turn (no shifting a 700-long array for every new particle in a big blast).
+    if (sys.list.length >= MAXP) { sys.cur = ((sys.cur || 0) + 1) % MAXP; sys.list[sys.cur] = p; return; }
+    sys.list.push(p);
   }
   burst(x, y, z, color, n, speed = 3, opt = {}) {
     for (let i = 0; i < n; i++) {
@@ -239,14 +242,17 @@ export class FX {
       const pos = sys.geo.attributes.position.array, col = sys.geo.attributes.color.array;
       let n = 0;
       const L = sys.list;
-      for (let i = L.length - 1; i >= 0; i--) {
+      let live = 0; // dead particles are compacted out in one pass instead of spliced one by one
+      for (let i = 0; i < L.length; i++) {
         const p = L[i]; p.life -= dt;
-        if (p.life <= 0) { L.splice(i, 1); continue; }
+        if (p.life <= 0) continue;
+        L[live++] = p;
         const dr = Math.max(0, 1 - p.drag * dt);
         p.vx *= dr; p.vz *= dr; p.vy = p.vy * dr - p.grav * dt;
         p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
         if (!p.glow && world && world.isSolid(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z))) { p.y = Math.floor(p.y) + 1.02; p.vy = 0; p.vx *= 0.4; p.vz *= 0.4; }
       }
+      L.length = live;
       for (const p of L) {
         const f = p.glow ? Math.min(1, p.life / p.max * 1.5) : 1;
         pos[n * 3] = p.x; pos[n * 3 + 1] = p.y; pos[n * 3 + 2] = p.z;
