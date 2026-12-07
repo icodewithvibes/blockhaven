@@ -482,7 +482,7 @@ export class Agents {
   }
   // ---- multiplayer: who runs Rick / Morty ----
   // a.w is the world they're in. Whoever leads that world (runs its mobs) also runs them. Everyone knows a.w.
-  runs(k) { const a = this.agents[k]; if (!this.ctx.online()) return true; if (!a.w && this.ctx.isHost()) a.w = this.with(k) ? this.ctx.dim() : 'rick'; return !!a.w && a.w === this.ctx.dim() && this.ctx.isLead(); }
+  runs(k) { const a = this.agents[k]; if (!this.ctx.online()) return true; if (!a.w) { if (!this.with(k)) a.w = 'rick'; else if (this.ctx.isHost()) a.w = this.ctx.dim(); } /* everyone knows they start at home on Junkhalo */ return !!a.w && a.w === this.ctx.dim() && this.ctx.isLead(); }
   resetNet() { for (const a of Object.values(this.agents)) { a.w = null; a.focus = 'me'; a.lostT = 0; } } // new online game: learn where they are
   absId(f) { return f === 'me' ? this.ctx.myId() : f; }
   relId(f) { return f === this.ctx.myId() ? 'me' : f; }
@@ -501,7 +501,12 @@ export class Agents {
     a.messages = msgs; a.inbox = Array.isArray(o.inbox) ? o.inbox.slice(-12) : []; a.busy = false; a.nextT = 3;
     if (a.inbox.some(h => h.direct)) a.wake = 'you just portaled after the player who talked to you; answer what they said';
   }
-  onState(o) { const a = this.agents[o.id]; if (!a || this.runs(o.id)) return; a.w = String(o.w); a.focus = this.relId(o.f); }
+  onState(o) {
+    const a = this.agents[o.id]; if (!a) return; const w = String(o.w);
+    // We guessed they were home on Junkhalo but someone has them travelling elsewhere: theirs wins, drop our copy.
+    if (this.runs(o.id)) { if (w === a.w || a.w !== 'rick') return; const m = this.ctx.findMob(a.id); if (m) this.ctx.removeMob(m); }
+    a.w = w; a.focus = this.relId(o.f);
+  }
   // Before you leave a world: Rick/Morty you run go where their player is going (or stay for whoever leads next).
   beforeLeave(to) {
     if (!this.ctx.online()) return;
