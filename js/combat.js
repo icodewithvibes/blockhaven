@@ -21,6 +21,8 @@ export class Combat {
     this.slowT = 0; this.stopT = 0; this.counterT = 0; this.perfectCd = 0; this.ghostT = 0; this.roll = 0; this.lastStop = 0; this.shoulder = 0;
     this.rushT = 0; this.rushTgt = null; this.rushCd = 0; this.rushHitT = 0; this.rushBest = 1e9; this.rushStall = 0; this.rushDir = new THREE.Vector3();
     this.rag = null; // { phase: 'air' | 'down' | 'up', t, sg }
+    this.aim = new THREE.Vector3(); this.aimOk = false; // lock-on aim point, smoothed so a bobbing target doesn't shake the view
+    this.turn = null; this.soft = null; this.softT = 0; // aim-assist turn in progress; last thing you hit (assist sticks to it)
     this.bars = []; this.hits = new Map(); // target -> { t: seconds since hit, lag: shown fraction }
     this.v = new THREE.Vector3(); this.pv = new THREE.Vector3(); this.lk = new THREE.Vector3(); this.c = new THREE.Vector3(); this.e = new THREE.Vector3(); this.d = new THREE.Vector3();
     // The lock-on marker: spinning brackets on the target, with its name and health.
@@ -124,12 +126,12 @@ export class Combat {
   }
   toggle() { if (this.target) this.unlock(); else this.cycle(); }
   lock(m) {
-    this.target = m; this.losT = 0;
+    this.target = m; this.losT = 0; this.tip();
     this.el.classList.remove('pop'); void this.el.offsetWidth; this.el.classList.add('pop');
     this.elName.textContent = this.nameOf(m);
     playTone(880, 0.06, 'square', 0.04); setTimeout(() => playTone(1320, 0.08, 'square', 0.035), 60);
   }
-  unlock() { if (!this.target) return; this.target = null; this.el.style.display = 'none'; playTone(520, 0.07, 'triangle', 0.035); }
+  unlock() { if (!this.target) return; this.target = null; this.aimOk = false; this.el.style.display = 'none'; playTone(520, 0.07, 'triangle', 0.035); }
 
   // ---------- dodge ----------
   // fwd/strafe: the direction pressed (camera-relative). Nothing pressed = a quick backstep.
@@ -166,9 +168,11 @@ export class Combat {
   // ---------- aim assist, combos, instant dash ----------
   // What a punch should hit when the crosshair is near a target but not right on it: the locked target if
   // it's in reach, otherwise the best enemy or player in a cone in front of you. Villagers are never picked.
-  assist(reach = 4.8) {
+  assist(reach = 5.2) {
     const e = this.ctx.eye(this.e), look = this.look(this.lk), t = this.target;
     if (t && this.alive(t) && this.centre(t, this.c).distanceTo(e) < reach + 0.8) return t;
+    // Keep punching what you were just fighting, even if the crosshair drifted off it.
+    const s = this.soft; if (s && this.softT > 0 && this.alive(s) && this.centre(s, this.c).distanceTo(e) < reach + 0.4) return s;
     let best = null, bs = 1e9;
     for (const m of this.ctx.mobsNear(e.x, e.y, e.z, reach + 1)) {
       if (!this.alive(m) || (m.info && m.info.npc) || m === this.ctx.riding?.()) continue;
@@ -182,16 +186,21 @@ export class Combat {
     return best;
   }
   // Swing at an assisted target: the view snaps most of the way onto it so the hit reads.
-  face(m, k = 0.6) {
-    const p = this.ctx.player(), e = this.ctx.eye(this.e), c = this.centre(m, this.c), dx = c.x - e.x, dy = c.y - e.y, dz = c.z - e.z;
-    p.yaw += wrap(Math.atan2(-dx, -dz) - p.yaw) * k;
-    p.pitch += (Math.max(-1.45, Math.min(1.45, Math.atan2(dy, Math.hypot(dx, dz)))) - p.pitch) * k;
+  // Assisted punch: the view glides onto the target over ~0.15 s (no snap); first person turns less.
+  face(m) { this.turn = { m, t: 0.15, k: this.ctx.camMode() === 0 ? 0.5 : 0.75 }; this.soft = m; this.softT = 3; }
+  turnTick(dt, p) {
+    const T = this.turn; T.t -= dt; if (T.t <= 0 || !this.alive(T.m)) { this.turn = null; return; }
+    const e = this.ctx.eye(this.e), c = this.centre(T.m, this.c), dx = c.x - e.x, dy = c.y - e.y, dz = c.z - e.z, r = 1 - Math.exp(-dt * 22 * T.k);
+    p.yaw += wrap(Math.atan2(-dx, -dz) - p.yaw) * r;
+    p.pitch += (Math.max(-1.2, Math.min(1.2, Math.atan2(dy, Math.hypot(dx, dz)))) - p.pitch) * r * 0.6;
   }
   // Punch combo: hits within 0.8 s chain 1 -> 2 -> 3; the third is a finisher.
   combo() { const now = performance.now(); this.comboN = now - (this.comboAt || 0) < 800 ? (this.comboN || 0) % 3 + 1 : 1; this.comboAt = now; return this.comboN; }
   // Impact effects for a punch that landed (step 3 = finisher: shockwave, bigger shake, launch).
+  // The first fight shows the controls once.
+  tip() { try { if (localStorage.getItem('bh_fightTip')) return; localStorage.setItem('bh_fightTip', '1'); } catch (e) { return; } this.ctx.toast('Fighting: keep clicking for a 3-hit combo · Tab locks on · tap Shift to dash at your target · double-tap A/S/D to dodge'); }
   impact(m, step) {
-    const c = this.ctx, fx = c.fx; if (!fx) return;
+    const c = this.ctx, fx = c.fx; this.soft = m; this.softT = 3; if (step === 1) this.tip(); if (!fx) return;
     const e = c.eye(this.e), q = this.centre(m, this.c), d = this.d.subVectors(q, e).normalize(), hit = q.clone().addScaledVector(d, -0.45);
     const col = c.color();
     fx.burst(hit.x, hit.y, hit.z, [[1, 1, 1], [1, 0.92, 0.6], col], 8 + step * 6, 3 + step * 2, { grav: 2, life: 0.25 });
@@ -200,10 +209,10 @@ export class Combat {
       fx.shell(q.x, q.y, q.z, [1, 1, 1], 2.6, 0.22, 0.4);
       fx.shape(fx.ringGeo2, [1, 0.95, 0.8], q, { look: q.clone().add(d), s0: [0.6, 0.6, 0.6], s1: [4.2, 4.2, 4.2], dur: 0.35, op: 0.6, ease: 3 });
       for (let i = 0; i < 6; i++) { const a = Math.random() * 6.283, s = 0.6 + Math.random() * 0.5; const s0 = hit.clone().add({ x: Math.cos(a) * s, y: Math.sin(a) * s * 0.7, z: 0 }); fx.beam(s0, s0.clone().addScaledVector(d, 2.5 + Math.random() * 2), [1, 0.95, 0.8], 0.02, 0.12, false); }
-      c.shake(0.35); c.fovKick(5);
+      c.shake(0.22); c.fovKick(4);
       this.hint.textContent = 'x3 FINISHER'; this.hint.style.opacity = 1; clearTimeout(this.hintTO); this.hintTO = setTimeout(() => (this.hint.style.opacity = 0), 600);
       playTone(60, 0.35, 'sawtooth', 0.12); playTone(240, 0.1, 'square', 0.06);
-    } else { c.shake(0.08 + step * 0.06); playTone(150 + step * 60, 0.08, 'square', 0.06); playTone(90, 0.12, 'triangle', 0.06); }
+    } else { c.shake(0.05 + step * 0.03); playTone(150 + step * 60, 0.08, 'square', 0.06); playTone(90, 0.12, 'triangle', 0.06); }
   }
   // Instant dash (tap Shift): locked on, it's the rush; otherwise a quick dash the way you're moving.
   dash(fwd, strafe) {
@@ -239,7 +248,7 @@ export class Combat {
     if (L < this.rushBest - 0.3) { this.rushBest = L; this.rushStall = 0; } else if ((this.rushStall += dt) > 0.14) { this.endRush(p, false); return; }
     if (this.rushT <= 0) { this.endRush(p, L < 4.5); return; }
     const sp = Math.min(RUSH_SPEED, (L - RUSH_STOP) / dt * 0.9);
-    p.yaw = Math.atan2(-d.x, -d.z);
+    p.yaw += wrap(Math.atan2(-d.x, -d.z) - p.yaw) * (1 - Math.exp(-dt * 18));
     if (c.space()) { p.pos.addScaledVector(d, sp * dt); p.vel.copy(d).multiplyScalar(sp * 0.25); }
     else { p.dodgeT = 0.05; p.dodgeV = this.v.set(d.x * sp, 0, d.z * sp); p.vel.y = d.y * sp + (p.flying ? 0 : 0.6); }
     this.ghostT -= dt;
@@ -334,6 +343,8 @@ export class Combat {
     this.cd = Math.max(0, this.cd - dt); this.perfectCd = Math.max(0, this.perfectCd - dt); this.counterT = Math.max(0, this.counterT - dt);
     this.stopT = Math.max(0, this.stopT - dt); this.rushCd = Math.max(0, this.rushCd - dt); this.rushHitT = Math.max(0, this.rushHitT - dt);
     if (this.rag) this.ragTick(dt, p);
+    this.softT = Math.max(0, this.softT - dt);
+    if (this.turn) this.turnTick(dt, p);
     if (this.rushT > 0) this.rushTick(dt, p);
     for (const [m, h] of this.hits) if ((h.t += dt) > 4 || !this.alive(m)) this.hits.delete(m);
     if (this.slowT > 0) { this.slowT -= dt; if (this.slowT <= 0) c.overlay('witch', false); }
@@ -349,19 +360,27 @@ export class Combat {
       if (this.ghostT <= 0 && c.camMode() !== 0 && c.afterImages) { this.ghostT = 0.05; c.afterImages.spawn(c.model, c.color()); }
     } else this.dodgeAge += dt;
     // A little camera roll into side dodges (first person feels it too).
-    const rollT = this.rag && this.rag.phase === 'air' && c.camMode() === 0 ? Math.sin(this.rag.t * 11) * 0.3 * this.rag.sg : this.dodgeT > 0 ? (this.kind === 'sidestep' ? -0.06 : this.kind === 'sidestep2' ? 0.06 : 0) * Math.sin(Math.min(1, this.dodgeAge / DODGE_T) * Math.PI) : 0;
+    const rollT = this.rag && this.rag.phase === 'air' && c.camMode() === 0 ? Math.sin(this.rag.t * 5) * 0.07 * this.rag.sg * Math.max(0, 1 - this.rag.t) : this.dodgeT > 0 ? (this.kind === 'sidestep' ? -0.06 : this.kind === 'sidestep2' ? 0.06 : 0) * Math.sin(Math.min(1, this.dodgeAge / DODGE_T) * Math.PI) : 0;
     this.roll += (rollT - this.roll) * Math.min(1, dt * 18);
     // Locked on in third person, the camera eases over your right shoulder so you never block the target.
     this.shoulder += ((this.target ? 1 : 0) - this.shoulder) * Math.min(1, dt * 5);
     // Lock-on: keep the target valid and ease the view onto it.
     const t = this.target;
     if (t && !this.helpless()) {
-      const e = c.eye(this.e), ctr = this.centre(t, this.c), dx = ctr.x - e.x, dy = ctr.y - e.y, dz = ctr.z - e.z, L = Math.hypot(dx, dy, dz);
+      // Aim at a smoothed point (bobbing, network jitter and hit flinches don't shake the view).
+      const raw = this.centre(t, this.c);
+      if (!this.aimOk || this.aim.distanceTo(raw) > 4) this.aim.copy(raw); else this.aim.lerp(raw, 1 - Math.exp(-dt * 9));
+      this.aimOk = true;
+      const e = c.eye(this.e), ctr = this.aim, dx = ctr.x - e.x, dy = ctr.y - e.y, dz = ctr.z - e.z, L = Math.hypot(dx, dy, dz);
       if (!this.alive(t) || L > 42 || !c.playing()) { const next = this.alive(t) ? null : this.candidates()[0]; this.unlock(); if (next && L < 30) this.lock(next); return; }
       this.losT = L < 6 || this.visible(t) ? 0 : this.losT + dt; if (this.losT > 2.5) { this.unlock(); return; }
-      const yawT = Math.atan2(-dx, -dz), pitchT = Math.atan2(dy, Math.hypot(dx, dz)), r = 1 - Math.exp(-dt * 10);
-      p.yaw += wrap(yawT - p.yaw) * r;
-      p.pitch += (Math.max(-1.45, Math.min(1.45, pitchT)) - p.pitch) * r;
+      // Ease onto it; gentler up close (where small moves swing the angle a lot), and it gives way while you
+      // move the mouse yourself so the two never fight. A small dead zone stops micro-corrections.
+      const yawT = Math.atan2(-dx, -dz), pitchT = Math.max(-1.2, Math.min(1.2, Math.atan2(dy, Math.hypot(dx, dz))));
+      const mouse = performance.now() - (c.mouseAt ? c.mouseAt() : 0) < 250, rate = (mouse ? 2.5 : 8) * Math.min(1, 0.35 + L / 6);
+      const r = 1 - Math.exp(-dt * rate), ey = wrap(yawT - p.yaw), ep = pitchT - p.pitch;
+      if (Math.abs(ey) > 0.025) p.yaw += (ey - Math.sign(ey) * 0.025) * r;
+      if (Math.abs(ep) > 0.03) p.pitch += (ep - Math.sign(ep) * 0.03) * r * 0.7;
     }
   }
   // After the camera is placed: the marker over the target.
