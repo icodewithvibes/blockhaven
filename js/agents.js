@@ -1002,6 +1002,127 @@ class Agent {
     }
     return 'unknown tool';
   }
+  // ---- no key: they still help. A plain-words reader picks the job, the same routines as online do the work ----
+  async helpOffline(text) {
+    const ctx = this.ctx, R = this.id === 'rick', t = ' ' + String(text).toLowerCase().replace(/[^a-z0-9' ]+/g, ' ').replace(/\s+/g, ' ') + ' ';
+    const say = (r, m) => { const l = R ? r : m; if (l) this.speak(l); }, has = re => re.test(t), m = this.mob(), p = this.fp();
+    const pose = k => { const q = this.mob(); if (q && !this.sys.fightJob) q.pose = k; };
+    if (!m) return;
+    if (p) m.yaw = Math.atan2(-(p.pos.x - m.pos.x), -(p.pos.z - m.pos.z));
+    // stop what we're doing
+    if (has(/ (stop|cancel|never ?mind|forget it|chill|enough) /)) {
+      m.cmd = null; const o = this.other(); if (o && o.job) o.interrupt(this.ctx.playerName());
+      if (this.sys.fightJob) { this.sys.fightJob.stop = true; this.sys.autoFightCD = 60; }
+      return say('Fine. Stopping. *burp*', 'O-okay, I stopped!');
+    }
+    if (has(/ (wait|hold on|hang on|one sec|a sec|pause) /)) { m.cmd = null; return say('I\'m listening. Say "keep going" when you\'re done.', 'O-okay, I\'ll wait! Say "keep going" when you\'re ready.'); }
+    if (this.lastQuest && has(/ (keep going|continue|carry on|resume|go on|go ahead|ok go|lets go|let's go) /) && !this.placeIn(t)) {
+      say('Back to it.', 'O-okay, let\'s keep going!'); await this.quest(this.lastQuest); if (this.cut) return;
+      const n = p && ctx.questStep(p.id); return say(n ? `Done. Next is "${n.title}".` : 'Done.', n ? `D-done! Next is "${n.title}"!` : 'Done!');
+    }
+    // the Journey: what's next / do it / guide me
+    const questy = has(/ (quest|journey|mission|objective|step|story|doom|golem|queen|hive|citadel|throne|altar) /) || has(/ (what's|whats|what is) next /);
+    if (questy) {
+      const st = p && ctx.questStep(p.id);
+      const ask = has(/ (what|where|how|which|is there|tell me|explain)/) && !has(/ (do it|do the|do my|do every|do all|for me|take me|guide|show me|help me|walk me|lead)/);
+      if (st === null) return say('Your whole Journey\'s done. You beat it. I\'m almost impressed.', 'Y-you finished the whole Journey! That\'s amazing!');
+      if (!st) return say('I can\'t read your Journey from here.', 'I-I can\'t see your Journey right now.');
+      if (ask) return say(`Next up: ${st.title}. ${st.hint || ''}`.slice(0, 230), `N-next is "${st.title}". ${st.hint || ''}`.slice(0, 230));
+      const guide = has(/ (guide|show me|walk me|lead|myself|i ll do|i will do|i want to do|help me do|with me|teach)/);
+      const all = has(/ (every|all|rest|whole|entire|everything|the end) /) || (has(/ doom /) && !has(/ next /));
+      say(guide ? (all ? 'Alright, tour mode. I\'ll show you every step, you do the work.' : `Fine, I'll walk you through "${st.title}". You do it.`) : (all ? 'Every quest? Ugh. Fine. Strap in, we\'re speedrunning your life.' : `"${st.title}"? I'll knock it out. Watch a genius work.`),
+        guide ? 'O-okay! I\'ll show you where to go, you got this!' : (all ? 'W-we\'re doing ALL of them? Okay, okay, let\'s go!' : 'Okay! I-I\'ll help do that one!'));
+      this.lastQuest = { mode: guide ? 'guide' : 'do', all }; const r = await this.quest(this.lastQuest);
+      if (this.cut) return;
+      const done = ctx.questStep(p.id);
+      if (done === null) return say('That\'s the whole Journey. Doom\'s done. You\'re welcome.', 'W-we did it! The whole thing!');
+      const last = r.split('\n').pop() || '';
+      if (done && st && done.id === st.id) return say(`Not done yet: ${last.replace(/^[^:]*: /, '')}`.slice(0, 220), `Hmm, w-we're stuck: ${last.replace(/^[^:]*: /, '')}`.slice(0, 220));
+      return say(done ? `Done. Next is "${done.title}". Say the word.` : 'Done.', done ? `We did it! Next is "${done.title}"!` : 'We did it!');
+    }
+    // boss fights and danger
+    if (has(/ (fight|boss|kill|attack|shoot|defend|protect|save me|help me|monster|beat) /)) {
+      if (ctx.bossList().length) { if (!this.sys.fightJob) this.sys.startFight(240); return say('Boss? Finally, something fun. Morty, flank it!', 'O-okay, I-I got your back! Rick, let\'s go!'); }
+      const foe = ctx.creaturesNear((p || m).pos, 18).filter(c => c.info && c.info.hostile).sort((a, b) => a.pos.distanceTo((p || m).pos) - b.pos.distanceTo((p || m).pos))[0];
+      if (foe) { await this.exec('attack', { target: String(foe.id) }); return say('Handled.', 'G-got it!'); }
+      if (has(/ help me /) && p && (p.health ?? 20) < 12) { await this.exec('heal_player', { amount: 6 }); return say('There. Try not to die, it\'s paperwork.', 'Here, let me heal you!'); }
+      if (!has(/ help me /)) return say('There\'s nothing here worth shooting.', 'I-I don\'t see anything to fight.');
+    }
+    if (has(/ (heal|hurt|dying|health|hearts|medic|bleeding) /)) { const r = await this.exec('heal_player', { amount: 6 }); return say(r.startsWith('healed') ? 'Healing ray. Don\'t make it weird.' : `Ray's recharging. ${r}`, r.startsWith('healed') ? 'Th-there! Feel better?' : `It's still charging! ${r}`); }
+    // travel
+    if (has(/ (take me|bring me|portal me|send me|teleport|go to|lets go|let s go|travel|fly me) /)) {
+      const place = this.placeIn(t);
+      if (!place) return say(`Where? I know: ${Object.keys(TRAVEL).slice(0, 12).join(', ')}...`, 'W-where to? Like the moon, or a village, or the citadel?');
+      pose('guide'); say(`Portal's open. ${TRAVEL[place].split(/[(,]/)[0]}, here we come.`, `${TRAVEL[place].split(/[(,]/)[0]}? Okay, h-here we go!`); await sleep(900);
+      const r = await this.exec('take_player_to', { place, bring: 'both' }); if (!r.startsWith('portal')) say(r, r); return;
+    }
+    if (has(/ (go home|leave|go away|bye|get lost|scram) /)) { const r = await this.exec('go_home', {}); return say(r.startsWith('you portaled') ? '' : 'I AM home.', ''); }
+    if (has(/ (follow|come here|come with|come on|over here|with me|join me) /)) {
+      for (const k of ['rick', 'morty']) this.sys.companions.add(k); this.sys.saveWith(); ctx.spawnSoon && ctx.spawnSoon();
+      if (p) m.cmd = { kind: 'follow', target: () => this.fp(), dur: 10, run: true };
+      return say('Fine, I\'ll tag along. Don\'t make it weird.', 'C-coming! Wait up!');
+    }
+    // stuff
+    if (has(/ (give|need|want|hand|gimme|can i have|get me) /)) {
+      const item = this.itemIn(t);
+      if (!item) return say('Give you what? Be specific, I\'m a genius not a mind reader. Well, I am, but no.', 'U-um, give you what exactly?');
+      const one = /pickaxe|sword|axe|shovel|portal_gun|helmet|chest|boots|leggings|bow/.test(item), n = parseInt((t.match(/ (\d+) /) || [])[1], 10);
+      const r = await this.exec('give_player', { item, count: n > 0 ? n : one ? 1 : 16 });
+      return say(r.startsWith('gave') ? `${r.replace(/^gave/, 'Here:')}. Don't lose it.` : r, r.startsWith('gave') ? `${r.replace(/^gave/, 'H-here:')}!` : r);
+    }
+    if (has(/ (build|make me|construct|put up) /)) {
+      const bps = blueprintNames(), name = bps.find(b => t.includes(' ' + b.replace(/_/g, ' ') + ' ') || t.includes(' ' + b + ' '));
+      const kind = BUILDS.find(b => t.includes(' ' + b));
+      if (!name && !kind) return say(`Build what? I've got plans for: ${bps.slice(0, 10).join(', ')}.`, `W-what should I build? Rick has: ${bps.slice(0, 8).join(', ')}.`);
+      const c = p || m, fx = -Math.sin(c.yaw ?? m.yaw ?? 0), fz = -Math.cos(c.yaw ?? m.yaw ?? 0);
+      const x = Math.round(c.pos.x + (p ? (p.pos.x - m.pos.x) : fx) / (p ? Math.max(1, p.pos.distanceTo(m.pos)) : 1) * 10), z = Math.round(c.pos.z + (p ? (p.pos.z - m.pos.z) : fz) / (p ? Math.max(1, p.pos.distanceTo(m.pos)) : 1) * 10);
+      say(`One ${name || kind}, coming up. Stand back.`, `O-okay! Building a ${name || kind}!`); pose('build');
+      const r = name ? await this.exec('build_blueprint', { name, x, z }) : await this.exec('build', { kind, x, z, size: 9, height: 6, block: 'stone_brick' });
+      return say(/error|unknown|too far/.test(r) ? r.slice(0, 200) : 'Done. Architecture. Nailed it.', /error|unknown|too far/.test(r) ? r.slice(0, 200) : 'T-ta-da!');
+    }
+    if (has(/ (repair|fix|restore|rebuild) /)) {
+      const c = p || m; pose('build'); const r = await this.exec('repair_area', { x: c.pos.x, z: c.pos.z, radius: 14 });
+      return say(r.startsWith('restored') ? 'Fixed. Like it never happened.' : 'Nothing\'s broken here.', r.startsWith('restored') ? 'A-all fixed!' : 'Everything looks fine already!');
+    }
+    if (has(/ (how do i|how to|recipe|craft) /)) {
+      const w = t.replace(/ (how do i|how to|recipe for|recipe|craft|make|a|an|the|get|for|me|you) /g, ' ').trim();
+      const r = recipeText(w.replace(/ /g, '_')); return say(String(r).slice(0, 230), String(r).slice(0, 230));
+    }
+    if (has(/ (night|day) /) && has(/ (make it|set|turn|skip) /)) { const w = has(/ night /) ? 'night' : 'day'; await this.runScript([`time ${w}`]); return say(`Boom. ${w === 'day' ? 'Sunshine' : 'Spooky time'}.`, 'Whoa, I-I changed the time!'); }
+    if (has(/ (hi|hello|hey|yo|sup) /)) return say('What. I\'m busy being a genius. Ask me for a quest, a portal, a fight...', 'H-hi! I can help with quests, fights, portals, stuff like that!');
+    say(pick(REPLY[this.id]), pick(REPLY[this.id]));
+    if (!this.sys.hintedOff) { this.sys.hintedOff = true; await sleep(2400); say('Try: "do the next quest", "guide me", "take me to the moon", "heal me", "build a castle", "help me fight".', 'Y-you can ask us stuff like "do every quest", "take me to the citadel", or "heal me"!'); }
+  }
+  placeIn(t) {
+    const words = [['moon', 'moon'], ['lumen', 'moon'], ['cindral', 'rubra'], ['red planet', 'rubra'], ['amoretta', 'amora'], ['pink', 'amora'], ['frostmere', 'glacia'], ['ice planet', 'glacia'], ['mossvane', 'verdant'], ['mushroom', 'verdant'],
+      ['emberwake', 'ember'], ['volcano', 'ember'], ['nimbara', 'velorum'], ['sky island', 'velorum'], ['cronenberg', 'cronen'], ['garage', 'garage'], ['your house', 'c137'], ['c137', 'c137'], ['c 137', 'c137'], ['kessa', 'kessa'], ['tumble', 'tumble'], ['ring', 'halo'],
+      ['doom', 'citadel'], ['throne', 'citadel'], ['golem', 'henge'], ['queen', 'hive'], ['crash', 'crash'], ['zorp', 'crash'], ['spawn', 'spawn'], ['earth', 'earth'], ['home', 'home_village']];
+    for (const k of Object.keys(TRAVEL)) if (k.length > 3 && t.includes(' ' + k.replace(/_/g, ' '))) return k;
+    for (const [w, k] of words) if (t.includes(' ' + w) && k in TRAVEL) return k;
+    return null;
+  }
+  itemIn(t) {
+    const w = t.trim().split(' ').filter(x => x.length > 2 && !/^(give|need|want|hand|gimme|can|have|get|some|the|and|please|more|you|for|me|any|lot|lots|of|rick|morty)$/.test(x));
+    for (let i = 0; i < w.length - 1; i++) for (const k of [w[i] + '_' + w[i + 1], w[i] + '_' + w[i + 1].replace(/s$/, '')]) if (ALL_ITEMS[k] != null || k in GIFTS) return k;
+    for (const k of Object.keys(GIFTS)) if (t.includes(' ' + k.replace(/_/g, ' '))) return k;
+    for (const x of w) { if (ALL_ITEMS[x] != null) return x; if (ALL_ITEMS[x.replace(/s$/, '')] != null) return x.replace(/s$/, ''); }
+    for (const x of w) { const k = Object.keys(ALL_ITEMS).find(n => n.endsWith('_' + x.replace(/s$/, ''))); if (k) return k; }
+    return null;
+  }
+  // Without being asked: jump into boss fights next to the player, patch them up when they're hurting.
+  autoHelp(dt) {
+    const ctx = this.ctx, S = this.sys, m = this.mob(), p = this.fp(); if (!m || !p || ctx.paused()) return false;
+    if ((this.autoT = (this.autoT ?? 2) - dt) > 0) return false; this.autoT = 1.5;
+    if (this.id === 'rick' && !S.fightJob && (S.autoFightCD = (S.autoFightCD || 0) - 1.5) <= 0) {
+      const b = ctx.bossList().find(b => b.state !== 'burrow' && b.state !== 'hide' && Math.hypot(b.pos.x - p.pos.x, b.pos.z - p.pos.z) < 48);
+      if (b && p.pos.distanceTo(m.pos) < 60) { S.autoFightCD = 20; S.startFight(240); this.speak(pick(['Boss fight! Morty, with me!', 'Oh, it\'s ON. Stand back, kid.', 'Something big wants to die. Let\'s help it.'])); return true; }
+    }
+    if (this.id === 'morty' && this.healCD <= 0 && (p.health ?? 20) <= 8 && p.pos.distanceTo(m.pos) < 30) {
+      this.exec('heal_player', { amount: 6 }).then(r => r.startsWith('healed') && this.speak(pick(['H-hold on, I got you!', 'You\'re hurt! Here!', 'Healing ray! Rick showed me this one.'])));
+      return true;
+    }
+    return false;
+  }
   // ---- no key: a small scripted brain ----
   offline(dt) {
     const m = this.mob(), ctx = this.ctx; if (!m || this.busy) return;
@@ -1011,13 +1132,15 @@ class Agent {
       if (this.inbox.some(h => h.direct) && !this.holdSaid) { this.holdSaid = true; this.speak(this.id === 'rick' ? 'Hold on, my brain\'s buffering. *burp* Give me a sec.' : 'O-one sec, I\'m thinking!'); }
       return;
     }
-    if (this.inbox.some(h => h.direct)) {
-      this.inbox.splice(0); this.busy = true;
-      setTimeout(() => { this.speak(pick(REPLY[this.id])); this.busy = false;
-        if (!this.sys.hinted && this.id === 'rick' && !PROXY_URL) { this.sys.hinted = true; setTimeout(() => this.speak('Want me ACTUALLY smart? Put a Claude API key in Settings. Then you get the real me.'), 2600); } }, 700);
+    if (this.inbox.some(h => h.direct)) { // no Claude: read what they asked and do it with the same moves
+      const said = this.inbox.filter(h => h.direct).map(h => h.text).pop() || ''; this.inbox.splice(0);
+      this.busy = true; this.job = true; this.cut = false;
+      sleep(500).then(() => this.helpOffline(said)).catch(e => console.warn('[rick&morty offline]', e))
+        .finally(() => { this.busy = false; this.job = false; const q = this.mob(); if (q && !this.sys.fightJob) q.pose = ''; });
       return;
     }
     this.inbox.splice(0);
+    if (this.autoHelp(dt)) return;
     if ((this.offT -= dt) > 0 || !this.sys.home()) return; // away from home they just tag along
     this.offT = 7 + Math.random() * 9;
     const r = Math.random(), o = this.other() && this.other().mob();
@@ -1336,6 +1459,7 @@ export class Agents {
       const far = direct && (!m || !q || q.pos.distanceTo(m.pos) > 40);
       a.hear(far ? `${from.name} (calling you on your phone from far away)` : from.name, text, direct); if (direct) a.focus = from.id;
       if (far) { this.companions.add(k); this.saveWith(); this.ctx.spawnSoon && this.ctx.spawnSoon(); } // they come to whoever called: portal in next to them (update / netTick / the spawner do the trip)
+      if (direct && !this.live && a.job) a.interrupt(from.name); // offline: a quest pauses so they can answer
       if (direct && this.live) { if (a.busy) { a.interrupt(from.name); continue; } a.nextT = 0; a.wake = far ? `${from.name} just called you on your phone, so you portaled in next to them. Answer and do what they asked.` : 'the player just talked to you'; }
     }
   }
