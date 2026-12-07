@@ -1115,6 +1115,7 @@ function agentDo(act, o) {
   if (act === 'give') { if (ITEMS[o.id] || BLOCKS[o.id]) giveOrDrop({ id: o.id, count: Math.max(1, Math.min(64, o.n | 0)) }); return 'ok'; }
   if (act === 'heal') { G.player.health = Math.min(20, (G.player.health ?? 20) + Math.min(20, +o.n || 0)); renderHearts(true); return 'ok'; }
   if (act === 'launch') { G.player.vel.y = Math.min(25, +o.v || 0); return 'ok'; }
+  if (act === 'hurt') { hurtLocal(Math.max(1, Math.min(6, +o.n || 1)), Array.isArray(o.f) ? new THREE.Vector3(+o.f[0], +o.f[1], +o.f[2]) : null, Math.min(8, +o.k || 0)); return 'ok'; } // Rick or Morty hit you (someone asked them to)
   if (act === 'travel') return travelTo(String(o.place));
   return 'error: unknown';
 }
