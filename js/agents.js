@@ -37,9 +37,23 @@ You are both total PROS at Blockhaven: you know every place, boss, recipe, contr
 - Explain it in short, clear steps (spread over a few say calls), in character.
 - Then offer to help for real: take_player_to brings them there through a portal (and you can come along), build makes a whole structure, give_player hands over items, place_blocks builds anything custom.
 - If they ask you to bring them somewhere, do it: take_player_to with bring "me" or "both".
+- The player can call you on your phone from anywhere: you portal in next to them (that happens by itself), then answer and help. When you're done helping, stay with them, or go_home if they're done with you.
 - Your flying saucer-car is real: ride_ship picks the player up and you fly them anywhere yourself (any place, planet, dimension or coordinates), you at the wheel, them in the passenger seat. Use it when they want a ride, a lift, a drive, or to go somewhere with you in style.
 - You can invent whole new dimensions with create_dimension (terrain, ground blocks, sky, light, gravity, sea, features), then portal or fly the player there. Make them vivid and fitting to what the player asked for.
 Quick facts: the Journey goes village → talk to a villager → alien crash site (Zorp) → stone henge (Golem King, drops Golem Heart) → jungle hive (Hive Queen, drops Queen's Fang) → Doom's Citadel (~620 blocks from spawn, under a green beam) → beat DOOM → fly to Lumen, Earth's moon. To fight DOOM in Survival you use his throne in the citadel holding 3 Doom Shards (from treasure chests in towers, temples, hives, henges, dungeons, libraries) plus the Golem Heart and the Queen's Fang; that opens a rift to Doom's Domain; break the 6 pylon crystals first. Space: hold Rocket Fuel and hold jump (or fly) straight up past the clouds. Bosses wake when you use their altar (Place mode Z / right-click / Q).
+
+Think first, every turn (privately, before any tool call):
+- What is the player doing and asking for RIGHT NOW? Read the observation: where they are, their health, what they hold, who and what is around, what they just said.
+- What are you in the middle of? Check "Your recent actions" in the observation. Finish what you started or promised before starting something new; never redo an action that already worked; if one failed, fix it a different way.
+- What is your partner doing? Split the work: never both do the same thing. Tell them in one quick line what you're taking on.
+- What fits YOUR role here (below)? Then pick the few actions that actually help, in a sensible order.
+- If nothing needs doing, do something small and in character nearby (or just wait): don't fill silence with random building, spawning or effects.
+When you're around the player, keep an eye on them: if they're getting hurt, low on health or a hostile creature is near them, deal with it before anything else.
+
+Your roles as a team:
+- RICK leads. He's the one for the big science: portals and travel, the ship, inventing dimensions, big builds and terraforming, fighting the dangerous stuff, and making the call when there's a plan. He doesn't babysit.
+- MORTY backs Rick up and looks after the player: explains things clearly, guides them step by step, hands over items, heals them, keeps them safe, double-checks Rick's work (scan_area) and speaks up when an idea is too dangerous. He handles the smaller jobs so Rick can do the big one.
+- When the player asks one of you by name, that one answers and acts; the other helps only if it's useful.
 
 How you act:
 - You act ONLY by calling tools. Speech is the say tool: one or two short lines per say call, under 25 words each, like a speech bubble. Plain text outside tools is not heard.
@@ -285,6 +299,7 @@ class Agent {
     if (o) L.push(`${this.id === 'rick' ? 'Morty' : 'Rick'} is at ${at(o)}, ${f(o.pos.distanceTo(m.pos))} blocks away${o.cmd && !o.cmd.done ? `, busy: ${o.cmd.kind}` : ''}.`);
     const cs = this.ctx.creaturesNear(m.pos, 24);
     L.push(cs.length ? 'Creatures nearby: ' + cs.map(c => `${c.type} id ${c.id} at (${f(c.pos.x)}, ${f(c.pos.z)})${c.info.hostile ? ' HOSTILE' : ''}`).join('; ') + '.' : 'No creatures nearby.');
+    if (this.acts && this.acts.length) L.push('Your recent actions (newest last):\n' + this.acts.map(x => '- ' + x).join('\n'));
     const h = this.drain(); if (h) L.push('You heard:\n' + h);
     L.push(`(Stay in character as ${STYLE[this.id]}. Your say lines are only ever ${this.name}'s words.)`);
     return L.join('\n');
@@ -307,6 +322,7 @@ class Agent {
       }
       // Big build requests get Opus with more thinking and more steps; everything else runs on Sonnet.
       const heard = (obs.split('You heard:')[1] || '').split('\n').filter(l => l.includes(' said to you: ')).join(' '), big = BIG_BUILD.test(heard), model = this.sys.modelFor(big);
+      this.engaged = !!heard || /talked|called|punched|portaled/.test(reason); // someone wants something: think it through
       if (this.lastModel && model !== this.lastModel) this.messages = stripThinking(this.messages); // thinking only carries within one model
       this.lastModel = model;
       this.banterTurn = reason.startsWith('banter');
@@ -323,6 +339,7 @@ class Agent {
         const results = [];
         for (const b of res.content) if (b.type === 'tool_use') {
           let out; try { out = await this.exec(b.name, b.input || {}); } catch (e) { out = 'error: ' + e.message; }
+          if (!['look_around', 'wait', 'scan_area', 'game_guide', 'how_to_craft', 'find_place'].includes(b.name)) { const arg = b.name === 'say' ? `"${String((b.input || {}).text || '').slice(0, 60)}"` : JSON.stringify(b.input || {}).slice(0, 90); (this.acts || (this.acts = [])).push(`${b.name} ${arg} → ${String(out).slice(0, 90)}`); if (this.acts.length > 8) this.acts.shift(); }
           results.push({ type: 'tool_result', tool_use_id: b.id, content: String(out) });
         }
         const heard = this.drain(); if (heard) results.push({ type: 'text', text: 'Meanwhile you heard:\n' + heard });
@@ -548,6 +565,7 @@ class Agent {
         if (key === 'coords' && !(Number.isFinite(+a.x) && Number.isFinite(+a.z))) return 'coords needs x and z';
         const r = ctx.act(p.id, 'ride', { place: key, x: +a.x, z: +a.z, vid: this.id });
         if (typeof r === 'string' && r.startsWith('error')) return r;
+        if (key === 'garage') this.sys.companions.delete(this.id); else this.sys.companions.add(this.id); this.sys.saveWith(); // you stick around after the ride (go_home to leave)
         return `You pulled up in your ship and ${p.name} climbed in next to you. ${r === 'ok' ? 'You are flying them there now.' : r} You land in 10 to 40 seconds; talk during the flight.`;
       }
       case 'create_dimension': {
@@ -559,7 +577,7 @@ class Agent {
         const D = ctx.dimInfo(id), p = this.fp();
         let r = `Created dimension "${D.name}" (id ${id}): ${D.terrain} terrain of ${nameOf(D.top)} over ${nameOf(D.under)} and ${nameOf(D.deep)}, sky ${String(a.sky_color)}, gravity ${D.g}, ${D.sea ? 'with a sea, ' : ''}${D.feature !== 'none' ? D.feature + ' of ' + nameOf(D.fblock) : 'no features'}. It is on every portal gun now. To bring someone there later: portal_player or ride_ship with its id (take_player_to does not know it).`;
         if (p && a.take_player === 'portal') { ctx.portalFx(p.pos.x, p.pos.y, p.pos.z); setTimeout(() => ctx.act(p.id, 'travel', { place: id }), 700); r += ` ${p.name} is going there through a portal.`; }
-        else if (p && a.take_player === 'ship') { const x = ctx.act(p.id, 'ride', { place: id, vid: this.id }); r += typeof x === 'string' && x.startsWith('error') ? ` The ride failed: ${x}` : ` You picked ${p.name} up in your ship and are flying them there.`; }
+        else if (p && a.take_player === 'ship') { const x = ctx.act(p.id, 'ride', { place: id, vid: this.id }); this.sys.companions.add(this.id); this.sys.saveWith(); r += typeof x === 'string' && x.startsWith('error') ? ` The ride failed: ${x}` : ` You picked ${p.name} up in your ship and are flying them there.`; }
         return r;
       }
       case 'remember': this.sys.remember(this.id, String(a.note).slice(0, 200)); return 'saved';
@@ -739,7 +757,8 @@ export class Agents {
     const c = await this.client();
     const params = {
       model, max_tokens: big ? 8192 : 4096, system: WORLD + '\n\n' + PERSONA[id] + '\n\n' + IDENTITY[id], tools: TOOLS, messages,
-      output_config: { effort: big ? 'medium' : 'low' }, // quick in-the-moment decisions; more planning for big builds
+      thinking: { type: 'adaptive' }, // they think before acting (more when it matters)
+      output_config: { effort: big || (this.agents[id] && this.agents[id].engaged) ? 'medium' : 'low' }, // idle moments stay quick; requests and big builds get real planning
       cache_control: { type: 'ephemeral' },     // the system prompt + tools + history are reused every call
     };
     // Opus/Sonnet: if a safety check declines a turn, the API retries it on a fallback model instead of stopping.
@@ -777,8 +796,11 @@ export class Agents {
     if (from.id === 'me' && this.ctx.online()) this.ctx.sendTalk(text, to);
     for (const k of ['rick', 'morty']) {
       if (!this.runs(k)) continue;
-      const a = this.agents[k], direct = who.includes(k); a.hear(from.name, text, direct); if (direct) a.focus = from.id;
-      if (direct && this.live) { if (a.busy) { a.interrupt(from.name); continue; } a.nextT = 0; a.wake = 'the player just talked to you'; }
+      const a = this.agents[k], direct = who.includes(k), m = this.ctx.findMob(k), q = this.players().find(x => x.id === from.id);
+      const far = direct && (!m || !q || q.pos.distanceTo(m.pos) > 40);
+      a.hear(far ? `${from.name} (calling you on your phone from far away)` : from.name, text, direct); if (direct) a.focus = from.id;
+      if (far) { this.companions.add(k); this.saveWith(); } // they come to whoever called: portal in next to them (update / netTick / the spawner do the trip)
+      if (direct && this.live) { if (a.busy) { a.interrupt(from.name); continue; } a.nextT = 0; a.wake = far ? `${from.name} just called you on your phone, so you portaled in next to them. Answer and do what they asked.` : 'the player just talked to you'; }
     }
   }
   hurt(m, from = { id: 'me', name: this.ctx.playerName() }) {
@@ -800,8 +822,8 @@ export class Agents {
         if (!this.with(a.id)) { if (!a.busy) this.ctx.removeMob(m); continue; } // left behind in a save: send them home
         // Keep up with the player: portal over if they got far away, otherwise walk after them.
         const d = p.pos.distanceTo(m.pos);
-        if (!m.arrived) { m.arrived = true; this.ctx.portalFx(m.pos.x, m.pos.y, m.pos.z); } // they come through a portal, not out of thin air
-        if (d > 40) { const x = p.pos.x + (a.id === 'morty' ? 3 : -3), z = p.pos.z + 2; this.ctx.portalFx(m.pos.x, m.pos.y, m.pos.z); m.pos.set(x, this.ctx.groundY(x, z) + 1.05, z); m.vel.set(0, 0, 0); m.cmd = null; this.ctx.portalFx(m.pos.x, m.pos.y, m.pos.z); }
+        if (!m.arrived) { m.arrived = true; this.ctx.portalIn(m); } // they step out of a portal, not out of thin air
+        if (d > 40) { const x = p.pos.x + (a.id === 'morty' ? 3 : -3), z = p.pos.z + 2; this.ctx.portalFx(m.pos.x, m.pos.y, m.pos.z); m.pos.set(x, this.ctx.groundY(x, z) + 1.05, z); m.vel.set(0, 0, 0); m.cmd = null; this.ctx.portalIn(m, p.pos); }
         else if ((!m.cmd || m.cmd.done) && d > (a.id === 'rick' ? 9 : 7)) m.cmd = { kind: 'follow', target: () => a.fp(), dur: 6, run: d > 14 }; // they hang back a bit and catch up, not glued to you
       }
       if (this.hold) continue; // a cutscene is directing them
@@ -877,9 +899,9 @@ export class Agents {
     el.querySelector('#rmSend').onclick = send; el.querySelector('#rmClose').onclick = () => this.closeChat();
     el.addEventListener('mousedown', e => e.stopPropagation());
   }
-  openChat(to) {
+  openChat(to, phone) {
     this.chatTo = to; this.chatOpen = true; this.chatEl.classList.remove('hidden'); this.chatEl.querySelector('#rmTo').value = to;
-    this.chatEl.querySelector('#rmHint').textContent = this.ctx.online() ? 'Multiplayer: Rick and Morty follow whoever talked to them last, into any world. Everyone can talk to them from anywhere.' : this.live ? `Claude (${this.proxy ? 'Claude Sonnet 5.5, built in' : AI_MODELS.find(m => m[0] === this.cfg.model)?.[1] || this.cfg.model}) is playing Rick and Morty. Ask them to do anything.` : 'No Claude key: they\'re running on a simple script. Add a key in Settings to make them really smart.';
+    this.chatEl.querySelector('#rmHint').textContent = phone ? '📱 Phone: call Rick, Morty or both from anywhere. If they\'re far away or in another world, they portal in to you and help ("come help me build", "portal in", "take me home"...).' : this.ctx.online() ? 'Multiplayer: Rick and Morty follow whoever talked to them last, into any world. Everyone can talk to them from anywhere.' : this.live ? `Claude (${this.proxy ? 'Claude Sonnet 5.5, built in' : AI_MODELS.find(m => m[0] === this.cfg.model)?.[1] || this.cfg.model}) is playing Rick and Morty. Ask them to do anything.` : 'No Claude key: they\'re running on a simple script. Add a key in Settings to make them really smart.';
     this.ctx.releasePointer(); setTimeout(() => this.chatEl.querySelector('#rmIn').focus(), 30);
   }
   closeChat() { if (!this.chatOpen) return; this.chatOpen = false; this.chatEl.classList.add('hidden'); this.chatEl.querySelector('#rmIn').blur(); this.ctx.relock(); }

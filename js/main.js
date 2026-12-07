@@ -1204,13 +1204,18 @@ function makeDim(d) {
 function dimByName(n) { const k = String(n).trim().toLowerCase(); if (DIMS[k] && DIMS[k].custom) return k; for (const [id, D] of Object.entries(DIMS)) if (D.custom && (D.name.toLowerCase() === k || dimId(D.name) === dimId(k))) return id; return null; }
 const agentsFx = (x, y, z, k) => { agentFx(x, y, z, k); if (net.online) net.sendCustom({ t: 'rmfx', a: [+x.toFixed(2), +y.toFixed(2), +z.toFixed(2)], k }); };
 const agents = new Agents({
-  findMob: id => { for (const m of mobs.mobs.values()) if (m.vid === id && m.deadT < 0 && !m.local) return m; return null; },
+  findMob: id => { for (const m of mobs.mobs.values()) if (m.vid === id && m.deadT < 0 && !m.local && !m.leaving) return m; return null; },
+  // Arriving and leaving through a real portal they step in and out of (timing keyframed in Blender).
+  portalIn: (m, toward) => { pgun.portalIn(m, toward); if (net.online) net.sendCustom({ t: 'rmfx', a: [+m.pos.x.toFixed(2), +m.pos.y.toFixed(2), +m.pos.z.toFixed(2)], k: 'portal' }); },
   mobById: n => mobs.mobs.get(n) || null,
   alive: m => m.deadT < 0 && mobs.mobs.get(m.id) === m,
   player: () => G.player, playerName: () => settings.name || 'Player', mode: () => G.mode,
   onPlanet: () => G.dim === 'rick', playerHere: () => G.state === 'playing', paused: () => G.state !== 'playing',
   dim: () => G.dim, dimName: () => DIM_NAMES[G.dim] || G.dim, maxY: () => H - 2,
-  removeMob: m => { agentFx(m.pos.x, m.pos.y, m.pos.z, 'portal'); mobs.remove(m); },
+  removeMob: m => {
+    if (m.rm && m.root && m.root.visible && !m.leaving) { if (net.online) net.sendCustom({ t: 'rmfx', a: [+m.pos.x.toFixed(2), +m.pos.y.toFixed(2), +m.pos.z.toFixed(2)], k: 'portal' }); pgun.portalOut(m, () => { if (mobs.mobs.get(m.id) === m) mobs.remove(m); }); }
+    else { agentFx(m.pos.x, m.pos.y, m.pos.z, 'portal'); mobs.remove(m); }
+  },
   playerInfo: playerInfoText, guide: guideText, findPlace: describeSpot, travel: travelTo,
   makeDim: d => makeDim(d), dimByName: n => dimByName(n), dimInfo: id => DIMS[id],
   online: () => net.online,
@@ -1386,6 +1391,7 @@ document.addEventListener('keydown', e => {
     if (k === 'v') cycleCamera();
     if (k === 'h' && !junk.key()) ufos.key();
     if (k === 'j') { emotes.toggle(); e.preventDefault(); return; }
+    if (k === 'p') { agents.openChat(agents.chatTo || 'both', true); e.preventDefault(); return; } // phone Rick & Morty from anywhere
     if (k === 'b') doomBolt();
     if (k === 'q') { G.keyPlace = true; G.placeCD = 0; }
     const slot = ABIL_KEYS[k]; if (slot !== undefined) powers.press(slot);
@@ -2264,7 +2270,7 @@ function frame(now) {
     net.update(dt);
     updateRemotes(dt); friends.update(dt); minimap.update(dt);
     const dts = dt * (G.timeScale || 1) * combat.scale; // hit-stop and perfect-dodge slow motion slow the world, not you
-    mobs.update(dts, camera.position); xenos.update(dts);
+    mobs.update(dts, camera.position); xenos.update(dts); pgun.lateUpdate(dts);
     agents.update(dt);
     bosses.update(dts); rift.update(dt);
     watchers.update(dt, camera, dayAmount() < 0.2 && G.state === 'playing' && G.dim === 'earth');
@@ -2408,7 +2414,7 @@ const GUIDE = {
     <p>• press or hold <b>Q</b> while aiming, or</p>
     <p>• two-finger click (right click), as before.</p>
     <h3>Hero powers</h3><p><b>F</b>, <b>G</b>, <b>C</b>, <b>X</b> use your hero's four abilities (shown above the hotbar). Some you tap, some you hold, some switch on and off. Anime heroes transform with <b>Y</b> (press again at the top form to power down).</p>
-    <h3>Other</h3><p><b>Click</b> a villager to talk · <b>1–9</b> / scroll pick a slot · <b>E</b> inventory &amp; crafting (Survival) or block index (Creative) · <b>T</b> chat · <b>V</b> camera view · <b>J</b> emotes (🛸 <i>Beam me up</i> outdoors calls a UFO to take you aboard) · <b>Esc</b> menu</p>
+    <h3>Other</h3><p><b>Click</b> a villager to talk · <b>1–9</b> / scroll pick a slot · <b>E</b> inventory &amp; crafting (Survival) or block index (Creative) · <b>T</b> chat · <b>V</b> camera view · <b>P</b> phone Rick &amp; Morty (from anywhere: they portal in to you) · <b>J</b> emotes (🛸 <i>Beam me up</i> outdoors calls a UFO to take you aboard) · <b>Esc</b> menu</p>
     <p>Chat commands: <code>/time day</code> <code>/time night</code> <code>/gamemode creative|survival</code> <code>/tp x y z</code> <code>/seed</code></p>`,
   Heroes: () => {
     const byKit = {};

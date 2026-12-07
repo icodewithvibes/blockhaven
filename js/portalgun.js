@@ -11,6 +11,17 @@ const CODE = { pair: 'LINK', earth: 'EARTH', c137: 'C-137', cronen: 'CRNBG', ric
 const ABOUT = { pair: 'Two portals right here, linked to each other', earth: 'Back home, where you left', c137: 'Rick and Morty\'s real home street', cronen: 'The same street... gone very wrong', rick: 'Rick\'s garage', moon: 'Earth\'s moon', rubra: 'The red planet', amora: 'Pink island planet', glacia: 'Ice planet', verdant: 'Giant mushroom planet', ember: 'Volcano planet', velorum: 'Floating sky islands', kessa: 'Amber moon', tumble: 'Tiny lumpy moon', halo: 'Nimbara\'s ring' };
 const W = 2.2, H = 2.5;           // portal size (blocks): nearly round, like the show's
 const LIFE = { pair: 150, world: 60, blink: 2.4 };
+// Animation curves keyframed in Blender (models/portal_anim.blend → portal_anim.json, sampled at 60 fps):
+// open (elastic swell and wobble), close (inhale, snap shut), swirl speed, and stepping out of / into a portal.
+let ANIM = null;
+fetch(new URL('../models/portal_anim.json', import.meta.url)).then(r => r.json()).then(j => { ANIM = j; }).catch(() => { });
+const FALLBACK = { open: t => Math.min(1, t / 0.45), close: t => Math.max(0, 1 - t / 0.42), swirl: () => 1, out_fwd: t => -1.1 + Math.min(1, Math.max(0, (t - 0.3) / 0.6)) * 2.6, out_hop: () => 0, out_scale: () => 1, out_lean: () => 0, in_fwd: t => 1 - Math.min(1, t / 0.55) * 2, in_scale: () => 1 };
+function curve(name, t) { // smooth: linear between the 60 fps samples, held at the last one
+  const c = ANIM && ANIM[name]; if (!c) return FALLBACK[name](t);
+  const f = Math.max(0, t) * ANIM.fps, i = Math.floor(f); if (i >= c.length - 1) return c[c.length - 1];
+  return c[i] + (c[i + 1] - c[i]) * (f - i);
+}
+const curveEnd = name => ANIM && ANIM[name] ? (ANIM[name].length - 1) / ANIM.fps : { close: 0.42, in_fwd: 0.55 }[name] || 1;
 
 const VERT = `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 // The show's portal: a round, wobbling disc of liquid green. A thick bright lime rim, spiral arms of deep green
@@ -224,6 +235,56 @@ export class PortalGun {
     const cam = this.ctx.camPos(), n = new THREE.Vector3(cam.x - x, 0, cam.z - z); if (n.lengthSq() < 0.01) n.set(0, 0, 1); n.normalize();
     this.open({ k: 'blink:' + Math.random(), owner: 'fx', dest: 'blink', c: new THREE.Vector3(x, y + H / 2 - 0.1, z), n, upright: true, wd: this.ctx.dim(), life: LIFE.blink });
   }
+
+  // A splash of green goo off the rim as a portal tears open.
+  burst(P) {
+    const hh = (P.upright ? H : W * 1.25) / 2;
+    for (let i = 0; i < 26; i++) {
+      const a = i / 26 * Math.PI * 2, u = new THREE.Vector3(Math.cos(a) * W / 2, Math.sin(a) * hh, 0).applyQuaternion(P.mesh.quaternion), o = u.clone().add(P.c);
+      const out = u.clone().multiplyScalar(2.2).addScaledVector(P.n, 1.2 + Math.random());
+      this.ctx.fx.emit({ x: o.x, y: o.y, z: o.z, vx: out.x, vy: out.y + 1, vz: out.z, life: 0.5 + Math.random() * 0.35, color: [0.5, 1, 0.25], grav: 5, drag: 1.5, glow: true, size: 0.12 });
+    }
+  }
+  // Rick or Morty steps OUT of a portal: it tears open at (x, y, z) facing `toward` (or the camera), they come
+  // through it with a hop and a lean (Blender-timed), then it snaps shut behind them.
+  portalIn(m, toward) {
+    if (!m || !m.root) return;
+    const x = m.pos.x, y = m.pos.y, z = m.pos.z, t = toward || this.ctx.camPos();
+    const n = new THREE.Vector3(t.x - x, 0, t.z - z); if (n.lengthSq() < 0.01) n.set(0, 0, 1); n.normalize();
+    const c = new THREE.Vector3(x, y + H / 2 - 0.1, z);
+    this.open({ k: 'pin:' + m.id + ':' + Math.random(), owner: 'fx', dest: 'blink', c, n, upright: true, wd: this.ctx.dim(), life: 1.25, loud: true });
+    (this.steps || (this.steps = [])).push({ m, base: new THREE.Vector3(x, y, z), n, t: 0, out: true, s0: m.root.scale.x || 1 });
+    m.cineHide = true; m.vel && m.vel.set(0, 0, 0); m.cmd = null;
+  }
+  // ...and INTO one when they leave: done() runs once they're gone.
+  portalOut(m, done) {
+    if (!m || !m.root) { if (done) done(); return; }
+    const f = new THREE.Vector3(Math.sin(m.yaw), 0, Math.cos(m.yaw)), base = m.pos.clone().addScaledVector(f, 1.0), n = f.clone().negate();
+    this.open({ k: 'pout:' + m.id + ':' + Math.random(), owner: 'fx', dest: 'blink', c: new THREE.Vector3(base.x, base.y + H / 2 - 0.1, base.z), n, upright: true, wd: this.ctx.dim(), life: 0.85, loud: true });
+    m.leaving = true; m.cmd = null;
+    (this.steps || (this.steps = [])).push({ m, base, n, t: -0.25, out: false, s0: m.root.scale.x || 1, done });
+  }
+  // After the creatures moved this frame: pose whoever is stepping through a portal.
+  lateUpdate(dt) {
+    if (!this.steps || !this.steps.length) return;
+    for (const S of [...this.steps]) {
+      const m = S.m; S.t += dt;
+      const fin = () => { this.steps.splice(this.steps.indexOf(S), 1); if (m.root) { m.root.scale.setScalar(S.s0); m.root.rotation.x = 0; } };
+      if (S.out) {
+        const fwd = curve('out_fwd', S.t), hop = curve('out_hop', S.t), sc = curve('out_scale', S.t), lean = curve('out_lean', S.t);
+        m.pos.copy(S.base).addScaledVector(S.n, fwd + 1.1 - 1.5); m.pos.y = S.base.y + hop; if (m.vel) m.vel.set(0, 0, 0);
+        m.yaw = Math.atan2(S.n.x, S.n.z); m.cineHide = fwd < -0.55;
+        if (m.root) { m.root.position.copy(m.pos); m.root.visible = !m.cineHide; m.root.scale.setScalar(S.s0 * sc); m.root.rotation.x = lean; }
+        if (S.t >= curveEnd('out_fwd')) { m.cineHide = false; fin(); }
+      } else {
+        const tt = Math.max(0, S.t), fwd = curve('in_fwd', tt), sc = curve('in_scale', tt);
+        m.pos.copy(S.base).addScaledVector(S.n, fwd); if (m.vel) m.vel.set(0, 0, 0); m.yaw = Math.atan2(-S.n.x, -S.n.z);
+        if (m.root) { m.root.position.copy(m.pos); m.root.visible = !m.cineHide; m.root.scale.setScalar(S.s0 * sc); m.root.rotation.x = 0.3 * Math.min(1, tt / 0.3); }
+        if (fwd < -0.5) m.cineHide = true;
+        if (tt >= curveEnd('in_fwd')) { fin(); if (S.done) S.done(); }
+      }
+    }
+  }
   onNet(m, from) {
     const k = from + ':' + m.slot;
     if (m.op === 'close') { const P = this.portals.get(k); if (P) this.close(P); return; }
@@ -243,9 +304,11 @@ export class PortalGun {
     for (const P of [...this.portals.values()]) {
       P.age += dt; P.mesh.visible = P.wd === here;
       if (P.age > P.life && !P.closing) this.close(P);
-      if (P.closing) { P.closing += dt; if (P.closing > 0.5) { this.remove(P); continue; } }
-      const open = P.closing ? 1 - P.closing / 0.5 : Math.min(1, P.age / 0.45);
-      P.mat.uniforms.uT.value = this.t; P.mat.uniforms.uOpen.value = open * (1 + 0.15 * Math.sin(Math.min(1, P.age / 0.45) * Math.PI)); // pops open a bit past full
+      if (P.closing) { P.closing += dt; if (P.closing > curveEnd('close')) { this.remove(P); continue; } }
+      const open = P.closing ? curve('close', P.closing) : curve('open', P.age);
+      P.spinT = (P.spinT || 0) + dt * curve('swirl', P.age);
+      P.mat.uniforms.uT.value = P.spinT + (P.mat.uniforms.uSeed.value || 0); P.mat.uniforms.uOpen.value = Math.max(0, open);
+      if (!P.burst && P.age > 0.05 && P.mesh.visible) { P.burst = true; this.burst(P); }
       if (!P.mesh.visible) continue;
       // green goo dripping off the rim
       if (Math.random() < dt * 14) { const a = Math.random() * Math.PI * 2, u = new THREE.Vector3(Math.cos(a) * W / 2 * 0.95, Math.sin(a) * (P.upright ? H : W * 1.25) / 2 * 0.95, 0).applyQuaternion(P.mesh.quaternion).add(P.c);
