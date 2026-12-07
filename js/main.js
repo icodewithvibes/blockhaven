@@ -2114,7 +2114,8 @@ function frame(now) {
       powers.update(dt, input);
       combat.update(dt);
       if (!inSpace && !ufos.aboard && !(G.riding && updateRiding(dt, input))) p.update(dt, w, input, G.mode === 'survival');
-      if (p.pos.y < -40) { if (G.mode === 'survival') damage(100); else { p.pos.y = H; p.vel.set(0, 0, 0); } }
+      // Falling out of the world (not in space: Junkhalo and Emberwake sit far below y 0 out there).
+      if (!inSpace && p.pos.y < -40) { if (G.mode === 'survival') damage(100); else { p.pos.y = H; p.vel.set(0, 0, 0); } }
     }
     if (G.dim === 'space' && G.state === 'playing' && !ufos.aboard) spaceFly(dt, input);
     checkSpace(dt);
