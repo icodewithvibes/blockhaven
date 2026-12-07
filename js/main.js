@@ -478,6 +478,7 @@ const net = new Net({
     return true;
   },
   chat: (name, text) => addChat(name, text),
+  outdated: () => showUpdateBar(),
   onWelcome: m => { G.pendingWelcome = m; G.pendingEdits = {}; G.dim = 'earth'; agents.resetNet(); clearRemotes(); for (const p of m.players) { addRemote(p.id, p.name, p.skin, p.slim); if (p.st) net.h.remoteState(p.id, p.st); } },
   onEdits: (e, d) => { const l = G.pendingEdits[d] ||= []; for (const v of e) l.push(v); },
   onReady: () => {
@@ -1378,6 +1379,22 @@ $('btnCreate').onclick = () => {
 };
 $('btnJoinMenu').onclick = () => { $('joinStatus').textContent = ''; showScreen('scrJoin'); $('codeInput').focus(); };
 $('btnJoinBack').onclick = () => { net.close(); showScreen('scrTitle'); };
+// Your copy of the game is older than the host's: worlds are built differently between versions, so planets and
+// players don't line up ("glitchy"). One click reloads the newest game and joins the same room again.
+function showUpdateBar() {
+  if ($('updateBar') || !net.code) return;
+  const d = document.createElement('div'); d.id = 'updateBar';
+  d.style.cssText = 'position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:60;background:#2a1a08;color:#ffd27a;border:2px solid #ffb02e;border-radius:8px;padding:10px 14px;font:600 15px system-ui;display:flex;gap:12px;align-items:center;box-shadow:0 4px 18px rgba(0,0,0,.5)';
+  d.innerHTML = '<span>The game was updated and your copy is older than the host’s, so worlds may look wrong.</span><button style="font:700 15px system-ui;padding:6px 12px;cursor:pointer">Update &amp; rejoin</button>';
+  d.querySelector('button').onclick = () => { try { sessionStorage.setItem('bh_rejoin', net.code); } catch { } location.reload(); };
+  document.body.appendChild(d);
+  if (document.pointerLockElement) { G.expectUnlock = true; document.exitPointerLock(); }
+}
+function autoRejoin() {
+  let code = null; try { code = sessionStorage.getItem('bh_rejoin'); sessionStorage.removeItem('bh_rejoin'); } catch { }
+  if (!code) return;
+  showScreen('scrJoin'); $('codeInput').value = code; $('btnJoin').onclick();
+}
 $('btnJoin').onclick = async () => {
   const code = $('codeInput').value.trim();
   if (code.length !== 5) { $('joinStatus').textContent = 'Codes are 5 characters.'; return; }
@@ -2553,4 +2570,4 @@ function updateSpaceHud() {
 // ---------------- Boot ----------------
 applySettings();
 window.__bh.agents = agents; window.__bh.pad = pad; window.__bh.emotes = emotes; window.__bh.tc = tc; window.__bh.setSkin = (c, slim) => setMySkin(c, !!slim, false); window.__bh.powers = powers; window.__bh.bosses = bosses; window.__bh.watchers = watchers; window.__bh.sky = sky; window.__bh.lootChest = lootChest; window.__bh.mobs = mobs; window.__bh.fx = fx; window.__bh.localModel = localModel; window.__bh.openInventory = openInventory; window.__bh.surv = surv; window.__bh.talk = talk; window.__bh.talkTo = m => talkTo(m); window.__bh.switchDim = switchDim; window.__bh.spaceView = spaceView; window.__bh.ufos = ufos; window.__bh.craftGrid = craftGrid; window.__bh.setMask = setMask; window.__bh.doomBolt = doomBolt; window.__bh.rift = rift; window.__bh.useAltar = useAltar; window.__bh.clickSlot = (k, b, sh) => { clickSlot(k, b, sh); G.inv.touch(); renderInventory(); };
-initSkin().then(() => { refreshTitle(); refreshPowerUI(); showScreen('scrTitle'); requestAnimationFrame(frame); });
+initSkin().then(() => { refreshTitle(); refreshPowerUI(); showScreen('scrTitle'); requestAnimationFrame(frame); autoRejoin(); });

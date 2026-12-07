@@ -8,7 +8,8 @@ const BUILD = () => +window.BH_BUILD || 0;
 const OLD_MSG = n => `${n} is on an older copy of the game. ${n === 'Your game' ? 'Reload the page' : 'They should reload the page'} (Ctrl+Shift+R), then join again.`;
 const HOST_OLD = 'The game was updated after the host started this room. It still works, but for the newest version the host should reload and share the new room code.';
 // Compare my copy with theirs: 'old' (theirs is older), 'new' (theirs is newer) or null (same, or can't tell).
-function age(v, b) { if (v !== NET_VERSION) return v == null || v < NET_VERSION ? 'old' : 'new'; const me = BUILD(); if (!b || !me || Math.abs(b - me) < 1000) return null; return b < me ? 'old' : 'new'; }
+// (A copy from before version stamps sends no b at all: that one is older.)
+function age(v, b) { if (v !== NET_VERSION) return v == null || v < NET_VERSION ? 'old' : 'new'; const me = BUILD(); if (b === undefined && me) return 'old'; if (!b || !me || Math.abs(b - me) < 1000) return null; return b < me ? 'old' : 'new'; }
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 function loadLib() {
@@ -186,7 +187,7 @@ export class Net {
 
   onClientData(m) {
     switch (m.t) {
-      case 'welcome': { this.h.onWelcome(m); const a = age(m.v, m.b); if (a) setTimeout(() => this.h.chat(null, a === 'new' ? OLD_MSG('Your game') : HOST_OLD), 4000); break; }
+      case 'welcome': { this.h.onWelcome(m); const a = age(m.v, m.b); if (a) setTimeout(() => { this.h.chat(null, a === 'new' ? OLD_MSG('Your game') : HOST_OLD); if (a === 'new' && this.h.outdated) this.h.outdated(); }, 4000); break; }
       case 'edits': this.h.onEdits(m.e, m.d || 'earth'); break;
       case 'ready': this.h.onReady(); break;
       case 'join': this.h.addRemote(m.id, m.name, m.skin, m.slim); this.h.chat(null, `${m.name} joined the game`); break;
