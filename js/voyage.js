@@ -64,7 +64,7 @@ export class Voyage {
       v.addScaledVector(th, accel * dt);
       // Drift that isn't along your thrust bleeds away, so turning feels like steering, not ice skating.
       const along = v.dot(th) / th.lengthSq(), side = this.v.copy(v).addScaledVector(th, -along);
-      if (!this.seq) v.addScaledVector(side, -(1 - Math.exp(-dt * 1.6))); // (not while you are still coasting away from a planet)
+      v.addScaledVector(side, -(1 - Math.exp(-dt * 1.6)));
     }
     // Drag: with thrust it settles at the top speed (accel / k); coasting it fades slowly; braking stops you.
     const k = braking ? 2.6 : thrusting ? accel / Math.max(1, top) : 0.25;
@@ -109,7 +109,7 @@ export class Voyage {
     const pos = new THREE.Vector3(0.5, 60, 13.5);
     if (!ctx.switchDim(s.k, pos, { msg: `Landing on ${P.name}…` })) { this.seq = null; this.haze(this.col, 0, ''); return; }
     const w = ctx.G().world, gy = w.heightAt(0, 13);
-    p.pos.y = Math.min(76, gy + 26); p.vel.set(0, -6, 0); p.flying = false; p.yaw = 0; p.pitch = -0.35; p.maxFallY = null;
+    p.pos.y = Math.min(76, gy + 26); p.vel.set(0, -6, 0); p.flying = false; p.pitch = -0.35; p.maxFallY = null; // (yaw stays: you face the way you flew in)
     this.seq = { kind: 'arrive', k: s.k, t: 0 };
     this.label.textContent = `Landing on ${P.name}…`;
   }
@@ -170,24 +170,27 @@ export class Voyage {
     const f = Math.min(1, s.t / OUT_FADE); this.haze(this.col.setRGB(0.01, 0.01, 0.03), s.from * (1 - ease(f)), '');
     if (f >= 1) { this.seq = null; this.haze(this.col, 0, ''); }
   }
-  // Leaving a world: you come out above it, already moving away, and the dark clears.
+  // Leaving a world: you come out right above it, still facing the way you were and still moving the way you
+  // were. The flat world you walk on is the top of the ball in space (space's up is the world's up), so the planet
+  // is straight below you and the sky looks the same as it did from the ground, only now you can fly to it.
   leave(from) {
-    const ctx = this.ctx, G = ctx.G(), p = G.player, F = ctx.flags(), up = Math.max(10, p.vel.y), from0 = this.op;
-    if (from === 'earth') {
-      if (!ctx.switchDim('space', new THREE.Vector3(0, 0, 0))) return;
-      ctx.faceToward(PLANETS.moon.c); this.dir.set(0, 0, 0);
-      ctx.lookDir(this.dir); p.vel.copy(this.dir).multiplyScalar(12).add(new THREE.Vector3(0, up, 0));
-      if (!F.space) { F.space = true; setTimeout(() => ctx.toast('You made it to SPACE.  W to fly · S to brake · sprint or double-tap W to boost'), 400); setTimeout(() => ctx.toast(`${DIM_NAMES.moon}, Earth's moon, is up ahead. Follow the marker!`), 4200); }
-      else ctx.toast(`Space! ${DIM_NAMES.moon} is ahead.`);
-      ctx.questSound(true);
-    } else {
-      const P = PLANETS[from], dir = new THREE.Vector3().sub(P.c).normalize();
-      if (P.ring) dir.copy(RING.n).multiplyScalar(RING.n.dot(dir) < 0 ? -1 : 1); // leave the ring off its flat side, not along it
-      if (!ctx.switchDim('space', P.c.clone().addScaledVector(dir, P.r + 62))) return;
-      p.vel.copy(dir).multiplyScalar(Math.max(25, up * 1.5));
-      ctx.faceToward(PLANETS.earth.c.clone().add(new THREE.Vector3(0, PLANETS.earth.r, 0)));
-      ctx.toast(`Leaving ${P.name}. Earth is the big blue one.`);
+    const ctx = this.ctx, G = ctx.G(), p = G.player, F = ctx.flags(), from0 = this.op;
+    const yaw = p.yaw, pitch = p.pitch, vx = p.vel.x, vz = p.vel.z, h = Math.hypot(vx, vz), hk = h > 60 ? 60 / h : 1;
+    const up = Math.max(from === 'earth' ? 14 : 22, Math.min(80, p.vel.y * 1.2));
+    let pos;
+    if (from === 'earth') pos = new THREE.Vector3(0, 0, 0); // (Earth's top: the middle of the system)
+    else {
+      const P = PLANETS[from]; pos = P.c.clone();
+      if (P.ring) pos.addScaledVector(RING.n, RING.n.y > 0 ? 62 : -62); // the ring: just above its flat face
+      else pos.y += P.r + 62;
     }
+    if (!ctx.switchDim('space', pos)) return;
+    p.yaw = yaw; p.pitch = pitch; p.vel.set(vx * hk, up, vz * hk);
+    if (from === 'earth') {
+      if (!F.space) { F.space = true; setTimeout(() => ctx.toast('You made it to SPACE.  W to fly · S to brake · sprint or double-tap W to boost'), 400); setTimeout(() => ctx.toast(`${DIM_NAMES.moon}, Earth's moon, is out there. Follow the marker!`), 4200); }
+      else ctx.toast('Space! Earth is right below you.');
+      ctx.questSound(true);
+    } else ctx.toast(`Leaving ${PLANETS[from].name}. It's right below you. Earth is the big blue one.`);
     this.seq = { kind: 'out', t: 0, from: Math.max(0.6, from0) };
   }
 }

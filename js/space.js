@@ -1377,7 +1377,7 @@ export class SpaceView {
     }
     const ring = new THREE.Mesh(new THREE.RingGeometry(1.3, 2.1, 64), new THREE.MeshBasicMaterial({ color: 0xc8b0ff, transparent: true, opacity: 0.45, side: THREE.DoubleSide, fog: false }));
     ring.rotation.x = Math.PI / 2.4; this.planets.velorum.add(ring);
-    this.tmp = new THREE.Vector3();
+    this.tmp = new THREE.Vector3(); this.tmp2 = new THREE.Vector3();
     this.wxDim = null; this.wx = null; this.decor = {};
   }
   // Weather particles for the world you're standing on, rebuilt when you change worlds.
@@ -1446,10 +1446,15 @@ export class SpaceView {
       m.material.uniforms.spin.value = this.t * (k === 'earth' ? 0.002 : 0.0006);
       if (inSpace) { m.visible = true; m.position.copy(PLANETS[k].c); m.scale.setScalar(PLANETS[k].r); m.material.uniforms.sunDir.value.copy(this.sunDir); continue; }
       if (onPlanet && k !== dim) {
-        // Seen from a planet's surface: draw it in the sky at its real direction and angular size.
-        const from = PLANETS[dim].c, P = PLANETS[k], dir = this.tmp.copy(P.c).sub(from), dist = dir.length(); dir.normalize();
-        const D = 2600; m.visible = true; m.position.copy(cam).addScaledVector(dir.set(dir.x, Math.abs(dir.y) * 0.6 + 0.35, dir.z).normalize(), D); m.scale.setScalar(P.r * D / dist * 0.75);
-        m.material.uniforms.sunDir.value.copy(cam).sub(m.position).normalize().add(this.tmp.set(0.7, 0.35, 0)).normalize();
+        // Seen from a planet's surface: draw it where it really is, as seen from the top of this planet in space
+        // (the flat world you walk on is the top of the ball, and taking off puts you right there), at its real
+        // size. Worlds below the horizon stay hidden, unless there's no ground to hide them (Nimbara, the ring).
+        const H0 = PLANETS[dim], from = this.tmp2.copy(H0.c), P = PLANETS[k]; from.y += H0.r;
+        const dir = this.tmp.copy(P.c).sub(from), dist = dir.length(); dir.normalize();
+        const angR = Math.asin(Math.min(1, P.r / dist)), open = dim === 'velorum' || dim === 'halo';
+        if (!open && Math.asin(dir.y) < -angR * 0.7) { m.visible = false; continue; }
+        const D = 2600; m.visible = true; m.position.copy(cam).addScaledVector(dir, D); m.scale.setScalar(P.r * D / dist);
+        m.material.uniforms.sunDir.value.copy(cam).sub(m.position).normalize().add(this.tmp.set(0.7, 0.35, 0)).normalize(); // (lit mostly from your side, so it never looks like a hole)
         continue;
       }
       m.visible = false;
