@@ -655,6 +655,7 @@ function dressRM(m) {
     sp.position.set(...off); sp.userData.rest = sp.position.clone(); part.add(sp);
   }
   m.skinMats = [pm.mats.base, pm.mats.over];
+  m.joints = { legL: S.leftLeg.userData.lower, legR: S.rightLeg.userData.lower, armL: S.leftArm.userData.lower, armR: S.rightArm.userData.lower }; // knees and elbows
   if (m.rm === 'morty') m.skinScale = 0.84; // a full-size skin, shrunk to Morty's height
 }
 function buildModel(type, woolIdx, look) {
@@ -2182,6 +2183,8 @@ export class MobManager {
     const P = m.parts, info = m.info; this._cam = camPos;
     const moved = Math.hypot(m.pos.x - m.prevPos.x, m.pos.z - m.prevPos.z);
     const airborne = Math.abs(m.pos.y - m.prevPos.y) > 0.004;
+    const dy = m.pos.y - m.prevPos.y;
+    m._vy = (m._vy || 0) + ((Math.abs(dy) > 2 ? 0 : dy / Math.max(dt, 1e-3)) - (m._vy || 0)) * Math.min(1, dt * 14);
     m.prevPos.copy(m.pos);
     const spd = moved / Math.max(dt, 1e-4);
     m.speedVis += (spd - m.speedVis) * Math.min(1, dt * 8);
@@ -2363,6 +2366,8 @@ export class MobManager {
     if (st2.burn && Math.random() < dt * 20) this.ctx.fx().emit({ x: m.pos.x + (Math.random() - 0.5) * m.w, y: m.pos.y + Math.random() * m.h, z: m.pos.z + (Math.random() - 0.5) * m.w, vx: 0, vy: 1.5, vz: 0, life: 0.4, color: Math.random() < 0.5 ? [1, 0.5, 0.1] : [1, 0.85, 0.3], grav: -1, drag: 1, glow: true });
     if (st2.stun && Math.random() < dt * 6) this.ctx.fx().emit({ x: m.pos.x + Math.cos(m.age * 6) * 0.4, y: m.pos.y + m.h + 0.2, z: m.pos.z + Math.sin(m.age * 6) * 0.4, vx: 0, vy: 0, vz: 0, life: 0.3, color: [1, 1, 0.4], grav: 0, drag: 0, glow: true });
     if (m.deadT >= 0) { m.root.rotation.z = Math.min(1, m.deadT * 2.5) * Math.PI / 2; m.mat.emissive.setRGB(0.5, 0, 0); }
+    if (info.humanoid && m.deadT < 0) this.followThrough(m, P, dt);
+    if (m.joints && m.joints.legL) this.bendJoints(m, P, dt);
     if (m.rm && !m.skinned) dressRM(m);
     if (m.skinMats) for (const sm of m.skinMats) sm.emissive.copy(m.mat.emissive);
   }
@@ -2402,11 +2407,67 @@ export class MobManager {
     }
   }
 
+  // Humanoid limbs settle into each new pose over ~60 ms instead of snapping (state changes, emotes, fights).
+  followThrough(m, P, dt) {
+    const k = 1 - Math.exp(-Math.min(dt, 0.1) * 20), sm = m._sm || (m._sm = new Map());
+    for (const [n, p] of Object.entries(P)) {
+      const r = p.rotation, q = sm.get(n);
+      if (!q) { sm.set(n, [r.x, r.y, r.z]); continue; }
+      if (Math.abs(r.x - q[0]) > 2.6 || Math.abs(r.y - q[1]) > 2.6 || Math.abs(r.z - q[2]) > 2.6) { q[0] = r.x; q[1] = r.y; q[2] = r.z; continue; }
+      q[0] += (r.x - q[0]) * k; q[1] += (r.y - q[1]) * k; q[2] += (r.z - q[2]) * k;
+      r.set(q[0], q[1], q[2]);
+    }
+  }
+  // Skinned humanoids (Rick, Morty) bend at the knee and elbow: the knee folds as each leg swings through,
+  // arms carry a relaxed bend that deepens when running, jumps tuck and landings give.
+  bendJoints(m, P, dt) {
+    const J = m.joints, a = m.amt, R = m._run || 0, air = m._air || 0, s = m.phase * 0.9, c = Math.cos(s), vy = m._vy || 0;
+    const up = Math.max(0, Math.min(1, vy / 6)), sq = m.squash || 0;
+    // legL swings with +sin(s): it comes forward while cos(s) is negative.
+    const t = [
+      0.05 * a + (0.45 + 0.6 * R) * a * Math.pow(Math.max(0, -c), 1.4) + air * (0.9 * up + 0.3) + sq * 1.2,
+      0.05 * a + (0.45 + 0.6 * R) * a * Math.pow(Math.max(0, c), 1.4) + air * (0.35 * up + 0.3) + sq * 1.2,
+      0.12 + 0.2 * a + 0.8 * R * a + air * 0.35 + sq * 0.6,
+      0.12 + 0.2 * a + 0.8 * R * a + air * 0.35 + sq * 0.6,
+    ];
+    const k = 1 - Math.exp(-Math.min(dt, 0.1) * 16), b = m._kb || (m._kb = t.slice());
+    for (let i = 0; i < 4; i++) b[i] += (t[i] - b[i]) * k;
+    J.legL.rotation.x = b[0]; J.legR.rotation.x = b[1]; J.armL.rotation.x = -b[2]; J.armR.rotation.x = -b[3];
+  }
   animHumanoid(m, P, s, a, dt) {
-    const sw = Math.sin(s * 0.9) * 0.9 * a;
-    P.legL.rotation.x = sw; P.legR.rotation.x = -sw;
-    P.armL.rotation.x = -sw * 0.8; P.armR.rotation.x = sw * 0.8;
-    P.armL.rotation.z = 0.06 + Math.sin(m.age * 1.3) * 0.03; P.armR.rotation.z = -0.06 - Math.sin(m.age * 1.3) * 0.03;
+    // Gait that scales with speed: longer swings, pumping arms and a forward lean when running; the hips drop
+    // by what the spread legs lose in height, so feet stay planted; shoulders counter-twist.
+    const ss = (e0, e1, x) => { x = Math.max(0, Math.min(1, (x - e0) / (e1 - e0))); return x * x * (3 - 2 * x); };
+    const sk = 1 - Math.exp(-Math.min(dt, 0.1) * 6);
+    m._run = (m._run || 0) + (ss(2.2, 4.2, m.speedVis) - (m._run || 0)) * sk;
+    // Airborne (jumping, falling, knocked up) and a squash on landing.
+    const vy = m._vy || 0;
+    if (Math.abs(vy) > 1.5) { m._airT = (m._airT || 0) + dt; m._minVy = Math.min(m._minVy || 0, vy); }
+    else if (Math.abs(vy) < 0.3) { if ((m._airT || 0) > 0.2 && (m._minVy || 0) < -3) m.squash = Math.max(m.squash, Math.min(0.7, 0.25 - m._minVy * 0.03)); m._airT = 0; m._minVy = 0; }
+    m._air = (m._air || 0) + (((m._airT || 0) > 0.1 ? 1 : 0) - (m._air || 0)) * Math.min(1, dt * 10);
+    const R = m._run * (1 - m._air), v = Math.sin(s * 0.9), legA = (0.6 + 0.35 * R) * a * (1 - m._air * 0.8), armA = (0.5 + 0.5 * R) * a * (1 - m._air * 0.8);
+    P.legL.rotation.x = v * legA; P.legR.rotation.x = -v * legA;
+    P.armL.rotation.x = -v * armA - 0.15 * R * a; P.armR.rotation.x = v * armA - 0.15 * R * a;
+    // Torso counter-twists with the stride and turns part-way toward where the head looks; shoulders ride round.
+    const tw = v * 0.08 * a + (m.headYaw || 0) * 0.25, swT = Math.sin(tw);
+    if (P.body) P.body.rotation.y = tw;
+    P.armL.position.z -= P.armL.userData.rest.x * swT; P.armR.position.z -= P.armR.userData.rest.x * swT;
+    P.armL.rotation.y += tw; P.armR.rotation.y += tw;
+    // Arms fling out on the outside of sharp turns.
+    const yr = Math.atan2(Math.sin(m.yaw - (m._ly ?? m.yaw)), Math.cos(m.yaw - (m._ly ?? m.yaw))) / Math.max(dt, 1e-3); m._ly = m.yaw;
+    m._tl = (m._tl || 0) + (Math.max(-6, Math.min(6, yr)) - (m._tl || 0)) * Math.min(1, dt * 5);
+    const br = Math.sin(m.age * 1.7 + m.id);
+    P.armL.rotation.z = 0.06 + br * 0.03 + 0.1 * R - m._tl * 0.04; P.armR.rotation.z = -0.06 - br * 0.03 - 0.1 * R - m._tl * 0.04;
+    if (P.head) P.head.position.y += br * 0.1;
+    m.inner.position.y = -(1 - Math.cos(v * legA)) * 0.55 * m.scale + Math.abs(v) * 0.04 * R * m.scale;
+    m.inner.rotation.x = (0.04 * a + 0.14 * R) * (1 - m._air);
+    m.inner.rotation.z = a < 0.1 ? Math.sin(m.age * 0.45 + m.id) * 0.02 : v * 0.03 * a; // weight shift when standing, sway when walking
+    if (m._air > 0.01) {
+      const up = Math.max(0, Math.min(1, vy / 6)), dn = Math.max(0, Math.min(1, -vy / 8)), w = m._air;
+      P.legL.rotation.x += w * (-0.5 * up + 0.15 * dn); P.legR.rotation.x += w * (0.25 * up - 0.15 * dn);
+      P.armL.rotation.x += w * (-0.3 * up - 0.9 * dn); P.armR.rotation.x += w * (-0.3 * up - 0.9 * dn);
+      P.armL.rotation.z += w * (0.25 + 0.4 * dn); P.armR.rotation.z -= w * (0.25 + 0.4 * dn);
+    }
     if (m.type === 'shade') {
       // Arms reach out; the whole body flickers and sways.
       const reach = m.state === 'chase' ? 1 : 0.3;

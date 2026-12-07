@@ -1969,6 +1969,7 @@ function updateCamera() {
   if (Math.abs(camera.fov - fovT) > 0.1) { camera.fov += (fovT - camera.fov) * 0.25; camera.updateProjectionMatrix(); }
 }
 
+const handBob = { amt: 0, sx: 0, sy: 0, ly: null, lp: null, fall: 0, dip: 0, air: 0, t: 0 };
 function updateHand(dt) {
   const p = G.player, s = G.inv.selected();
   const id = s ? s.id : 0;
@@ -1987,10 +1988,25 @@ function updateHand(dt) {
   if (casting) { fpArm.visible = true; if (heldMesh) heldMesh.visible = false; } else { fpArm.visible = !id; if (heldMesh) heldMesh.visible = true; }
   G.fpSwing = Math.min(1, G.fpSwing + dt / 0.28);
   const t = G.fpSwing, sw = t < 1 ? t : 0;
-  const amt = settings.bob && p.onGround ? Math.min(1, p.speed / 4.3) : 0;
+  // Hand motion: bob eases in and out with speed, the hand lags behind view turns, dips on landing,
+  // floats a little in the air and breathes when standing still.
+  const hb = handBob, k6 = 1 - Math.exp(-Math.min(dt, 0.1) * 8), cl = (x, l) => Math.max(-l, Math.min(l, x));
+  const want = settings.bob && p.onGround ? Math.min(1, p.speed / 4.3) : 0;
+  hb.amt += (want - hb.amt) * k6;
+  const amt = hb.amt, on = settings.bob ? 1 : 0, idt = 1 / Math.max(dt, 1e-3);
+  const dyaw = Math.atan2(Math.sin(p.yaw - (hb.ly ?? p.yaw)), Math.cos(p.yaw - (hb.ly ?? p.yaw))), dpit = p.pitch - (hb.lp ?? p.pitch);
+  hb.ly = p.yaw; hb.lp = p.pitch;
+  hb.sx += (cl(dyaw * idt * 0.012, 0.07) * on - hb.sx) * Math.min(1, dt * 10);
+  hb.sy += (cl(dpit * idt * 0.012, 0.06) * on - hb.sy) * Math.min(1, dt * 10);
+  if (!p.onGround) hb.fall = Math.min(hb.fall, p.vel.y);
+  else { if (hb.fall < -4) hb.dip = Math.min(0.11, -hb.fall * 0.006) * on; hb.fall = 0; }
+  hb.dip *= Math.exp(-dt * 6);
+  hb.air += ((p.onGround ? 0 : cl(-p.vel.y * 0.004, 0.035) * on) - hb.air) * k6;
+  hb.t += dt;
   const bx = Math.sin(p.walkDist * Math.PI) * 0.025 * amt, by = -Math.abs(Math.cos(p.walkDist * Math.PI)) * 0.03 * amt;
-  handHolder.position.set(0.52 + bx - Math.sin(Math.sqrt(sw) * Math.PI) * 0.22, -0.5 + by + Math.sin(Math.sqrt(sw) * Math.PI * 2) * 0.1, -0.72 - Math.sin(sw * Math.PI) * 0.12);
-  handHolder.rotation.set(-Math.sin(sw * Math.PI) * 0.5, -0.25 - Math.sin(Math.sqrt(sw) * Math.PI) * 0.3, 0);
+  const bre = Math.sin(hb.t * 1.7) * 0.005 * (1 - amt) * on;
+  handHolder.position.set(0.52 + bx + hb.sx - Math.sin(Math.sqrt(sw) * Math.PI) * 0.22, -0.5 + by - hb.sy - hb.dip + hb.air + bre + Math.sin(Math.sqrt(sw) * Math.PI * 2) * 0.1, -0.72 - Math.sin(sw * Math.PI) * 0.12);
+  handHolder.rotation.set(-Math.sin(sw * Math.PI) * 0.5 + hb.sy * 0.8 + hb.dip * 1.2, -0.25 - Math.sin(Math.sqrt(sw) * Math.PI) * 0.3 + hb.sx * 0.6, bx * 0.8 - hb.sx * 0.5);
   if (fpArm) armPose(dt, casting, from, fc);
   fpGlow(fc, dt);
 }

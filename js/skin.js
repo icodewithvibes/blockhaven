@@ -79,8 +79,9 @@ export function defaultSkinCanvas() {
 }
 
 // ---------- Geometry ----------
-function boxGeometry(x0, y0, z0, w, h, d, u, v, inf) {
-  const X0 = x0 - inf, Y0 = y0 - inf, Z0 = z0 - inf, X1 = x0 + w + inf, Y1 = y0 + h + inf, Z1 = z0 + d + inf;
+// r0/r1 pick a band of texture rows on the four sides (used to cut limbs at the knee and elbow).
+function boxGeometry(x0, y0, z0, w, h, d, u, v, inf, r0 = 0, r1 = h) {
+  const X0 = x0 - inf, Y0 = y0 - inf, Z0 = z0 - inf, X1 = x0 + w + inf, Y1 = y0 + (r1 - r0) + inf, Z1 = z0 + d + inf;
   const pos = [], nor = [], uv = [], idx = [];
   const face = (tl, tr, bl, br, n, u0, v0, u1, v1) => {
     const b = pos.length / 3;
@@ -89,10 +90,11 @@ function boxGeometry(x0, y0, z0, w, h, d, u, v, inf) {
     uv.push(u0 / 64, 1 - v0 / 64, u1 / 64, 1 - v0 / 64, u0 / 64, 1 - v1 / 64, u1 / 64, 1 - v1 / 64);
     idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
   };
-  face([X0, Y1, Z1], [X1, Y1, Z1], [X0, Y0, Z1], [X1, Y0, Z1], [0, 0, 1], u + d, v + d, u + d + w, v + d + h); // front
-  face([X1, Y1, Z0], [X0, Y1, Z0], [X1, Y0, Z0], [X0, Y0, Z0], [0, 0, -1], u + 2 * d + w, v + d, u + 2 * d + 2 * w, v + d + h); // back
-  face([X0, Y1, Z0], [X0, Y1, Z1], [X0, Y0, Z0], [X0, Y0, Z1], [-1, 0, 0], u, v + d, u + d, v + d + h); // right side (-X)
-  face([X1, Y1, Z1], [X1, Y1, Z0], [X1, Y0, Z1], [X1, Y0, Z0], [1, 0, 0], u + d + w, v + d, u + 2 * d + w, v + d + h); // left side (+X)
+  const s0 = v + d + r0, s1 = v + d + r1;
+  face([X0, Y1, Z1], [X1, Y1, Z1], [X0, Y0, Z1], [X1, Y0, Z1], [0, 0, 1], u + d, s0, u + d + w, s1); // front
+  face([X1, Y1, Z0], [X0, Y1, Z0], [X1, Y0, Z0], [X0, Y0, Z0], [0, 0, -1], u + 2 * d + w, s0, u + 2 * d + 2 * w, s1); // back
+  face([X0, Y1, Z0], [X0, Y1, Z1], [X0, Y0, Z0], [X0, Y0, Z1], [-1, 0, 0], u, s0, u + d, s1); // right side (-X)
+  face([X1, Y1, Z1], [X1, Y1, Z0], [X1, Y0, Z1], [X1, Y0, Z0], [1, 0, 0], u + d + w, s0, u + 2 * d + w, s1); // left side (+X)
   face([X0, Y1, Z0], [X1, Y1, Z0], [X0, Y1, Z1], [X1, Y1, Z1], [0, 1, 0], u + d, v, u + d + w, v + d); // top
   face([X0, Y0, Z1], [X1, Y0, Z1], [X0, Y0, Z0], [X1, Y0, Z0], [0, -1, 0], u + d + w, v, u + d + 2 * w, v + d); // bottom
   const g = new THREE.BufferGeometry();
@@ -129,13 +131,23 @@ function skinTexture(canvas) {
   return t;
 }
 
-function buildPart(def, mats) {
+// Arms and legs are two segments (upper + lower, hinged at the elbow / knee) so they can bend. The lower
+// segment overlaps the upper by one pixel, which hides the seam when the joint flexes.
+function buildPart(def, mats, limb) {
   const pivot = new THREE.Group();
   pivot.position.set(...def.pivot);
   pivot.userData.rest = new THREE.Vector3(...def.pivot);
   const [bx, by, bz] = def.box, [w, h, d] = def.size;
-  pivot.add(new THREE.Mesh(boxGeometry(bx, by, bz, w, h, d, def.uv[0], def.uv[1], 0), mats.base));
-  pivot.add(new THREE.Mesh(boxGeometry(bx, by, bz, w, h, d, def.ov[0], def.ov[1], def.inf), mats.over));
+  const seg = (g, y0, r0, r1) => {
+    g.add(new THREE.Mesh(boxGeometry(bx, y0, bz, w, h, d, def.uv[0], def.uv[1], 0, r0, r1), mats.base));
+    g.add(new THREE.Mesh(boxGeometry(bx, y0, bz, w, h, d, def.ov[0], def.ov[1], def.inf, r0, r1), mats.over));
+  };
+  if (!limb) { seg(pivot, by, 0, h); return pivot; }
+  const cut = h / 2, jy = by + h - cut; // joint height in the part's space
+  seg(pivot, jy, 0, cut);
+  const lower = new THREE.Group(); lower.position.set(0, jy, 0); lower.userData.rest = lower.position.clone();
+  seg(lower, by - jy, cut - 1, h);
+  pivot.add(lower); pivot.userData.lower = lower;
   return pivot;
 }
 
@@ -159,7 +171,7 @@ export class PlayerModel {
     this.slim = slim;
     for (const p of Object.values(this.parts)) { this.inner.remove(p); p.traverse(o => o.geometry && o.geometry.dispose()); }
     const defs = partDefs(slim);
-    for (const [k, def] of Object.entries(defs)) { this.parts[k] = buildPart(def, this.mats); this.inner.add(this.parts[k]); }
+    for (const [k, def] of Object.entries(defs)) { this.parts[k] = buildPart(def, this.mats, /Arm|Leg/.test(k)); this.inner.add(this.parts[k]); }
   }
   setSkin(canvas, slim) {
     this.tex.dispose();
@@ -187,66 +199,207 @@ export class PlayerModel {
   }
 
   // state: { yaw, pitch, speed (horizontal blocks/s), moveYaw, sneak, swinging }
+  // The base layer is built from smoothed weights (walk, run, airborne, landing, idle) so every change of
+  // state blends instead of snapping. Vertical motion is read from root.position, so remote players and
+  // previews animate jumps and falls from their positions alone.
   animate(dt, st) {
-    const a = this.anim, P = this.parts;
+    const a = this.anim, P = this.parts, PI = Math.PI;
+    dt = Math.min(dt, 0.1);
     a.age += dt * 20;
-    // Walk cycle (same timing as the classic blocky-humanoid walk).
-    const target = Math.min(st.speed / 5, 1);
-    a.amt += (target - a.amt) * Math.min(1, dt * 8);
-    a.limb += a.amt * dt * 20 * (st.sneak ? 0.6 : 1) * Math.min(3.2, Math.max(1, st.speed / 5.6));
+    const sm = r => 1 - Math.exp(-dt * r); // frame-rate independent smoothing factor
+    const sstep = (e0, e1, x) => { x = Math.max(0, Math.min(1, (x - e0) / (e1 - e0))); return x * x * (3 - 2 * x); };
+    const free = !st.pose || st.pose === 'run'; // the base layer only drives the whole body without a power/emote pose
+    // Vertical speed from position changes (one-frame step-ups and teleports are ignored).
+    const y = this.root.position.y;
+    let vy = a.py === undefined ? 0 : (y - a.py) / Math.max(dt, 1e-3);
+    if (Math.abs(y - (a.py ?? y)) > 2.5) vy = 0;
+    a.py = y;
+    vy = Math.max(-30, Math.min(30, vy));
+    a.vy = (a.vy || 0) + (vy - (a.vy || 0)) * sm(14);
+    if (Math.abs(vy) > 1.4) { a.airT = (a.airT || 0) + dt; a.minVy = Math.min(a.minVy ?? 0, a.vy); }
+    else if (Math.abs(vy) < 0.3) {
+      // Back on the ground after a real jump or fall: squash on landing, harder the faster we came down.
+      if ((a.airT || 0) > 0.22 && (a.minVy ?? 0) < -3) { a.land = Math.min(1, -a.minVy / 16 + 0.25); a.landT = 0; }
+      a.airT = 0; a.minVy = 0;
+    }
+    const inAir = free && (a.airT || 0) > 0.1 && !st.sneak;
+    a.air = (a.air || 0) + ((inAir ? 1 : 0) - (a.air || 0)) * sm(inAir ? 9 : 16);
+    a.landT = (a.landT ?? 9) + dt;
+    const LD = 0.42, lk = a.landT / LD;
+    const landK = a.land && lk < 1 ? a.land * (lk < 0.14 ? sstep(0, 1, lk / 0.14) : 1 - sstep(0, 1, (lk - 0.14) / 0.86)) : 0;
+    const air = a.air, ground = 1 - air;
+
+    // Gait: stride length grows with speed so the cycle never looks like a wind-up toy; amplitude scales too.
+    const sp = st.speed || 0;
+    const target = Math.min(sp / 4.3, 1) * (1 - air * 0.85);
+    a.amt += (target - a.amt) * sm(target > a.amt ? 9 : 6);
+    const run = sstep(4.6, 6.2, sp) * ground;
+    a.run = (a.run || 0) + (run - (a.run || 0)) * sm(6);
+    const stride = 1.35 + Math.min(sp, 8) * 0.11;
+    a.limb += Math.min(sp / stride * PI, PI * 10) * dt * (st.sneak ? 0.75 : 1) * (1 - air * 0.9);
+    const ph = a.limb, m = a.amt, R = a.run;
+    // Exertion builds up while running and fades slowly: heavier, faster breathing afterwards.
+    a.exert = Math.max(0, Math.min(1, (a.exert || 0) + (R > 0.5 ? dt * 0.12 : -dt * 0.05)));
+
     // Body yaw follows movement, head turns up to 50 degrees before the body follows.
     const wrap = x => Math.atan2(Math.sin(x), Math.cos(x));
-    if (st.speed > 0.4) {
+    const by0 = a.bodyYaw;
+    if (sp > 0.4) {
       let t = st.moveYaw;
-      if (Math.abs(wrap(t - st.yaw)) > Math.PI / 2 + 0.1) t += Math.PI;
-      a.bodyYaw += wrap(t - a.bodyYaw) * Math.min(1, dt * 10);
-    }
+      if (Math.abs(wrap(t - st.yaw)) > PI / 2 + 0.1) t += PI;
+      a.bodyYaw += wrap(t - a.bodyYaw) * sm(10);
+    } else if (Math.abs(wrap(st.yaw - a.bodyYaw)) > 0.6) a.bodyYaw += wrap(st.yaw - a.bodyYaw) * sm(2.5); // feet shuffle round to face the view
     let rel = wrap(st.yaw - a.bodyYaw);
-    const lim = 50 * Math.PI / 180;
+    const lim = 50 * PI / 180;
     if (rel > lim) { a.bodyYaw = st.yaw - lim; rel = lim; } else if (rel < -lim) { a.bodyYaw = st.yaw + lim; rel = -lim; }
-    this.root.rotation.y = a.bodyYaw + Math.PI;
+    this.root.rotation.y = a.bodyYaw + PI;
+    const turn = wrap(a.bodyYaw - by0) / Math.max(dt, 1e-3);
+
+    // Idle: after a few seconds of not looking around, glance about and shift weight from leg to leg.
+    const looked = Math.abs(wrap(st.yaw - (a.lyaw ?? st.yaw))) + Math.abs((st.pitch || 0) - (a.lpitch ?? st.pitch ?? 0));
+    a.lyaw = st.yaw; a.lpitch = st.pitch || 0;
+    a.still = sp < 0.3 && looked < 0.002 && free ? (a.still || 0) + dt : 0;
+    const idleK = sstep(3.5, 5, a.still);
+    a.idle = (a.idle || 0) + (idleK - (a.idle || 0)) * sm(idleK > a.idle ? 1.5 : 8);
+    const T = a.age / 20;
+    a.shiftT = (a.shiftT ?? 2 + Math.random() * 4) - dt;
+    if (a.shiftT <= 0) { a.shiftT = 4 + Math.random() * 5; a.shiftTo = Math.random() < 0.25 ? 0 : Math.random() < 0.5 ? -1 : 1; }
+    const stand = (1 - m) * ground * (free ? 1 : 0);
+    a.shift = (a.shift || 0) + ((a.shiftTo || 0) * stand - (a.shift || 0)) * sm(1.6);
 
     for (const p of Object.values(P)) { p.rotation.set(0, 0, 0); p.position.copy(p.userData.rest); }
-    P.head.rotation.y = rel;
-    P.head.rotation.x = -st.pitch;
-    const s = a.limb * 0.6662, m = a.amt;
-    P.rightArm.rotation.x = Math.cos(s + Math.PI) * m;
-    P.leftArm.rotation.x = Math.cos(s) * m;
-    P.rightLeg.rotation.x = Math.cos(s) * 1.4 * m;
-    P.leftLeg.rotation.x = Math.cos(s + Math.PI) * 1.4 * m;
-    // Idle breathing sway.
-    P.rightArm.rotation.z -= Math.cos(a.age * 0.09) * 0.05 + 0.05;
-    P.leftArm.rotation.z += Math.cos(a.age * 0.09) * 0.05 + 0.05;
-    P.rightArm.rotation.x += Math.sin(a.age * 0.067) * 0.05;
-    P.leftArm.rotation.x -= Math.sin(a.age * 0.067) * 0.05;
+    this.inner.scale.setScalar(PX);
+    // Head: eases toward where you look (fast enough to read aim), plus idle glances.
+    const gy = (Math.sin(T * 0.37 + 1.3) * 0.7 + Math.sin(T * 0.83) * 0.3) * 0.45 * a.idle;
+    const gp = (Math.sin(T * 0.29) * 0.6 + Math.sin(T * 0.71 + 2) * 0.4) * 0.14 * a.idle;
+    a.hy = a.hy === undefined ? rel : a.hy + wrap(rel + gy - a.hy) * sm(16);
+    a.hp = a.hp === undefined ? -st.pitch : a.hp + (-st.pitch + gp - a.hp) * sm(16);
+    P.head.rotation.y = a.hy;
+    P.head.rotation.x = a.hp;
+
+    // Legs and arms: swing scales with speed; running pumps the arms harder and holds them a little out.
+    const v = Math.sin(ph), legA = (0.55 + 0.4 * R) * m, armA = (0.45 + 0.55 * R) * m;
+    P.rightLeg.rotation.x = v * legA + Math.max(0, -v) * 0.12 * R * m;
+    P.leftLeg.rotation.x = -v * legA + Math.max(0, v) * 0.12 * R * m;
+    P.rightArm.rotation.x = -v * armA - 0.18 * R * m;
+    P.leftArm.rotation.x = v * armA - 0.18 * R * m;
+    // Shoulders counter-twist against the hips.
+    // Torso: counter-twists against the hips while walking and turns part-way toward where the head looks;
+    // the shoulders (and arms) ride round with it.
+    const tw = v * 0.09 * m * (1 - air) + a.hy * 0.3 * (free ? 1 : 0);
+    P.body.rotation.y = tw;
+    const swT = Math.sin(tw), cwT = Math.cos(tw);
+    for (const arm of [P.rightArm, P.leftArm]) {
+      const rx = arm.userData.rest.x;
+      arm.position.x = rx * cwT; arm.position.z += -rx * swT; arm.rotation.y += tw;
+    }
+    // Secondary motion: arms fling out on the outside of a sharp turn and settle back afterwards.
+    a.tLag = (a.tLag || 0) + (Math.max(-6, Math.min(6, turn)) - (a.tLag || 0)) * sm(5);
+    P.rightArm.rotation.z -= a.tLag * 0.045 * (0.4 + m); P.leftArm.rotation.z -= a.tLag * 0.045 * (0.4 + m);
+    // Turning on the spot: little shuffling steps as the feet catch up with the body.
+    const shufW = Math.min(1, Math.abs(turn) / 2.5) * (1 - m) * ground;
+    a.shuf = (a.shuf || 0) + (shufW - (a.shuf || 0)) * sm(8);
+    a.shufP = (a.shufP || 0) + dt * 13 * a.shuf;
+    if (a.shuf > 0.01) {
+      const q = Math.sin(a.shufP) * 0.32 * a.shuf;
+      P.rightLeg.rotation.x += q; P.leftLeg.rotation.x -= q;
+      P.rightLeg.rotation.z -= Math.max(0, q) * 0.3; P.leftLeg.rotation.z += Math.max(0, -q) * 0.3;
+    }
+    // Breathing: arms drift out, the chest and head rise a touch; faster and deeper after a sprint.
+    const ex = a.exert, br = a.brP = (a.brP || 0) + dt * (1.7 + ex * 3.2), bA = 1 + ex * 1.6;
+    const breath = Math.sin(br);
+    P.rightArm.rotation.z -= 0.05 + breath * 0.035 * bA + 0.08 * R * m;
+    P.leftArm.rotation.z += 0.05 + breath * 0.035 * bA + 0.08 * R * m;
+    P.rightArm.rotation.x += Math.sin(a.age * 0.067) * 0.04 * (1 - m);
+    P.leftArm.rotation.x -= Math.sin(a.age * 0.067) * 0.04 * (1 - m);
+    P.head.position.y += breath * 0.12 * bA; P.rightArm.position.y += breath * 0.1 * bA; P.leftArm.position.y += breath * 0.1 * bA;
+    // Weight shift: one hip drops, the free leg relaxes out a little.
+    const sh = a.shift;
+    P.rightLeg.rotation.z = Math.max(0, -sh) * -0.06; P.leftLeg.rotation.z = Math.max(0, sh) * 0.06;
+    P.rightLeg.rotation.x += Math.max(0, -sh) * -0.08; P.leftLeg.rotation.x += Math.max(0, sh) * -0.08;
+
+    // Airborne: rising tucks one knee and lifts the arms; falling spreads the arms and lets the legs trail.
+    if (air > 0.01) {
+      const up = Math.max(-1, Math.min(1, a.vy / 6)), fall = sstep(4, 14, -a.vy), wob = Math.sin(T * 9) * 0.12 * fall;
+      const rise = Math.max(0, up), drop = Math.max(0, -up);
+      P.rightLeg.rotation.x += air * (-0.55 * rise + 0.1 * drop + wob);
+      P.leftLeg.rotation.x += air * (0.25 * rise - 0.2 * drop - wob);
+      P.rightLeg.rotation.z += air * -0.06 * drop; P.leftLeg.rotation.z += air * 0.06 * drop;
+      P.rightArm.rotation.x += air * (-0.35 * rise - (0.5 + 1.2 * fall) * drop + wob);
+      P.leftArm.rotation.x += air * (-0.2 * rise - (0.5 + 1.2 * fall) * drop - wob);
+      P.rightArm.rotation.z += air * -(0.25 + 0.5 * drop); P.leftArm.rotation.z += air * (0.25 + 0.5 * drop);
+      P.head.rotation.x += air * 0.12 * drop;
+    }
+    // Landing: knees give, arms come forward, body squashes and springs back.
+    if (landK > 0.001) {
+      P.rightArm.rotation.x += -0.45 * landK; P.leftArm.rotation.x += -0.45 * landK;
+      P.rightArm.rotation.z -= 0.15 * landK; P.leftArm.rotation.z += 0.15 * landK;
+      P.body.rotation.x += 0.28 * landK;
+      P.rightLeg.rotation.x -= 0.5 * landK; P.leftLeg.rotation.x -= 0.5 * landK; // thighs forward, knees bend below
+      P.rightLeg.position.z = P.leftLeg.position.z = -0.8 * landK;
+      P.head.position.y -= 1.6 * landK; P.body.position.y -= 1.2 * landK;
+      P.rightArm.position.y -= 1.4 * landK; P.leftArm.position.y -= 1.4 * landK;
+      P.head.position.z -= 1.5 * landK; P.head.rotation.x -= 0.2 * landK;
+      this.inner.scale.set(PX * (1 + 0.05 * landK), PX * (1 - 0.09 * landK), PX * (1 + 0.05 * landK));
+    }
+    // Whole-body motion handed to applyPose (it owns the tilt group): physical bob (the hips drop by what the
+    // spread legs lose in height), forward lean when running or accelerating, roll into turns, weight shift.
+    const legDrop = (1 - Math.cos(Math.abs(v) * legA)) * 12 * PX * 0.8;
+    a.acc = (a.acc || 0) + (((sp - (a.lsp ?? sp)) / Math.max(dt, 1e-3)) - (a.acc || 0)) * sm(6); a.lsp = sp;
+    const lean = (0.05 * m + 0.17 * R) * ground + Math.max(-0.1, Math.min(0.12, a.acc * 0.012)) * ground;
+    a.bLean = (a.bLean || 0) + (lean - (a.bLean || 0)) * sm(8);
+    const roll = Math.max(-0.22, Math.min(0.22, turn * 0.035 * Math.min(1, sp / 5))) + Math.sin(ph) * 0.035 * m * ground + sh * 0.035;
+    a.bRoll = (a.bRoll || 0) + (roll - (a.bRoll || 0)) * sm(8);
+    a.bBob = -legDrop * ground + Math.abs(Math.sin(ph)) * 0.04 * R - landK * 0.16 - 0.006 * breath * (1 - m);
+    a.bFree = free;
+    // Keep the eyes level against the lean.
+    P.head.rotation.x -= a.bLean * 0.8 * (free ? 1 : 0);
+
     // Attack / use swing.
     if (st.swinging && a.swing >= 1) a.swing = 0;
     if (a.swing < 1) {
       a.swing = Math.min(1, a.swing + dt / 0.3);
       const f = a.swing;
-      P.body.rotation.y = Math.sin(Math.sqrt(f) * Math.PI * 2) * 0.2;
+      P.body.rotation.y = Math.sin(Math.sqrt(f) * PI * 2) * 0.2;
       P.rightArm.rotation.y += P.body.rotation.y;
       P.leftArm.rotation.y += P.body.rotation.y;
       let f1 = 1 - f; f1 = 1 - f1 * f1 * f1 * f1;
-      const f2 = Math.sin(f1 * Math.PI);
-      const f3 = Math.sin(f * Math.PI) * -(P.head.rotation.x - 0.7) * 0.75;
+      const f2 = Math.sin(f1 * PI);
+      const f3 = Math.sin(f * PI) * -(P.head.rotation.x - 0.7) * 0.75;
       P.rightArm.rotation.x -= f2 * 1.2 + f3;
       P.rightArm.rotation.y += P.body.rotation.y * 2;
-      P.rightArm.rotation.z += Math.sin(f * Math.PI) * 0.4;
+      P.rightArm.rotation.z += Math.sin(f * PI) * 0.4;
     }
-    // Sneak pose.
-    if (st.sneak) {
-      P.body.rotation.x = 0.5;
-      P.rightArm.rotation.x += 0.4; P.leftArm.rotation.x += 0.4;
-      P.rightLeg.position.z = P.leftLeg.position.z = -4;
-      P.rightLeg.position.y = P.leftLeg.position.y = 11.8;
-      P.head.position.y = 19.8; P.body.position.y = 20.8;
-      P.rightArm.position.y = P.leftArm.position.y = P.rightArm.userData.rest.y - 3.2;
+    // Sneak pose, eased in and out.
+    a.sneak = (a.sneak || 0) + ((st.sneak ? 1 : 0) - (a.sneak || 0)) * sm(14);
+    const sn = a.sneak;
+    if (sn > 0.001) {
+      P.body.rotation.x += 0.5 * sn;
+      P.rightArm.rotation.x += 0.4 * sn; P.leftArm.rotation.x += 0.4 * sn;
+      P.rightLeg.position.z += -4 * sn; P.leftLeg.position.z += -4 * sn;
+      P.rightLeg.position.y -= 0.2 * sn; P.leftLeg.position.y -= 0.2 * sn;
+      P.head.position.y -= 4.2 * sn; P.body.position.y -= 3.2 * sn;
+      P.rightArm.position.y -= 3.2 * sn; P.leftArm.position.y -= 3.2 * sn;
     }
     if ((st.prop || null) !== (this.propKind || null)) this.setProp(st.prop);
     if (!!st.mask !== !!this.maskOn) this.setMask(st.mask);
-    this.applyPose(dt, st, s, m);
+    this.applyPose(dt, st, ph, m);
     if (st.pose && st.pose.startsWith('emote_')) this.emotePose(st.pose.slice(6), this.anim.pt || 0, st.pitch || 0);
+    // Knees and elbows. The swinging leg folds its knee as it comes through, the planted one stays nearly
+    // straight; running pumps bent arms; jumps tuck, landings give at the knees. Power and emote poses keep
+    // limbs straight (the base weight fades out), riding sits with bent knees.
+    const bw = a.bW ?? 1, cph = Math.cos(ph), sw = a.swing < 1 ? Math.sin(a.swing * PI) : 0;
+    const rise = Math.max(0, Math.min(1, a.vy / 6)), drop = Math.max(0, Math.min(1, -a.vy / 6));
+    let kR = 0.06 * m + (0.45 + 0.65 * R) * m * Math.pow(Math.max(0, -cph), 1.4) + 0.2 * Math.max(0, -sh) + air * (0.95 * rise + 0.3 * drop) + landK * 1.0 + 0.3 * sn;
+    let kL = 0.06 * m + (0.45 + 0.65 * R) * m * Math.pow(Math.max(0, cph), 1.4) + 0.2 * Math.max(0, sh) + air * (0.35 * rise + 0.4 * drop) + landK * 1.0 + 0.3 * sn;
+    let eR = 0.1 + 0.15 * m + 0.85 * R * m + 0.3 * m * Math.max(0, v) + air * (0.3 + 0.2 * rise) + 0.45 * landK + 0.02 * breath;
+    let eL = 0.1 + 0.15 * m + 0.85 * R * m + 0.3 * m * Math.max(0, -v) + air * (0.3 + 0.2 * rise) + 0.45 * landK + 0.02 * breath;
+    eR *= 1 - sw * 0.85; kR *= bw; kL *= bw; eR *= bw; eL *= bw;
+    if (st.pose === 'sit') { kR = kL = 1.35; eR = eL = 0.5; }
+    const kb = a.kb || (a.kb = [kR, kL, eR, eL]), kk = sm(18);
+    kb[0] += (kR - kb[0]) * kk; kb[1] += (kL - kb[1]) * kk; kb[2] += (eR - kb[2]) * kk; kb[3] += (eL - kb[3]) * kk;
+    const lo = n => P[n].userData.lower;
+    if (lo('rightLeg')) { lo('rightLeg').rotation.set(kb[0], 0, 0); lo('leftLeg').rotation.set(kb[1], 0, 0); lo('rightArm').rotation.set(-kb[2], 0, 0); lo('leftArm').rotation.set(-kb[3], 0, 0); }
   }
   // Emotes (J): wave, dance, bow, point, cheer, facepalm, and arms-to-the-sky to call a UFO.
   emotePose(kind, k, pitch) {
@@ -296,7 +449,7 @@ export class PlayerModel {
     if (!kind) return;
     const lam = c => new THREE.MeshLambertMaterial({ color: c }), glow = c => new THREE.MeshBasicMaterial({ color: c });
     const box = (parent, mat, x, y, z, w, h, d) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); parent.add(m); return m; };
-    const holder = arm => { const g = new THREE.Group(); this.parts[arm].add(g); this.props.push(g); return g; };
+    const holder = arm => { const lo = this.parts[arm].userData.lower, w = new THREE.Group(), g = new THREE.Group(); if (lo) { w.position.y = -lo.position.y; lo.add(w); } else this.parts[arm].add(w); w.add(g); this.props.push(w); return g; };
     if (kind === 'hammer') {
       const g = holder('rightArm');
       box(g, lam('#5a3a22'), -1, -13, 0, 1.4, 9, 1.4);
@@ -369,6 +522,9 @@ export class PlayerModel {
     a.bank = (a.bank || 0) + (bankT - (a.bank || 0)) * Math.min(1, dt * 5);
     this.tilt.rotation.set(a.tilt, 0, a.bank);
     this.tilt.position.y = 0.9;
+    // Base-layer body motion (bob, lean, roll from animate), faded in and out with pose changes.
+    a.bW = (a.bW || 0) + ((a.bFree ? 1 : 0) - (a.bW || 0)) * Math.min(1, dt * 10);
+    if (a.bW > 0.001) { this.tilt.rotation.x += (a.bLean || 0) * a.bW; this.tilt.rotation.z += (a.bRoll || 0) * a.bW; this.tilt.position.y += (a.bBob || 0) * a.bW; }
     const R = mir ? P.leftArm : P.rightArm, L = mir ? P.rightArm : P.leftArm;
     const hx = P.head.rotation.x, bob = (sp, amp) => { this.tilt.position.y = 0.9 + Math.sin(t * sp) * amp; };
     const lookFwd = () => { P.head.rotation.x = -st.pitch - a.tilt + 0.15; };
