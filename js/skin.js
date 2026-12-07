@@ -151,6 +151,19 @@ function buildPart(def, mats, limb) {
   return pivot;
 }
 
+// How long a pose change cross-fades: strikes snap in fast and ease back out; taking off, landing from flight
+// and switching flight poses glide; impacts hit quickly and recover slowly.
+const isFlyPose = p => !!p && (p.startsWith('fly') || p.startsWith('hover') || p === 'float' || p === 'meditate' || p.startsWith('takeoff') || p === 'glide');
+function blendTime(from, to) {
+  if (to === 'ragdoll' || from === 'ragdoll') return 0.12;
+  if (isFlyPose(from) !== isFlyPose(to)) return 0.38;
+  if (isFlyPose(to)) return 0.3;
+  if (to && to.startsWith('land')) return 0.12;
+  if (from && from.startsWith('land')) return 0.32;
+  if (!to) return 0.3;
+  if (!from) return 0.1;
+  return 0.15;
+}
 export class PlayerModel {
   constructor(canvas, slim, name) {
     this.root = new THREE.Group();
@@ -219,7 +232,7 @@ export class PlayerModel {
     if (Math.abs(vy) > 1.4) { a.airT = (a.airT || 0) + dt; a.minVy = Math.min(a.minVy ?? 0, a.vy); }
     else if (Math.abs(vy) < 0.3) {
       // Back on the ground after a real jump or fall: squash on landing, harder the faster we came down.
-      if ((a.airT || 0) > 0.22 && (a.minVy ?? 0) < -3) { a.land = Math.min(1, -a.minVy / 16 + 0.25); a.landT = 0; }
+      if (free && (a.airT || 0) > 0.22 && (a.minVy ?? 0) < -3) { a.land = Math.min(1, -a.minVy / 16 + 0.25); a.landT = 0; }
       a.airT = 0; a.minVy = 0;
     }
     const inAir = free && (a.airT || 0) > 0.1 && !st.sneak;
@@ -369,6 +382,9 @@ export class PlayerModel {
       P.rightArm.rotation.x -= f2 * 1.2 + f3;
       P.rightArm.rotation.y += P.body.rotation.y * 2;
       P.rightArm.rotation.z += Math.sin(f * PI) * 0.4;
+      // Put the body into it: a small forward lean and dip that follows the arm through.
+      const lb = Math.sin(Math.min(1, f * 1.4) * PI);
+      P.body.rotation.x += lb * 0.12; P.head.rotation.x -= lb * 0.06; P.leftArm.rotation.x += lb * 0.25;
     }
     // Sneak pose, eased in and out.
     a.sneak = (a.sneak || 0) + ((st.sneak ? 1 : 0) - (a.sneak || 0)) * sm(14);
@@ -495,7 +511,7 @@ export class PlayerModel {
     const P = this.parts, a = this.anim, PI = Math.PI;
     let pose = st.pose || null, mir = false;
     if (pose && pose.endsWith('2')) { mir = true; pose = pose.slice(0, -1); }
-    if (pose !== a.lastPose || mir !== a.lastMir) { a.pt = 0; a.snap = a.last || null; a.bt = 0; } else a.pt = (a.pt || 0) + dt;
+    if (pose !== a.lastPose || mir !== a.lastMir) { a.pt = 0; a.snap = a.last || null; a.snapTy = a.lastTy; a.bt = 0; a.bl = blendTime(a.lastPose, pose); } else a.pt = (a.pt || 0) + dt;
     a.t = (a.t || 0) + dt; a.bt = (a.bt ?? 1) + dt;
     const t = a.t, k = a.pt, sg = mir ? -1 : 1;
     const fly = !!pose && (pose.startsWith('fly') || pose === 'float');
@@ -901,9 +917,10 @@ export class PlayerModel {
         P.rightArm.rotation.x = -0.6; P.leftArm.rotation.x = -0.6; break;
     }
     // Cross-fade from the previous pose so limbs glide into place instead of snapping.
-    const parts = [P.head, P.body, P.rightArm, P.leftArm, P.rightLeg, P.leftLeg], BL = 0.22;
+    const parts = [P.head, P.body, P.rightArm, P.leftArm, P.rightLeg, P.leftLeg], BL = a.bl || 0.22;
     if (a.snap && a.bt < BL) {
       const w = ease(a.bt / BL);
+      if (a.snapTy !== undefined) this.tilt.position.y = a.snapTy + (this.tilt.position.y - a.snapTy) * w; // body height glides too
       parts.forEach((p, i) => { const q = a.snap[i]; p.rotation.set(q[0] + (p.rotation.x - q[0]) * w, q[1] + (p.rotation.y - q[1]) * w, q[2] + (p.rotation.z - q[2]) * w); p.position.set(q[3] + (p.position.x - q[3]) * w, q[4] + (p.position.y - q[4]) * w, q[5] + (p.position.z - q[5]) * w); });
     }
     // Final follow-through: every limb eases toward its target over ~35 ms, which rounds off the one-frame jumps
@@ -918,7 +935,7 @@ export class PlayerModel {
       q[0] += (p.rotation.x - q[0]) * fol; q[1] += (p.rotation.y - q[1]) * fol; q[2] += (p.rotation.z - q[2]) * fol;
       p.rotation.set(q[0], q[1], q[2]);
     });
-    a.last = parts.map(p => [p.rotation.x, p.rotation.y, p.rotation.z, p.position.x, p.position.y, p.position.z]);
+    a.last = parts.map(p => [p.rotation.x, p.rotation.y, p.rotation.z, p.position.x, p.position.y, p.position.z]); a.lastTy = this.tilt.position.y;
     a.lastPose = pose; a.lastMir = mir;
   }
 }
