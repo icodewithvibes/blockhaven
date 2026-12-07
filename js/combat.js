@@ -7,6 +7,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { playTone } from './audio.js';
 
 const DODGE_T = 0.32, IFRAME_T = 0.3, PERFECT_T = 0.2, DODGE_CD = 0.42;
+const ATK_T = { jab: 0.3, hook: 0.34, upper: 0.44, kick: 0.48 }, LUNGE_T = 0.13;
 const RUSH_RANGE = 34, RUSH_SPEED = 58, RUSH_MAX_T = 0.75, RUSH_CD = 0.7, RUSH_STOP = 1.9;
 const LAUNCH_KNOCK = 9;                // knockback that sends you tumbling
 const BARS = 6;                        // floating health bars over things you've hit
@@ -22,7 +23,8 @@ export class Combat {
     this.rushT = 0; this.rushTgt = null; this.rushCd = 0; this.rushHitT = 0; this.rushBest = 1e9; this.rushStall = 0; this.rushDir = new THREE.Vector3();
     this.rag = null; // { phase: 'air' | 'down' | 'up', t, sg }
     this.aim = new THREE.Vector3(); this.aimOk = false; // lock-on aim point, smoothed so a bobbing target doesn't shake the view
-    this.turn = null; this.soft = null; this.softT = 0; // aim-assist turn in progress; last thing you hit (assist sticks to it)
+    this.turn = null; this.soft = null; this.softT = 0;
+    this.atkT = 0; this.atkKind = null; this.lungeT = 0; this.lungeV = new THREE.Vector3(); this.lv = new THREE.Vector3(); // aim-assist turn in progress; last thing you hit (assist sticks to it)
     this.bars = []; this.hits = new Map(); // target -> { t: seconds since hit, lag: shown fraction }
     this.v = new THREE.Vector3(); this.pv = new THREE.Vector3(); this.lk = new THREE.Vector3(); this.c = new THREE.Vector3(); this.e = new THREE.Vector3(); this.d = new THREE.Vector3();
     // The lock-on marker: spinning brackets on the target, with its name and health.
@@ -160,6 +162,7 @@ export class Combat {
     if (this.rag) return (this.rag.phase === 'air' ? 'ragdoll' : this.rag.phase === 'down' ? 'downed' : 'getup') + (this.rag.sg < 0 ? '2' : '');
     if (this.rushT > 0) return 'rush';
     if (this.rushHitT > 0) return 'rushhit';
+    if (this.atkT > 0 && this.dodgeT <= 0) return this.atkKind;
     if (this.dodgeT <= 0) return null; return this.kind;
   }
   // While tumbling or lying there you can't steer.
@@ -184,6 +187,36 @@ export class Combat {
       if (s < bs) { bs = s; best = m; }
     }
     return best;
+  }
+  // What a power should aim at: your lock-on, the enemy you're already fighting (if it's roughly ahead), or
+  // the best target near the crosshair (a wider cone up close). Must be in range and in sight.
+  pick(range = 60, cone = 0.26) {
+    const e = this.ctx.eye(this.e), look = this.look(this.lk);
+    const angOf = m => { const c = this.centre(m, this.c), dx = c.x - e.x, dy = c.y - e.y, dz = c.z - e.z, L = Math.hypot(dx, dy, dz) || 1; return [Math.acos(Math.max(-1, Math.min(1, (dx * look.x + dy * look.y + dz * look.z) / L))), L]; };
+    const t = this.target; if (t && this.alive(t) && angOf(t)[1] < range && this.visible(t)) return t;
+    const s = this.soft; if (s && this.softT > 0 && this.alive(s)) { const [a, L] = angOf(s); if (a < 0.6 && L < range && this.visible(s)) return s; }
+    let best = null, bs = 1e9;
+    for (const m of this.ctx.mobsNear(e.x, e.y, e.z, range)) {
+      if (!this.alive(m) || (m.info && m.info.npc) || m === this.ctx.riding?.()) continue;
+      const [a, L] = angOf(m); if (L > range || a > cone + (L < 10 ? 0.3 * (1 - L / 10) : 0)) continue;
+      const sc = a * 2 + L / range - (m.isPlayer || m.isBoss || (m.info && m.info.hostile) ? 0.15 : 0);
+      if (sc < bs && this.visible(m)) { bs = sc; best = m; }
+    }
+    return best;
+  }
+  // ---------- melee moves ----------
+  // Each punch of the combo is its own move: 1 jab, 2 left hook, 3 finisher (uppercut, then spinning kick next
+  // time). The body steps into it: toward the target, closing the gap to arm's length, or a half step forward.
+  attack(step, m) {
+    const c = this.ctx, p = c.player(); if (!p) return;
+    const K = step === 3 ? ((this.finAlt = !this.finAlt) ? 'upper' : 'kick') : step === 2 ? 'hook' : 'jab';
+    this.atkKind = K; this.atkT = ATK_T[K];
+    if (p.inWater || this.rag || this.dodgeT > 0 || this.rushT > 0 || p.onWall) return;
+    let dx = -Math.sin(p.yaw), dz = -Math.cos(p.yaw), go = 0.45;
+    if (m && this.alive(m)) { const x = m.pos.x - p.pos.x, z = m.pos.z - p.pos.z, L = Math.hypot(x, z) || 1; dx = x / L; dz = z / L; go = Math.max(0, Math.min(2.6, L - 1.3)); }
+    if (step === 3) go += 0.35;
+    if (go > 0.05) { this.lungeT = LUNGE_T; this.lungeV.set(dx, 0, dz).multiplyScalar(go * 2 / LUNGE_T); }
+    if (K === 'upper' && p.onGround) p.vel.y = Math.max(p.vel.y, 4);
   }
   // Swing at an assisted target: the view snaps most of the way onto it so the hit reads.
   // Assisted punch: the view glides onto the target over ~0.15 s (no snap); first person turns less.
@@ -349,6 +382,13 @@ export class Combat {
     for (const [m, h] of this.hits) if ((h.t += dt) > 4 || !this.alive(m)) this.hits.delete(m);
     if (this.slowT > 0) { this.slowT -= dt; if (this.slowT <= 0) c.overlay('witch', false); }
     if (p.onGround || p.flying) this.airUsed = false;
+    if (this.atkT > 0) this.atkT -= dt;
+    // Attack lunge: a quick step that eases off (speed falls linearly to zero, covering the planned distance).
+    if (this.lungeT > 0 && this.dodgeT <= 0 && this.rushT <= 0) {
+      this.lungeT -= dt; const k = Math.max(0, this.lungeT / LUNGE_T);
+      p.dodgeV = this.lv.copy(this.lungeV).multiplyScalar(k); p.dodgeT = this.lungeT > 0 ? this.lungeT : 0;
+      if (c.space()) p.pos.addScaledVector(this.lv, dt);
+    }
     // Dodge: fast out, easing off; afterimages trail it in third person.
     if (this.dodgeT > 0) {
       this.dodgeT -= dt; this.dodgeAge += dt;

@@ -210,6 +210,7 @@ const powerCtx = {
   },
   heal: n => { const p = G.player; if (p.health > 0 && p.health < 20) p.health = Math.min(20, p.health + n); },
   vis: (kind, args) => powers.vis(kind, args),
+  pickTarget: (r, cone) => combat.pick(r, cone), faceTarget: m => combat.face(m),
 };
 // Screen overlays used by powers (spider-sense, slowed time, x-ray...). on=undefined means a one-shot pulse.
 const ovEls = {};
@@ -741,7 +742,9 @@ const tmpV = new THREE.Vector3(), dirV = new THREE.Vector3();
 function eyePos(out) { const p = G.player; return out.set(p.pos.x, p.pos.y + p.eye, p.pos.z); }
 function lookDir(out) { const p = G.player; const cp = Math.cos(p.pitch); return out.set(-Math.sin(p.yaw) * cp, Math.sin(p.pitch), -Math.cos(p.yaw) * cp); }
 
-function swing() { G.swingCount++; G.fpSwing = 0; G.wantSwing = true; }
+// First-person swing shapes: [sideways, wave, thrust, tilt, turn, lift] for 0 any swing, 1 jab, 2 hook, 3 uppercut.
+const FP_SWING = [[0.22, 0.1, 0.12, 0.5, 0.3, 0], [0.06, 0.03, 0.4, 0.15, 0.1, 0], [0.55, 0.05, 0.2, 0.2, 0.75, 0], [0.1, 0, 0.22, -0.7, 0.15, 0.3]];
+function swing() { G.swingCount++; G.fpSwing = 0; G.wantSwing = true; G.fpKind = G.fpNext || 0; G.fpNext = 0; }
 
 function breakBlock(hit) {
   const id = hit.id, w = G.world;
@@ -914,7 +917,7 @@ function updateInteraction(dt) {
       const cm = combat.counter(), step = combat.combo(); // 1, 2, 3 = finisher that launches them
       powerCtx.hitMob(mh.mob, (pu.dmg + (tool ? tool.dmg - 1 : 0)) * cm * [1, 1, 1.15, 1.6][step], pu.knock * (cm > 1 ? 1.6 : 1) * (step === 3 ? 2.2 : 1), [p.pos.x, p.pos.y, p.pos.z]);
       if (strong || cm > 1 || step === 3) combat.hitstop(0.075); // only heavy blows freeze the world; jabs flow
-      combat.impact(mh.mob, step);
+      combat.impact(mh.mob, step); combat.attack(step, mh.mob); G.fpNext = step;
       if (tool && G.mode === 'survival' && G.inv.wear(tool.tool === 'sword' ? 1 : 2)) toolBroke(held);
       surv.exhaust(0.1);
       if (strong) { fx.ring(mh.mob.pos.x, mh.mob.pos.y + 0.5, mh.mob.pos.z, [1, 0.9, 0.6], 2, 0.3); shakeAmt = Math.max(shakeAmt, 0.2); }
@@ -1491,7 +1494,7 @@ function renderAbilities(dt) {
   }
   sl.forEach((a, i) => {
     const el = bar.children[i]; if (!el) return;
-    el.classList.toggle('on', !!a.on); el.classList.toggle('cool', a.cd > 0 && !a.on);
+    el.classList.toggle('on', !!a.on); el.classList.toggle('cool', a.cd > 0 && !a.on); el.classList.toggle('ready', !!a.ready);
     el.firstChild.style.height = a.on && a.timed ? (100 - a.timed * 100) + '%' : a.cd > 0 && a.max ? Math.min(100, a.cd / a.max * 100) + '%' : '0%';
   });
 }
@@ -2014,8 +2017,10 @@ function updateHand(dt) {
   hb.t += dt;
   const bx = Math.sin(p.walkDist * Math.PI) * 0.025 * amt, by = -Math.abs(Math.cos(p.walkDist * Math.PI)) * 0.03 * amt;
   const bre = Math.sin(hb.t * 1.7) * 0.005 * (1 - amt) * on;
-  handHolder.position.set(0.52 + bx + hb.sx - Math.sin(Math.sqrt(sw) * Math.PI) * 0.22, -0.5 + by - hb.sy - hb.dip + hb.air + bre + Math.sin(Math.sqrt(sw) * Math.PI * 2) * 0.1, -0.72 - Math.sin(sw * Math.PI) * 0.12);
-  handHolder.rotation.set(-Math.sin(sw * Math.PI) * 0.5 + hb.sy * 0.8 + hb.dip * 1.2, -0.25 - Math.sin(Math.sqrt(sw) * Math.PI) * 0.3 + hb.sx * 0.6, bx * 0.8 - hb.sx * 0.5);
+  // Combo punches each move differently on screen: 1 a straight jab, 2 a hook sweeping across, 3 an uppercut.
+  const [sx, sy, sz, rx, ry, up] = FP_SWING[G.fpKind || 0];
+  handHolder.position.set(0.52 + bx + hb.sx - Math.sin(Math.sqrt(sw) * Math.PI) * sx, -0.5 + by - hb.sy - hb.dip + hb.air + bre + Math.sin(Math.sqrt(sw) * Math.PI * 2) * sy + Math.sin(sw * Math.PI) * up, -0.72 - Math.sin(sw * Math.PI) * sz);
+  handHolder.rotation.set(-Math.sin(sw * Math.PI) * rx + hb.sy * 0.8 + hb.dip * 1.2, -0.25 - Math.sin(Math.sqrt(sw) * Math.PI) * ry + hb.sx * 0.6, bx * 0.8 - hb.sx * 0.5);
   if (fpArm) armPose(dt, casting, from, fc);
   fpGlow(fc, dt);
 }

@@ -303,7 +303,7 @@ export function launchProj(c, s) {
       const ax = SPIN[s.shape];
       if (ax) { mesh.rotation.set(0, 0, 0); if (ax === 'y') mesh.rotation.y = pr.life * 20; else if (ax === 'x') { mesh.lookAt(pr.pos.clone().add(pr.vel)); mesh.rotateX(pr.life * 18); } else mesh.rotation.z = pr.life * 15; }
       else if (s.shape === 'missile' || s.shape === 'trident' || ANIME_ORIENT.has(s.shape)) mesh.lookAt(pr.pos.clone().add(pr.vel));
-      if (s.homing && s.owner) { const t = s.target && s.target.deadT < 0 ? s.target : null; if (t) { const want = V3(t.pos.x, t.pos.y + t.h * 0.5, t.pos.z).sub(pr.pos).normalize().multiplyScalar(pr.vel.length()); pr.vel.lerp(want, Math.min(1, dt * 4)); } }
+      if (s.homing && s.owner) { const t = s.target && !(s.target.deadT >= 0) && !s.target.dead ? s.target : null; if (t) { const want = V3(t.pos.x, t.pos.y + (t.h || 1.6) * 0.5, t.pos.z).sub(pr.pos).normalize().multiplyScalar(pr.vel.length()); pr.vel.lerp(want, Math.min(1, dt * (s.homeK || 4))); } }
       if (s.returnTo && pr.t === undefined) pr.t = 0;
       if (s.returnTo) { pr.t += dt; const home = s.returnTo(); const dir = home.clone().sub(pr.pos); if (dir.length() < 1.2) { pr.life = 0; pr.caught = true; } else pr.vel.copy(dir.normalize().multiplyScalar(Math.max(20, pr.vel.length()))); }
       trailFx(fx, s, pr);
@@ -322,7 +322,7 @@ export function launchProj(c, s) {
       if (s.bounces && mobHit && s.owner) {
         s.hits = s.hits || new Set(); s.hits.add(mobHit.mob);
         const next = c.mobsNear(pr.pos.x, pr.pos.y, pr.pos.z, 14).find(m => !s.hits.has(m));
-        if (next && s.bounces > 0) { const d = V3(next.pos.x, next.pos.y + next.h / 2, next.pos.z).sub(pr.pos).normalize(); launchProj(c, { ...s, o: pr.pos.clone(), v: d.multiplyScalar(30), bounces: s.bounces - 1 }); c.vis('proj', [s.shape, pr.pos.x, pr.pos.y, pr.pos.z, d.x, d.y, d.z, s.col, 0, 0]); return; }
+        if (next && s.bounces > 0) { const d = V3(next.pos.x, next.pos.y + next.h / 2, next.pos.z).sub(pr.pos).normalize(); launchProj(c, { ...s, o: pr.pos.clone(), v: d.multiplyScalar(30), bounces: s.bounces - 1, target: s.homing ? next : s.target }); c.vis('proj', [s.shape, pr.pos.x, pr.pos.y, pr.pos.z, d.x, d.y, d.z, s.col, 0, 0]); return; }
       }
       if (s.boomerang) { const back = { ...s, o: pr.pos.clone(), v: pr.vel.clone().multiplyScalar(-1), returnTo: s.returnTo || s.boomerang, boomerang: null, bounces: 0, life: 4, dmg: s.owner ? (s.dmg || 4) * 0.5 : 0, hits: new Set(mobHit ? [mobHit.mob] : []) }; launchProj(c, back); }
     },
@@ -473,6 +473,21 @@ export class Powers {
     this.hbeams = []; this.bv = { e: new THREE.Vector3(), d: new THREE.Vector3(), r: new THREE.Vector3(), a: new THREE.Vector3(), b: new THREE.Vector3() };
     this.leaping = false; this.boosting = false; this.rope = null; this.kinetic = 0; this.absorbed = 0; this.punchMul = 1; this.senseT = 0;
     this.xrayBoxes = []; this.iceLevel = null; this.regenT = 0; this.godT = 0; this.stormT = 0; this.handT = 0; this.phaseSafe = null;
+    // Ability aim assist: while a power is being cast, "where you're looking" bends onto the target picked for it
+    // (your lock-on, the enemy you're fighting, or one near the crosshair), so beams, blasts, cones and leaps land.
+    this.tgt = null; this.assisting = false; this.buf = null; this.readyT = [0, 0, 0, 0];
+    const rawDir = ctx.dir;
+    ctx.dir = () => {
+      const d = rawDir(), m = this.assisting && this.tgt;
+      if (!m || m.deadT >= 0 || m.dead) return d;
+      const e = ctx.eye(), to = V3(m.pos.x - e.x, m.pos.y + (m.h || 1.6) * 0.55 - e.y, m.pos.z - e.z), L = to.length();
+      return L > 0.6 ? to.multiplyScalar(1 / L) : d;
+    };
+  }
+  // Run fn with the assist aimed at what pick() finds (range, cone half-angle in radians).
+  assisted(range, cone, fn) {
+    const c = this.ctx; this.tgt = c.pickTarget ? c.pickTarget(range, cone) : null; this.assisting = !!this.tgt;
+    try { return fn(); } finally { this.assisting = false; }
   }
   // Back-compat: anything with a truthy `active` speed mode.
   get active() { return this.isOn('speedForce'); }
@@ -533,10 +548,12 @@ export class Powers {
       this.on[slot] = true; if (def.type === 'timed') this.timedT[slot] = def.dur;
       this.toggleOn(slot, name); this.applyToPlayer(); return;
     }
-    if (this.cds[slot] > 0) return this.denied();
+    // Pressed a moment early: it fires the instant it's ready instead of being eaten.
+    if (this.cds[slot] > 0) { if (def.type !== 'hold' && this.cds[slot] < 0.4) { this.buf = { slot, t: 0.45 }; return; } return this.denied(); }
     if (def.type === 'hold') { this.held[slot] = true; this.holdStart(name); if (def.start) this[def.start](); return; }
-    this.castPose = null;
-    if (this[name]() !== false) {
+    this.castPose = null; this.buf = null;
+    if (this.assisted(def.range || 60, 0.26, () => this[name]()) !== false) {
+      if (this.tgt && this.ctx.faceTarget) this.ctx.faceTarget(this.tgt);
       this.cds[slot] = def.cd * (this.isOn('timeSlow') ? 0.5 : 1) * ((this.fm && this.fm.cdMul) || 1);
       const ap = ACT_POSE[name];
       if (ap) { this.altFlip = !this.altFlip; this.castPose = ap[0] + (ap[2] && this.altFlip ? '2' : ''); this.castT = Math.max(this.castT, ap[1]); }
@@ -554,7 +571,7 @@ export class Powers {
     if (F) { const nx = ((this.form || 0) + 1) % F.length; sl.push({ key: 'Y', name: nx ? F[nx].name : 'Power down', icon: nx ? '⇪' : '⇩', desc: nx ? `Transform: ${F[nx].name}` : `Leave ${F[this.form].name}`, cd: Math.max(0, this.formCd || 0), max: this.form ? 3 : 1.5, on: (this.form || 0) > 0, timed: F[this.form || 0].limit && this.form ? this.formT / F[this.form].limit : 0 }); }
     return sl;
   }
-  slotList() { return this.kit.ab.map((n, i) => ({ key: KEYS[i], name: n === 'constructStrike' ? 'Construct: ' + CONSTRUCT_NAMES[(this.cIdx || 0) % 4] : (this.kit.anime && this.abName(i)) || A[n].name, icon: A[n].icon, desc: A[n].desc, cd: this.cds[i], max: A[n].cd, on: this.on[i] || this.held[i], timed: A[n].type === 'timed' ? this.timedT[i] / A[n].dur : 0 })); }
+  slotList() { return this.kit.ab.map((n, i) => ({ key: KEYS[i], name: n === 'constructStrike' ? 'Construct: ' + CONSTRUCT_NAMES[(this.cIdx || 0) % 4] : (this.kit.anime && this.abName(i)) || A[n].name, icon: A[n].icon, desc: A[n].desc, cd: this.cds[i], max: A[n].cd, on: this.on[i] || this.held[i], ready: this.readyT[i] > 0, timed: A[n].type === 'timed' ? this.timedT[i] / A[n].dur : 0 })); }
 
   // Visual (local + queued for the network).
   vis(kind, args) { const e = [kind, ...args]; playVis(this.ctx, [e]); this.visQ.push(e); }
@@ -566,10 +583,15 @@ export class Powers {
     const c = this.ctx, p = c.player();
     this.input = input;
     for (let i = 0; i < 4; i++) {
+      const was = this.cds[i];
       this.cds[i] = Math.max(0, this.cds[i] - dt);
+      // Back off cooldown: a soft chime and the slot flashes.
+      if (was > 0 && this.cds[i] === 0 && !this.on[i] && (A[this.kit.ab[i]] || {}).cd >= 2.5) { this.readyT[i] = 0.45; if (!(this.buf && this.buf.slot === i)) playTone(1180, 0.06, 'sine', 0.022); }
+      if (this.readyT[i] > 0) this.readyT[i] -= dt;
       if (this.on[i] && A[this.kit.ab[i]].type === 'timed') { this.timedT[i] -= dt; if (this.timedT[i] <= 0) { this.toggleOff(i); this.on[i] = false; this.cds[i] = A[this.kit.ab[i]].cd; this.applyToPlayer(); } }
       if (this.held[i]) { if (this.ctx.canAct && !this.ctx.canAct()) this.release(i); else { this.lastAbility = this.kit.ab[i]; this.holdTick(this.kit.ab[i], dt); } }
     }
+    if (this.buf) { this.buf.t -= dt; if (this.cds[this.buf.slot] <= 0) { const s = this.buf.slot; this.buf = null; this.press(s); } else if (this.buf.t <= 0) this.buf = null; }
     this.castT = Math.max(0, this.castT - dt);
     if (this.propHideT > 0) this.propHideT -= dt;
     if (this.dome) this.domeTick(dt);
@@ -858,6 +880,11 @@ export class Powers {
     const c = this.ctx, p = c.player();
     this.beamTick -= dt;
     const tick = this.beamTick <= 0; if (tick) this.beamTick = 0.09;
+    if (tick) this.tgt = c.pickTarget ? c.pickTarget(60, 0.2) : null;
+    this.assisting = !!this.tgt;
+    try { this.holdSwitch(name, tick, c, p); } finally { this.assisting = false; }
+  }
+  holdSwitch(name, tick, c, p) {
     switch (name) {
       case 'phase':
         if (!p.collides(c.world(), p.pos.x, p.pos.y, p.pos.z)) this.phaseSafe = p.pos.clone();
@@ -891,6 +918,7 @@ export class Powers {
   }
   shoot(shape, spec = {}) {
     const c = this.ctx, o = spec.o || c.handPos(), d = (spec.d || c.dir()).clone().normalize(), speed = spec.speed || 32;
+    if (this.assisting && this.tgt && !spec.target && !spec.returnTo && !spec.pull) spec = { homing: true, target: this.tgt, homeK: 2.2, ...spec };
     const col = spec.col || this.color;
     launchProj(c, { shape, o, v: d.clone().multiplyScalar(speed), col, owner: true, ...spec });
     this.visQ.push(['proj', shape, o.x, o.y, o.z, d.x, d.y, d.z, col, spec.grav || 0, speed, spec.explode ? 1 : 0, spec.life || 3, spec.scale || 1]);
@@ -1090,15 +1118,18 @@ export class Powers {
     let n = 0;
     if (this.beamHeld) {
       const fp = !!(c.fp && c.fp()), cam = c.camPos ? c.camPos() : null;
+      this.assisting = !!this.tgt;
       this.eachBeam(fp, (a, b, o) => { o.fp = fp; o.cam = cam; const hb = this.hbeams[n] || (this.hbeams[n] = new HeldBeam(c.scene)); hb.set(a, b, o); n++; });
       // Other players get the same beams (from your body, not your eyes' view) ~11 times a second and
       // smooth between updates, so they see exactly what you see in third person.
       this.hbNetT = (this.hbNetT || 0) - dt;
       if (this.hbNetT <= 0) {
         this.hbNetT = 0.09; let k = 0; const id = c.myId ? c.myId() : 'me', r = v => Math.round(v * 100) / 100;
+        this.assisting = !!this.tgt;
         this.eachBeam(false, (a, b, o) => this.visNet('hb', [id, k++, r(a.x), r(a.y), r(a.z), r(b.x), r(b.y), r(b.z), ...o.color, o.w, o.r0 ?? 0, o.taper ?? 1, o.soft || 0, o.src || 0, o.hit ?? 0, o.halo ?? 6]));
       }
     }
+    this.assisting = false;
     for (const hb of this.hbeams) hb.update(dt);
   }
   // Every beam currently held: beam(start, end, look). fp = drawn from your own eyes.
