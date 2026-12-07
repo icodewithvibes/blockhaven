@@ -162,7 +162,8 @@ const isFlyPose = p => !!p && (p.startsWith('fly') || p.startsWith('hover') || p
 const STRIKES = new Set(['jab', 'hook', 'upper', 'kick', 'hammer', 'superpunch', 'sknee', 'spinkick', 'flipkick', 'axe', 'palms']);
 function blendTime(from, to) {
   if (to === 'ragdoll' || from === 'ragdoll') return 0.12;
-  if (to === 'flinch' || to === 'stagger' || to === 'tech') return 0.05; // getting hit lands at once
+  if (to === 'flinch' || to === 'stagger') return 0.05; // getting hit lands at once
+  if (to === 'tech') return 0.1;                          // the recovery flip eases in from however you landed
   if (from === 'flinch' || from === 'stagger') return 0.2;
   if (STRIKES.has(to)) return 0.07;                                          // combo blows chain snappily
   if (isFlyPose(from) !== isFlyPose(to)) return 0.38;
