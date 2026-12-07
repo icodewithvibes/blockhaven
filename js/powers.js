@@ -88,6 +88,10 @@ const A = {
   binaryFlight: { name: 'Binary Flight', type: 'toggle', cd: 0.3, icon: '✈', desc: 'Fly wreathed in cosmic fire.' },
   photon: { name: 'Photon Blast', type: 'tap', cd: 0.4, icon: '✶', desc: 'Photon blast from your fists.' },
   absorb: { name: 'Absorb', type: 'hold', cd: 0.3, icon: '⛨', desc: 'Absorb energy: blocks damage and charges Binary Nova.' },
+  surfBoard: { name: 'Surfboard', type: 'toggle', cd: 0.3, icon: '🏄', desc: 'Ride the board: the fastest flier there is, and far faster still out in space. Hold Shift to boost.' },
+  cosmicBlast: { name: 'Power Cosmic', type: 'tap', cd: 0.35, icon: '✦', desc: 'A bolt of cosmic energy from your hand.' },
+  boardRam: { name: 'Board Ram', type: 'tap', cd: 2.5, icon: '➶', desc: 'Rocket ahead on the board and plough through everything in the way.' },
+  cosmicStorm: { name: 'Cosmic Storm', type: 'tap', cd: 12, icon: '☄', desc: 'Raise a fist: the Power Cosmic rains down on every enemy around you.' },
   binaryNova: { name: 'Binary Nova', type: 'tap', cd: 12, icon: '✺', desc: 'Release everything you absorbed.' },
   // Mystic
   levitate: { name: 'Levitation', type: 'toggle', cd: 0.3, icon: '☯', desc: 'Float on mystic energy.' },
@@ -134,6 +138,7 @@ export const KITS = {
   cryo: { name: 'Cryo', ab: ['iceSlide', 'freezeBeam', 'iceWall', 'frostNova'], passive: 'Walks on ice without slipping.', trail: 'ice' },
   teleporter: { name: 'Teleporter', ab: ['blink', 'blinkStrike', 'wallCrawl', 'smokeBomb'], passive: 'Bamf!' },
   gadgets: { name: 'Gadgets', ab: ['grapple', 'batarang', 'smokeBomb', 'detective'], passive: 'Cape glide: hold Space while falling.' },
+  surfer: { name: 'Power Cosmic', ab: ['surfBoard', 'cosmicBlast', 'boardRam', 'cosmicStorm'], passive: 'Living chrome: no fall damage. The fastest thing in the cosmos.', trail: 'surf', prop: 'surfboard' },
   cosmic: { name: 'Cosmic Binary', ab: ['binaryFlight', 'photon', 'absorb', 'binaryNova'], passive: 'Glows with cosmic energy.', trail: 'cosmic' },
   mystic: { name: 'Mystic Arts', ab: ['levitate', 'eldritch', 'portal', 'mysticShield'], passive: 'Rune circles at your fingertips.', trail: 'mystic' },
   claws: { name: 'Healing Factor', ab: ['berserker', 'clawSlash', 'pounce', 'clawSpin'], passive: 'Healing factor: you regenerate fast.' },
@@ -151,7 +156,7 @@ export const POWERS = Object.fromEntries(Object.entries(KITS).map(([k, v]) => [k
 const DEFAULT_COLOR = { speedster: [1, 0.8, 0.15], kryptonian: [0.4, 0.7, 1], hulk: [0.4, 1, 0.3], pyro: [1, 0.45, 0.1], cryo: [0.55, 0.9, 1], teleporter: [0.75, 0.35, 1], storm: [0.6, 0.75, 1], thunder: [0.6, 0.8, 1], spider: [1, 0.2, 0.2], amazon: [1, 0.8, 0.3], armor: [0.6, 0.9, 1], panther: [0.7, 0.4, 1], captain: [0.3, 0.5, 1], hellfire: [1, 0.5, 0.1], gadgets: [0.9, 0.85, 0.3], cosmic: [1, 0.75, 0.3], mystic: [1, 0.55, 0.15], claws: [0.9, 0.9, 0.95], lantern: [0.2, 1, 0.35], sizeshift: [1, 0.25, 0.2], ocean: [0.3, 1, 0.75], none: [1, 1, 1] };
 // Some kits look wrong in the skin's colour (fire is orange, ice is blue, heat vision is red...).
 const ANIME_COL = { rubber: [1, 0.25, 0.2], ninja: [0.45, 0.75, 1], soulreaper: [0.55, 0.8, 1], saiyan: [1, 0.85, 0.3], limitless: [0.45, 0.65, 1], slayer: [0.35, 0.7, 1], ofa: [0.3, 1, 0.45], onepunch: [1, 0.85, 0.2] };
-const FIXED_COLOR = { ...ANIME_COL, pyro: [1, 0.5, 0.12], hellfire: [1, 0.45, 0.08], cryo: [0.6, 0.9, 1], lantern: [0.2, 1, 0.35], mystic: [1, 0.55, 0.15], cosmic: [1, 0.75, 0.3], ocean: [0.3, 0.9, 1] };
+const FIXED_COLOR = { ...ANIME_COL, surfer: [0.82, 0.92, 1], pyro: [1, 0.5, 0.12], hellfire: [1, 0.45, 0.08], cryo: [0.6, 0.9, 1], lantern: [0.2, 1, 0.35], mystic: [1, 0.55, 0.15], cosmic: [1, 0.75, 0.3], ocean: [0.3, 0.9, 1] };
 
 export function skinColor(canvas) {
   const g = canvas.getContext('2d', { willReadFrequently: true });
@@ -195,6 +200,32 @@ export class PowerTrail {
     this.ribbon.frustumCulled = false; this.ribbon.renderOrder = 3; this.ribbon.visible = false;
     scene.add(this.ribbon);
   }
+  // Silver Surfer's wake: the board hums with a pale glow, leaves a shimmering silver streak and a scatter of
+  // star-sparks, and every time he punches through a new speed a ring of cosmic light bursts off the board.
+  surfFx(dt, pos, color) {
+    const fx = this.fx, lp = this.surfLast || pos.clone(); this.surfLast = (this.surfLast || pos.clone()).copy(pos);
+    const vx = (pos.x - lp.x) / Math.max(dt, 1e-3), vy = (pos.y - lp.y) / Math.max(dt, 1e-3), vz = (pos.z - lp.z) / Math.max(dt, 1e-3);
+    const sp = Math.min(3000, Math.hypot(vx, vy, vz)); this.surfSp = (this.surfSp || 0) + (sp - (this.surfSp || 0)) * Math.min(1, dt * 6);
+    const s = this.surfSp, n = s > 1e-3 ? 1 / Math.max(s, 1e-3) : 0, dx = vx * n, dy = vy * n, dz = vz * n;
+    // Under-board glow and the odd spark falling off it.
+    if (Math.random() < dt * 30) fx.emit({ x: pos.x + rnd(0.7), y: pos.y - 0.08, z: pos.z + rnd(0.7), vx: rnd(0.3), vy: -0.6, vz: rnd(0.3), life: 0.5, color: Math.random() < 0.5 ? [1, 1, 1] : color, grav: 0, drag: 1, glow: true });
+    if (s > 8) {
+      // The silver streak: a tight line of light left hanging where the board passed, longer the faster you go.
+      const k = Math.min(1, s / 120), cnt = 2 + Math.floor(k * 4);
+      for (let i = 0; i < cnt; i++) { const b = Math.random() * Math.min(3, s * dt); fx.emit({ x: pos.x - dx * b + rnd(0.12), y: pos.y - 0.02 - dy * b, z: pos.z - dz * b + rnd(0.12), vx: 0, vy: 0, vz: 0, life: 0.35 + k * 0.45, color: i % 2 ? [1, 1, 1] : color, grav: 0, drag: 0, glow: true }); }
+      if (Math.random() < dt * (10 + k * 30)) fx.emit({ x: pos.x + rnd(1.2), y: pos.y + Math.random() * 1.8, z: pos.z + rnd(1.2), vx: rnd(1), vy: rnd(1), vz: rnd(1), life: 0.9, color: [1, 1, 1], grav: 0, drag: 2, glow: true });
+    }
+    if (s > 60) for (let i = 0; i < 3; i++) { const a = Math.random() * Math.PI * 2, r = 1.5 + Math.random() * 2.5; fx.emit({ x: pos.x + Math.cos(a) * r, y: pos.y + 0.9 + Math.sin(a) * r, z: pos.z + Math.sin(a) * r * 0.5, vx: -dx * 90, vy: -dy * 90, vz: -dz * 90, life: 0.12, color: [0.9, 0.95, 1], grav: 0, drag: 0, glow: true }); }
+    // Speed rings: 40, 150 and 600 m/s each pop a ring of light (and nudge your camera if it's you).
+    const stage = s > 600 ? 3 : s > 150 ? 2 : s > 40 ? 1 : 0;
+    if (stage > (this.surfStage || 0)) {
+      const r = [0, 3, 5, 8][stage];
+      fx.ring(pos.x, pos.y + 0.4, pos.z, [1, 1, 1], r, 0.4); fx.ring(pos.x, pos.y + 0.4, pos.z, color, r * 1.6, 0.6);
+      fx.burst(pos.x, pos.y + 0.6, pos.z, [[1, 1, 1], color], 20 + stage * 15, 4 + stage * 3, { grav: 0, life: 0.5, drag: 2 });
+      if (this.opts.local) { if (this.opts.shake) this.opts.shake(0.15 * stage); if (this.opts.fovKick) this.opts.fovKick(6 + stage * 4); playTone(900 + stage * 400, 0.3, 'sine', 0.05); }
+    }
+    if (stage < (this.surfStage || 0) && s < [0, 30, 120, 500][this.surfStage]) this.surfStage = stage; else this.surfStage = Math.max(stage, this.surfStage || 0);
+  }
   dispose() { this.scene.remove(this.ribbon); this.ribbon.geometry.dispose(); this.ribbon.material.dispose(); if (this.flight) this.flight.dispose(); }
 
   update(dt, kind, pos, speed, color, model, height = 1.8) {
@@ -231,6 +262,7 @@ export class PowerTrail {
     }
     if (!kind) return;
     const fx = this.fx;
+    if (kind === 'surf') return this.surfFx(dt, pos, color);
     // Some trails also show at low speed (flames, glows).
     if (kind === 'fire' || kind === 'hell') {
       for (let i = 0; i < (fast ? 4 : 2); i++) fx.emit({ x: pos.x + rnd(0.35), y: pos.y + Math.random() * height, z: pos.z + rnd(0.35), vx: rnd(0.5), vy: 1.5 + Math.random() * 2, vz: rnd(0.5), life: 0.45, color: Math.random() < 0.4 ? [1, 0.9, 0.4] : color, grav: -2, drag: 1, glow: true });
@@ -516,8 +548,9 @@ export class Powers {
     if (this.isOn('speedForce')) { p.runSpeed = [10, 34]; p.waterWalk = true; p.autoStep = true; p.noFall = true; }
     if (this.isOn('hellRide')) { p.runSpeed = [12, 22]; p.waterWalk = true; p.autoStep = true; p.noFall = true; }
     if (this.isOn('iceSlide')) { p.runSpeed = [8, 13]; p.noFall = true; }
-    const flyAb = ['flight', 'jetFlight', 'hammerFlight', 'flameOn', 'binaryFlight', 'levitate', 'lanternFlight'].find(a => this.isOn(a));
-    if (flyAb) { p.canFly = true; p.noFall = true; p.flySpeed = flyAb === 'levitate' ? [8, 16] : flyAb === 'flight' && k === 'kryptonian' ? [16, 48] : [14, 34]; }
+    const flyAb = ['flight', 'jetFlight', 'hammerFlight', 'flameOn', 'binaryFlight', 'levitate', 'lanternFlight', 'surfBoard'].find(a => this.isOn(a));
+    if (flyAb) { p.canFly = true; p.noFall = true; p.flySpeed = flyAb === 'levitate' ? [8, 16] : flyAb === 'surfBoard' ? [20, 60] : flyAb === 'flight' && k === 'kryptonian' ? [16, 48] : [14, 34]; }
+    if (k === 'surfer') p.noFall = true;
     if (['kryptonian', 'amazon', 'armor', 'hulk', 'thunder', 'storm', 'pyro', 'cosmic', 'lantern', 'panther', 'spider', 'claws', 'mystic'].includes(k)) p.noFall = true;
     if (k === 'captain') p.runSpeed = this.isOn('speedForce') ? p.runSpeed : [5, 8];
     if (k === 'claws' && this.isOn('berserker')) p.runSpeed = [7, 11];
@@ -601,14 +634,14 @@ export class Powers {
     this.beamFrame(dt);
     // Sonic boom when a flier hits top speed.
     if (p.flying && p.canFly) {
-      const boost = input.sprint && input.fwd > 0 && (this.id === 'kryptonian' || this.id === 'amazon' || this.id === 'armor' || this.id === 'storm' || this.id === 'cosmic' || this.id === 'thunder' || this.id === 'lantern' || this.id === 'pyro' || !!this.kit.anime);
+      const boost = input.sprint && input.fwd > 0 && (this.id === 'surfer' || this.id === 'kryptonian' || this.id === 'amazon' || this.id === 'armor' || this.id === 'storm' || this.id === 'cosmic' || this.id === 'thunder' || this.id === 'lantern' || this.id === 'pyro' || !!this.kit.anime);
       // Keep boosting and you keep accelerating: Superman climbs from Mach 1 to hypersonic, ki fliers nearly double.
       this.boostT = boost ? (this.boostT || 0) + dt : Math.max(0, (this.boostT || 0) - dt * 3);
       if (this.flyBase && p.flySpeed) {
-        const k = this.id === 'kryptonian' ? Math.pow(Math.min(1, this.boostT / 5), 1.5) * 1.3 : this.kit.anime ? Math.min(1, this.boostT / 2.5) * 0.8 : Math.min(1, this.boostT / 3) * 0.3;
+        const k = this.id === 'surfer' ? Math.pow(Math.min(1, this.boostT / 3), 1.3) * 1.8 : this.id === 'kryptonian' ? Math.pow(Math.min(1, this.boostT / 5), 1.5) * 1.3 : this.kit.anime ? Math.min(1, this.boostT / 2.5) * 0.8 : Math.min(1, this.boostT / 3) * 0.3;
         p.flySpeed[1] = this.flyBase[1] * (1 + k);
       }
-      if (boost && !this.boosting && this.id !== 'kryptonian' && !this.kit.anime) {
+      if (boost && !this.boosting && this.id !== 'kryptonian' && this.id !== 'surfer' && !this.kit.anime) {
         const d = c.dir(), q = p.pos.clone().add(V3(0, 0.9, 0));
         this.vis('boom', [q.x, q.y, q.z, d.x, d.y, d.z]); c.shake(0.5); c.fovKick(14);
         playTone(38, 1.0, 'sawtooth', 0.2); playTone(90, 0.4, 'square', 0.08);
@@ -621,6 +654,7 @@ export class Powers {
     this.moveTick(dt);
     if (this.dashT > 0) { this.dashT -= dt; const d = this.dashDir; p.vel.x = d.x * 22; p.vel.z = d.z * 22; for (const m of c.mobsNear(p.pos.x, p.pos.y + 1, p.pos.z, 1.8)) if (!this.dashHit.has(m)) { this.dashHit.add(m); c.hitMob(m, this.dashDmg || 6, 16, [p.pos.x, p.pos.y, p.pos.z]); c.statusMob(m, 'stun', 1.5); c.shake(0.2); } if (Math.random() < 0.5) c.fx.emit({ x: p.pos.x, y: p.pos.y + 0.1, z: p.pos.z, vx: rnd(1), vy: 1, vz: rnd(1), life: 0.4, color: [0.6, 0.55, 0.5], grav: 4, drag: 1, glow: false }); }
     if (this.dashT <= 0) this.dashDmg = 0;
+    if (this.ramT > 0) this.ramTick(dt);
     if (this.fluxT > 0) { this.fluxT -= dt; const q = p.pos, t = performance.now() / 90, cols = this.breathCol(); for (let i = 0; i < 3; i++) this.vis('burst', [q.x + Math.cos(t + i * 2) * 0.7, q.y + 1 + Math.sin(t + i * 2) * 0.7, q.z, cols, 2, 1, { grav: this.form ? -1 : 1, life: 0.6, drag: 2 }]); }
     this.ropeTick(dt, input);
     if (this.flipT > 0) this.flipT -= dt;
@@ -716,7 +750,7 @@ export class Powers {
     const c = this.ctx, p = c.player(), fly = !!(p.flying && p.canFly), q = p.pos;
     const ground = () => { const w = c.world(); for (let k = 0; k < 3; k++) if (w.getBlock(Math.floor(q.x), Math.floor(q.y - 0.3 - k), Math.floor(q.z))) return k; return -1; };
     if (fly && !this.wasFly && this.id !== 'none') {
-      this.takeoffT = 0.55; this.takeoffName = this.id === 'armor' ? 'takeoff_jet' : this.id === 'mystic' ? 'takeoff_float' : 'takeoff';
+      this.takeoffT = 0.55; this.takeoffName = this.id === 'surfer' ? 'surf_up' : this.id === 'armor' ? 'takeoff_jet' : this.id === 'mystic' ? 'takeoff_float' : 'takeoff';
       const g = ground(); if (g >= 0) { const y = Math.floor(q.y - 0.3 - g) + 1.05; this.vis('ring', [q.x, y, q.z, [0.9, 0.88, 0.8], 3.5, 0.45]); this.vis('burst', [q.x, y, q.z, [[0.6, 0.55, 0.48], [0.78, 0.74, 0.66]], 24, 4.5, { glow: false, grav: 2, drag: 2.5, life: 0.9, up: 1 }]); }
     }
     if (!p.onGround && !p.inWater) { this.airT = (this.airT || 0) + dt; this.minVy = Math.min(this.minVy || 0, p.vel.y); }
@@ -745,6 +779,7 @@ export class Powers {
     if (this.landT > 0 && !this.leaping) { if (p.vel.y < -9 || p.vel.y > 4) this.landT = 0; else return this.landName; }
     if (this.leaping) { const k = this.leapKind; if (k === 'pounce') return 'pounce'; if (k === 'ninja') return 'ninja'; if (k === 'sea') return p.vel.y > -4 ? 'sealeap' : 'fly_dive'; return p.vel.y > 3 ? 'leap' : 'slam'; }
     if (this.blocking || this.beamHeld) { const h = this.kit.ab.find((n, i) => this.held[i] && HOLD_POSE[n]); return h ? HOLD_POSE[h] : 'beam'; }
+    if (this.id === 'surfer' && p.flying && p.canFly) { if (this.ramT > 0) return 'surf_fast'; if (this.castT > 0) return this.lastAbility === 'cosmicStorm' ? 'surf_raise' : 'surf_blast'; }
     if (this.castT > 0) return this.castPose || 'cast';
     if (this.rope) return 'swing';
     if (this.flipT > 0) return 'flip';
@@ -761,6 +796,7 @@ export class Powers {
   // Flight pose from where you're actually moving relative to where you face: forward, backward,
   // sideways (rolled into the turn), straight up, or a head-first dive. Held briefly so it never flickers.
   flyPose(p, free) {
+    if (this.id === 'surfer' && !free) return this.surfPose(p);
     const f = free ? ['fly_free', 'hover_free'] : FLY_POSE[this.id] || ['fly', 'hover'], v = p.vel, sy = Math.sin(p.yaw), cy = Math.cos(p.yaw);
     const vf = -v.x * sy - v.z * cy, vr = v.x * cy - v.z * sy, hs = Math.hypot(vf, vr);
     const jet = !free && this.id === 'armor', sfx = free ? '_free' : jet ? '_jet' : this.id === 'mystic' ? '_mystic' : this.id === 'thunder' ? '_hammer' : '';
@@ -777,13 +813,29 @@ export class Powers {
     if (want !== this.flyPoseName) { if (now - (this.flyPoseAt || 0) < 220) return this.flyPoseName; this.flyPoseName = want; this.flyPoseAt = now; }
     return want;
   }
+  // Silver Surfer on the board: cruising, crouched at full speed, leaning back to climb, forward to dive.
+  surfPose(p) {
+    const v = p.vel, sy = Math.sin(p.yaw), cy = Math.cos(p.yaw), vf = -v.x * sy - v.z * cy, hs = Math.hypot(v.x, v.z), sp = v.length();
+    const space = performance.now() - (p.spaceFlyAt || 0) < 300;
+    let want;
+    if (space) want = this.input && this.input.fwd < 0 ? 'surf_back' : sp > 120 ? 'surf_fast' : sp > 6 ? 'surf_ride' : 'surf_hover';
+    else if (v.y > 6 && v.y > hs * 0.9) want = 'surf_up';
+    else if (v.y < -6 && -v.y > hs * 0.9) want = 'surf_dive';
+    else if (hs > 3 && vf < -2.5) want = 'surf_back';
+    else want = sp > 34 ? 'surf_fast' : sp > 5 ? 'surf_ride' : 'surf_hover';
+    const now = performance.now();
+    if (want !== this.flyPoseName) { if (now - (this.flyPoseAt || 0) < 220) return this.flyPoseName; this.flyPoseName = want; this.flyPoseAt = now; }
+    return want;
+  }
   // Prop shown in the hands of the player model.
   prop() {
+    if (this.id === 'surfer') return this.isOn('surfBoard') ? 'surfboard' : 'chrome';
     if (this.id === 'thunder' || this.id === 'captain') return this.propHideT > 0 ? null : this.id === 'thunder' ? 'hammer' : 'shield';
     if (this.kit.prop) { const f = this.fm; return (f && f.prop) || this.kit.prop; }
     return PROP[this.id] || null;
   }
   trailKind(p) {
+    if (this.id === 'surfer') return this.isOn('surfBoard') && p.flying ? 'surf' : 'cosmic';
     if (this.isOn('speedForce')) return 'speed';
     if (this.isOn('hellRide')) return 'hell';
     if (this.isOn('flameOn')) return 'fire';
@@ -810,6 +862,12 @@ export class Powers {
         this.vis('burst', [q.x, q.y + 1, q.z, col, 30, 5, { grav: 0 }]); this.vis('ring', [q.x, q.y + 0.1, q.z, col, 3, 0.4]);
         this.vis('bolt', [q.x, q.y + 2, q.z, q.x + rnd(1), q.y, q.z + rnd(1), col, 0.2, 0.5, 1]);
         playTone(300, 0.25, 'sawtooth', 0.08); playTone(900, 0.2, 'square', 0.04); c.toast('Speed Force: ON'); break;
+      case 'surfBoard':
+        // The board streaks in from nowhere under your feet in a flash of silver.
+        p.flying = true; p.vel.y = 7;
+        this.vis('ring', [q.x, q.y + 0.05, q.z, [0.85, 0.93, 1], 3.2, 0.4]); this.vis('ring', [q.x, q.y + 0.05, q.z, [1, 1, 1], 1.6, 0.25]);
+        this.vis('burst', [q.x, q.y + 0.1, q.z, [[0.85, 0.93, 1], [1, 1, 1]], 40, 5, { grav: 0, drag: 2, life: 0.6 }]);
+        playTone(1500, 0.25, 'sine', 0.05); playTone(750, 0.4, 'sine', 0.05); playTone(2250, 0.2, 'triangle', 0.03); c.shake(0.15); break;
       case 'flight': case 'jetFlight': case 'hammerFlight': case 'binaryFlight': case 'levitate': case 'lanternFlight': case 'flameOn':
         p.flying = true; p.vel.y = name === 'levitate' ? 2 : 9;
         this.vis('ring', [q.x, q.y + 0.1, q.z, name === 'flameOn' ? [1, 0.5, 0.1] : col, 4, 0.5]);
@@ -843,7 +901,7 @@ export class Powers {
     if (ANIME_TOGGLE[name]) return this[ANIME_TOGGLE[name][1]]();
     switch (name) {
       case 'speedForce': c.toast('Speed Force: off'); break;
-      case 'flight': case 'jetFlight': case 'hammerFlight': case 'binaryFlight': case 'levitate': case 'lanternFlight': case 'flameOn': p.flying = false; break;
+      case 'flight': case 'jetFlight': case 'hammerFlight': case 'binaryFlight': case 'levitate': case 'lanternFlight': case 'flameOn': case 'surfBoard': p.flying = false; break;
       case 'timeSlow': c.timeScale(1); c.overlay('timeslow', false); playTone(400, 0.4, 'sine', 0.06); break;
       case 'xray': case 'detective': this.clearXray(); c.overlay(name, false); break;
       case 'rage': c.setModelScale(1); break;
@@ -1475,6 +1533,45 @@ export class Powers {
     playTone(1000, 0.08, 'triangle', 0.05);
   }
   photon() { this.shoot('orb', { speed: 48, dmg: 6, knock: 10, aoe: 1.8, blocks: 1.4, ignite: 1.3, col: [1, 0.8, 0.3] }); this.vis('ring', [...this.ctx.handPos().toArray(), [1, 0.8, 0.3], 0.8, 0.2]); playTone(800, 0.15, 'sawtooth', 0.06); }
+  // ---------- Silver Surfer ----------
+  cosmicBlast() {
+    const c = this.ctx, h = c.handPos(), a = this.aim(80), col = [0.85, 0.93, 1];
+    this.shoot('orb', { speed: 75, dmg: 9, knock: 9, blocks: 1, blockFilter: SOFT, col, scale: 0.85, o: h });
+    this.vis('beam', [h.x, h.y, h.z, a.point.x, a.point.y, a.point.z, col, 0.06, 0.12]);
+    this.vis('ring', [h.x, h.y, h.z, [1, 1, 1], 0.7, 0.18]);
+    playTone(1900, 0.09, 'sine', 0.05); playTone(950, 0.16, 'triangle', 0.04); this.castT = 0.28;
+  }
+  boardRam() {
+    const c = this.ctx, p = c.player(), d = c.dir();
+    if (!this.isOn('surfBoard')) { const i = this.kit.ab.indexOf('surfBoard'); if (i >= 0 && !this.on[i]) { this.on[i] = true; this.toggleOn(i, 'surfBoard'); this.applyToPlayer(); } }
+    this.ramDir = d.clone().normalize(); this.ramT = 0.42; this.ramHit = new Set(); this.ramBreak = 0;
+    c.fovKick(16); c.shake(0.3); this.vis('ring', [p.pos.x, p.pos.y + 0.5, p.pos.z, [0.85, 0.93, 1], 3, 0.3]);
+    playTone(220, 0.45, 'sawtooth', 0.07); playTone(1320, 0.3, 'sine', 0.04);
+  }
+  ramTick(dt) {
+    const c = this.ctx, p = c.player(), d = this.ramDir; this.ramT -= dt;
+    p.vel.copy(d).multiplyScalar(58);
+    for (const m of c.mobsNear(p.pos.x, p.pos.y + 0.8, p.pos.z, 2.4)) if (!this.ramHit.has(m)) { this.ramHit.add(m); c.hitMob(m, 13, 24, [p.pos.x - d.x, p.pos.y, p.pos.z - d.z]); c.statusMob(m, 'stun', 1.5); this.vis('burst', [m.pos.x, m.pos.y + 1, m.pos.z, [[1, 1, 1], [0.8, 0.9, 1]], 24, 6, { grav: 0, life: 0.4 }]); c.shake(0.35); }
+    this.ramBreak -= dt; if (this.ramBreak <= 0) { this.ramBreak = 0.07; breakSphere(c, p.pos.x + d.x * 1.5, p.pos.y + 0.8 + d.y * 1.5, p.pos.z + d.z * 1.5, 1.5, SOFT); }
+    for (let i = 0; i < 3; i++) c.fx.emit({ x: p.pos.x + rnd(0.6), y: p.pos.y + Math.random() * 1.6, z: p.pos.z + rnd(0.6), vx: -d.x * 30, vy: -d.y * 30, vz: -d.z * 30, life: 0.25, color: [0.85, 0.93, 1], grav: 0, drag: 0, glow: true });
+    if (this.ramT <= 0) p.vel.multiplyScalar(0.35);
+  }
+  cosmicStorm() {
+    const c = this.ctx, p = c.player(), q = p.pos, col = [0.85, 0.93, 1];
+    const ms = c.mobsNear(q.x, q.y + 1, q.z, 22).filter(m => !(m.info && m.info.npc)).slice(0, 10);
+    this.vis('ring', [q.x, q.y + 0.2, q.z, col, 12, 0.7]); this.vis('shell', [q.x, q.y + 1, q.z, col, 5, 0.5, 0.45]);
+    this.vis('beam', [q.x, q.y + 2, q.z, q.x, q.y + 40, q.z, [1, 1, 1], 0.25, 0.5]);
+    ms.forEach((m, i) => c.fx.after(0.25 + i * 0.09, () => {
+      if (m.deadT >= 0) return;
+      const t = V3(m.pos.x, m.pos.y + (m.h || 1.6) * 0.5, m.pos.z);
+      this.vis('beam', [t.x + rnd(3), t.y + 30, t.z + rnd(3), t.x, t.y, t.z, col, 0.18, 0.3]);
+      this.vis('burst', [t.x, t.y, t.z, [[1, 1, 1], col], 36, 7, { grav: 0, life: 0.5 }]); this.vis('ring', [t.x, m.pos.y + 0.1, t.z, col, 3, 0.35]);
+      c.hitMob(m, 15, 12, [t.x, t.y + 2, t.z]); c.statusMob(m, 'stun', 2); playTone(600 + i * 70, 0.12, 'sine', 0.05);
+    }));
+    if (!ms.length) for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2, x = q.x + Math.cos(a) * 7, z = q.z + Math.sin(a) * 7; c.fx.after(0.25 + i * 0.07, () => this.vis('beam', [x, q.y + 30, z, x, q.y, z, col, 0.15, 0.3])); }
+    c.fx.flash = 0.6; c.shake(0.6); c.fovKick(8); playTone(90, 1, 'sine', 0.12); playTone(1800, 0.6, 'sine', 0.04);
+    this.castT = 0.7;
+  }
   binaryNova() {
     const c = this.ctx, q = c.player().pos, k = 0.6 + this.absorbed;
     this.vis('shell', [q.x, q.y + 1, q.z, [1, 0.8, 0.3], 10 * k, 0.6, 0.6]); this.vis('ring', [q.x, q.y + 0.3, q.z, [1, 0.7, 0.2], 14 * k, 0.8]);

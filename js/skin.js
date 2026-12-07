@@ -1,6 +1,7 @@
 // Player model that uses the standard community 64x64 / 64x32 skin layout
 // (classic 4px arms and slim 3px arms, with all overlay layers).
 import * as THREE from '../vendor/three.module.min.js';
+import { makeBoard, chromeSkin } from './surfer.js';
 
 export const PX = 0.9375 / 16; // one skin pixel in world units
 
@@ -192,6 +193,16 @@ export class PlayerModel {
     this.mats.base.map = this.tex; this.mats.over.map = this.tex;
     this.mats.base.needsUpdate = this.mats.over.needsUpdate = true;
     this.build(slim);
+    if (this.chromeOn) { this.chromeOn = false; this.setChrome(true); }
+  }
+  // Mirror-polished skin (the Silver Surfer): the same texture on a reflective metal material.
+  setChrome(on) {
+    if (!!on === !!this.chromeOn) return; this.chromeOn = !!on;
+    if (on && !this.chromeMats) this.chromeMats = chromeSkin(this.tex);
+    if (!this.chromeMats) return;
+    this.chromeMats.base.map = this.chromeMats.over.map = this.tex; this.chromeMats.base.needsUpdate = this.chromeMats.over.needsUpdate = true;
+    const from = on ? this.mats : this.chromeMats, to = on ? this.chromeMats : this.mats;
+    this.inner.traverse(o => { if (o.isMesh) { if (o.material === from.base) o.material = to.base; else if (o.material === from.over) o.material = to.over; } });
   }
   setName(name) {
     if (this.tag) { this.root.remove(this.tag); this.tag.material.map.dispose(); this.tag.material.dispose(); }
@@ -206,8 +217,9 @@ export class PlayerModel {
     this.tag = s; this.root.add(s);
   }
   dispose() {
-    this.root.traverse(o => { if (o.geometry) o.geometry.dispose(); });
+    this.root.traverse(o => { if (o.geometry && !o.userData.shared) o.geometry.dispose(); });
     this.tex.dispose(); this.mats.base.dispose(); this.mats.over.dispose();
+    if (this.chromeMats) { this.chromeMats.base.dispose(); this.chromeMats.over.dispose(); }
     if (this.tag) { this.tag.material.map.dispose(); this.tag.material.dispose(); }
   }
 
@@ -469,9 +481,12 @@ export class PlayerModel {
   // Hero props held in the hands (hammer, shield, claws, ring). Pixel units, attached to the arm pivots.
   setProp(kind) {
     this.propKind = kind || null;
-    for (const o of this.props || []) { o.parent.remove(o); o.traverse(x => { if (x.isMesh) { x.geometry.dispose(); x.material.dispose(); } }); }
-    this.props = [];
-    if (!kind) return;
+    for (const o of this.props || []) { o.parent.remove(o); o.traverse(x => { if (x.isMesh && !x.userData.shared) { x.geometry.dispose(); x.material.dispose(); } }); }
+    this.props = []; this.board = null;
+    // The Silver Surfer: chrome all over, and the board under his feet when he rides it.
+    this.setChrome(kind === 'surfboard' || kind === 'chrome');
+    if (kind === 'surfboard') { const b = makeBoard(); b.position.y = -0.045; this.root.add(b); this.props.push(b); this.board = b; return; }
+    if (!kind || kind === 'chrome') return;
     const lam = c => new THREE.MeshLambertMaterial({ color: c }), glow = c => new THREE.MeshBasicMaterial({ color: c });
     const box = (parent, mat, x, y, z, w, h, d) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); parent.add(m); return m; };
     const holder = arm => { const lo = this.parts[arm].userData.lower, w = new THREE.Group(), g = new THREE.Group(); if (lo) { w.position.y = -lo.position.y; lo.add(w); } else this.parts[arm].add(w); w.add(g); this.props.push(w); return g; };
@@ -516,7 +531,7 @@ export class PlayerModel {
   // Power / riding poses layered on top of the base animation. Every hero has its own flight and action
   // poses; pose changes cross-fade so nothing snaps. A trailing '2' mirrors the pose (left-hand version).
   applyPose(dt, st, s, m) {
-    const MOVE_TILT = { ninja: 0.75, glide: 1.15, pounce: 1.0, sealeap: 1.25, leap: 0.25, fall: -0.15, climb: 0, surf: 0, takeoff: 0, takeoff_jet: 0, takeoff_float: 0, land_hero: 0, land_smash: 0, land_crouch: 0, land_spider: 0, land_soft: 0 };
+    const MOVE_TILT = { surf_ride: 0.1, surf_fast: 0.28, surf_hover: 0, surf_up: -0.12, surf_dive: 0.32, surf_back: -0.18, surf_blast: 0.05, surf_raise: -0.05, ninja: 0.75, glide: 1.15, pounce: 1.0, sealeap: 1.25, leap: 0.25, fall: -0.15, climb: 0, surf: 0, takeoff: 0, takeoff_jet: 0, takeoff_float: 0, land_hero: 0, land_smash: 0, land_crouch: 0, land_spider: 0, land_soft: 0 };
     const P = this.parts, a = this.anim, PI = Math.PI;
     a.poseBend = null; // a pose may set [kneeR, kneeL, elbowR, elbowL] (radians, positive = bent)
     let pose = st.pose || null, mir = false;
@@ -524,6 +539,10 @@ export class PlayerModel {
     if (pose !== a.lastPose || mir !== a.lastMir) { a.pt = 0; a.snap = a.last || null; a.snapTy = a.lastTy; a.snapTr = a.lastTr; a.bt = 0; a.bl = blendTime(a.lastPose, pose); } else a.pt = (a.pt || 0) + dt;
     a.t = (a.t || 0) + dt; a.bt = (a.bt ?? 1) + dt;
     const t = a.t, k = a.pt, sg = mir ? -1 : 1;
+    // Riding the board: the whole body turns side-on to it (left foot forward), eased in and out.
+    const surf = !!pose && pose.startsWith('surf_');
+    a.stance = (a.stance || 0) + ((surf ? -1.25 : 0) - (a.stance || 0)) * Math.min(1, dt * 9);
+    this.inner.rotation.y = a.stance;
     const fly = !!pose && (pose.startsWith('fly') || pose === 'float');
     const hover = !!pose && (pose.startsWith('hover') || pose === 'meditate');
     // Body tilt: flat out when flying fast (steeper when climbing or diving), upright when hovering.
@@ -543,7 +562,7 @@ export class PlayerModel {
     // Bank into turns while flying.
     const wrap = x => Math.atan2(Math.sin(x), Math.cos(x));
     const yr = a.prevYaw === undefined ? 0 : wrap(st.yaw - a.prevYaw) / Math.max(dt, 1e-3); a.prevYaw = st.yaw;
-    let bankT = fly ? Math.max(-0.75, Math.min(0.75, yr * 0.22)) : 0;
+    let bankT = fly || surf ? Math.max(-0.75, Math.min(0.75, yr * (surf ? 0.3 : 0.22))) : 0;
     if (pose && pose.startsWith('fly_side')) bankT = (mir ? -1 : 1) * 0.6;
     a.bank = (a.bank || 0) + (bankT - (a.bank || 0)) * Math.min(1, dt * 5);
     this.tilt.rotation.set(a.tilt, 0, a.bank);
@@ -873,6 +892,29 @@ export class PlayerModel {
         P.rightArm.rotation.set(-2.5 + Math.sin(c) * 0.45, 0, -0.35); P.leftArm.rotation.set(-2.5 - Math.sin(c) * 0.45, 0, 0.35);
         P.rightLeg.rotation.set(-0.5 - Math.sin(c) * 0.4, 0, 0.45); P.leftLeg.rotation.set(-0.5 + Math.sin(c) * 0.4, 0, -0.45);
         P.body.rotation.x = -0.1; P.head.rotation.x = hx - 0.3; break; }
+      // ---------- Silver Surfer on his board (the comics' look: side-on, knees bent, one arm reaching ahead and
+      // the other trailing; a deep crouch with a hand near the board at full speed; a fist raised to the sky) ----------
+      case 'surf_hover': case 'surf_ride': case 'surf_fast': case 'surf_up': case 'surf_dive': case 'surf_back': case 'surf_blast': case 'surf_raise': {
+        const sway = Math.sin(t * 1.7), bob = pose === 'surf_hover' ? Math.sin(t * 1.8) * 0.035 : Math.sin(t * 3.1) * 0.012;
+        const crouch = { surf_fast: 0.2, surf_dive: 0.15, surf_hover: 0.02, surf_up: 0.05, surf_raise: 0.03, surf_blast: 0.08 }[pose] ?? 0.08;
+        const spread = Math.max(0.2, Math.acos(Math.max(0.3, (0.75 - crouch) / 0.75)) + 0.12);
+        this.tilt.position.y += bob - crouch;
+        P.head.rotation.y += 1.15; P.head.rotation.x = hx * 0.7;
+        P.leftLeg.rotation.set(-0.05, 0, spread); P.rightLeg.rotation.set(0.05, 0, -spread);
+        if (pose === 'surf_hover') { L.rotation.set(-0.1, 0, 0.3 + sway * 0.06); R.rotation.set(0.05, 0, -0.3 - sway * 0.06); }
+        else if (pose === 'surf_ride') { L.rotation.set(-0.35, 0, 1.25 + sway * 0.05); R.rotation.set(0.25, 0, -0.85 - sway * 0.05); }
+        else if (pose === 'surf_fast') { L.rotation.set(-0.6, 0, 0.55); R.rotation.set(0.6, 0, -1.45 + sway * 0.04); P.body.rotation.x = 0.25; }
+        else if (pose === 'surf_up') { L.rotation.set(-2.9, 0, 0.25); R.rotation.set(0.3, 0, -0.7); }
+        else if (pose === 'surf_dive') { L.rotation.set(0.5, 0, 0.5); R.rotation.set(0.5, 0, -0.9); P.body.rotation.x = 0.2; }
+        else if (pose === 'surf_back') { L.rotation.set(-1.2, 0, 0.6); R.rotation.set(-0.6, 0, -0.5); }
+        else if (pose === 'surf_blast') { const th = ease(k / 0.08); L.rotation.set(-0.15, 0, (1.0 + 0.6 * th) - hx * th); R.rotation.set(0.3, 0, -0.95); }
+        else { const up = ease(k / 0.15); L.rotation.set(-2.95 * up, 0, 0.15); R.rotation.set(-2.6 * up, 0, -0.35); }
+        if (this.board) {
+          const bp = { surf_up: -0.28, surf_dive: 0.3, surf_back: -0.12, surf_fast: 0.04 }[pose] || 0;
+          a.bp = (a.bp || 0) + (bp - (a.bp || 0)) * Math.min(1, dt * 6);
+          this.board.rotation.set(a.bp, 0, a.bank * 0.9); this.board.position.y = -0.045 + bob;
+        }
+        break; }
       case 'surf': // ice slide: side-on stance, knees bent, arms out for balance
         this.tilt.rotation.y = -0.85; P.head.rotation.y += 0.85; this.tilt.position.y = 0.82;
         P.rightArm.rotation.set(-0.2, 0, -1.1 + Math.sin(t * 2.2) * 0.15); P.leftArm.rotation.set(-0.2, 0, 1.1 + Math.sin(t * 2.2) * 0.15);

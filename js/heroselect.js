@@ -26,6 +26,7 @@ const INFO = {
   cryo: { desc: 'Make ice out of thin air. Slide on ice ramps, freeze enemies solid, raise ice walls and blast out a frost nova.', stats: [3, 4, 4, 3, 4] },
   teleporter: { desc: 'Bamf! Blink from place to place, strike from behind, crawl on walls and vanish in a puff of smoke.', stats: [3, 5, 5, 2, 2] },
   gadgets: { desc: 'No powers, just the best gear. Grapple up buildings, throw batarangs, drop smoke bombs and glide on your cape.', stats: [2, 3, 4, 3, 4] },
+  surfer: { desc: 'Herald of the cosmos on a board of living silver. The fastest flier there is, and four times faster in space: cosmic bolts, a board ram and a storm of light.', stats: [4, 5, 5, 4, 5] },
   cosmic: { desc: 'Powered by a star. Fly on photon blasts, soak up energy and unleash it in a binary nova.', stats: [5, 4, 5, 4, 5] },
   mystic: { desc: 'Master of the mystic arts. Levitate, cast eldritch bolts, open portals and raise glowing shields of runes.', stats: [4, 3, 5, 3, 5] },
   claws: { desc: 'Claws out and healing fast. Pounce, slash, spin through crowds and go berserk when the fight gets close.', stats: [4, 3, 3, 5, 1] },
@@ -190,12 +191,12 @@ class Stage {
     this.points.geometry.attributes.position.needsUpdate = true;
     if (this.model) {
       this.poseT -= dt; if (this.poseT <= 0) this.nextPose();
-      const pose = this.pose, act = this.act;
+      const pose = this.pose || (this.propNow() === 'surfboard' ? 'surf_hover' : null), act = this.act;
       this.model.animate(dt, { yaw: 0, pitch: pose === 'stare' || pose === 'beam' ? 0.1 : 0, speed: pose === 'run' ? 6 : 0, moveYaw: 0, sneak: false, swinging: false, pose, prop: this.propNow(), mask: false });
       const F = KITS[this.kit] && KITS[this.kit].forms, fm = F && F[this.curForm || 0];
       if (fm && fm.aura) { this.auraT = (this.auraT || 0) - dt; if (this.auraT <= 0) { this.auraT = 0.05; animeAura(this.fx, 0, this.model.root.position.y, 0, fm.aura, pose === 'powerup' ? 2.5 : 1, 1.8); } }
       // Hover poses float a little above the platform.
-      const lift = pose && (pose.startsWith('hover') || pose === 'meditate') ? 0.35 + Math.sin(performance.now() / 600) * 0.06 : 0;
+      const lift = this.propNow() === 'surfboard' ? 0.45 + Math.sin(performance.now() / 700) * 0.05 : pose && (pose.startsWith('hover') || pose === 'meditate') ? 0.35 + Math.sin(performance.now() / 600) * 0.06 : 0;
       this.model.root.position.y += (lift - this.model.root.position.y) * Math.min(1, dt * 4);
       // The power in action.
       if (act) {

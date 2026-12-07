@@ -114,6 +114,11 @@ export const SHOW = {
     { p: 'land_crouch', ab: 2, every: 99, delay: 0.1, fire: (fx, s) => smoke(fx, s.feet.clone().addScaledVector(s.up, 0.4), [0.45, 0.45, 0.48], 45, 2.8) },
     { p: 'glide', ab: -1 },
   ],
+  surfer: [
+    { p: 'surf_ride', ab: 0, every: 0.04, fire: (fx, s) => glow(fx, s.feet.clone().add(rv(0.7)), new THREE.Vector3(R(0.3), -1.5, R(0.3)), [0.85, 0.93, 1], 0.5) },
+    { p: 'surf_blast', ab: 1, every: 0.06, delay: 0.25, fire: (fx, s) => beam2(fx, s, s.lh, ahead(s.lh, s, 2.6), [0.85, 0.93, 1], 0.06) },
+    { p: 'surf_raise', ab: 3, every: 1.2, delay: 0.35, fire: (fx, s) => boom(fx, s.chest, [0.85, 0.93, 1], 3) },
+  ],
   cosmic: [
     { p: 'hover_glow', ab: 0, every: 0.03, fire: (fx, s) => glow(fx, s.chest.clone().add(rv(0.5)), rv(0.6), GOLD, 0.6) },
     { p: 'beam', ab: 1, every: 0.05, delay: 0.3, fire: (fx, s) => { for (const h of [s.rh, s.lh]) beam2(fx, s, h, ahead(h, s, 2.3), GOLD, 0.07); } },

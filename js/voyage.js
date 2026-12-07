@@ -53,7 +53,8 @@ export class Voyage {
     // Slow down near planets so you can't shoot through them.
     let near = 1;
     for (const P of Object.values(PLANETS)) { const d = p.pos.distanceTo(P.c) - P.r; near = Math.min(near, 0.35 + 0.65 * ss(20, 280, d)); }
-    const top = (CRUISE + (BOOST - CRUISE) * this.boost) * near;
+    // Some heroes are made for the void: the Silver Surfer goes several times faster out here.
+    const top = (CRUISE + (BOOST - CRUISE) * this.boost) * near * (ctx.speedMul ? ctx.speedMul() : 1);
     this.right.set(Math.cos(p.yaw), 0, -Math.sin(p.yaw));
     const th = this.thrust.set(0, 0, 0).addScaledVector(this.dir, Math.max(0, input.fwd)).addScaledVector(this.right, input.strafe * 0.7);
     th.y += ((input.jump ? 1 : 0) - (input.sneak ? 1 : 0)) * 0.7;

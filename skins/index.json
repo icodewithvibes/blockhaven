@@ -486,7 +486,7 @@
  },
  {
   "hero": "Silver Surfer",
-  "kit": "cosmic",
+  "kit": "surfer",
   "skins": [
    {
     "file": "silver-surfer-gen.png",

@@ -2535,7 +2535,7 @@ const junk = new Junkship(scene, {
   keyLabel: () => (tc.active ? 'Tap here' : pad.active ? '△' : 'H'),
 });
 // Flight and the trips down to planets and back up (voyage.js); each world's wild aliens (xeno.js).
-const voyage = new Voyage({ G: () => G, flags: () => talk.state.flags, quests: () => talk.state.quests, talkOpen: () => talk.open, aboard: () => ufos.aboard || junk.aboard, switchDim: (d, pos, o) => switchDim(d, pos, o), returnEarth: () => returnEarth(), faceToward: v => faceToward(v), lookDir: v => lookDir(v), toast, questSound, fx, tone: playTone });
+const voyage = new Voyage({ speedMul: () => powers.id === 'surfer' && powers.isOn('surfBoard') ? 4 : 1, G: () => G, flags: () => talk.state.flags, quests: () => talk.state.quests, talkOpen: () => talk.open, aboard: () => ufos.aboard || junk.aboard, switchDim: (d, pos, o) => switchDim(d, pos, o), returnEarth: () => returnEarth(), faceToward: v => faceToward(v), lookDir: v => lookDir(v), toast, questSound, fx, tone: playTone });
 const xenos = new Xenos(scene, { player: () => G.player, world: () => G.world, dim: () => G.dim, playing: () => G.state === 'playing', flags: () => talk.state.flags, fx, toast, tone: playTone, hurt: (n, from, knock) => hurtLocal(n, from, knock), heal: n => { const pl = G.player; if (pl.health > 0 && pl.health < 20) { pl.health = Math.min(20, pl.health + n); renderHearts(true); } }, drop: (id, n, x, y, z) => mobs.dropItem(id, n, x, y, z, true) });
 window.__bh.voyage = voyage; window.__bh.xenos = xenos; window.__bh.junk = junk;
 // Rick's portal gun (portalgun.js): green portals you can shoot and walk through; Rick and Morty's portals look the same.
