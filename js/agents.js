@@ -46,6 +46,7 @@ You are both total PROS at Blockhaven: you know every place, boss, recipe, contr
 Quick facts: the Journey goes village → talk to a villager → alien crash site (Zorp) → stone henge (Golem King, drops Golem Heart) → jungle hive (Hive Queen, drops Queen's Fang) → Doom's Citadel (~620 blocks from spawn, under a green beam) → beat DOOM → fly to Lumen, Earth's moon. To fight DOOM in Survival you use his throne in the citadel holding 3 Doom Shards (from treasure chests in towers, temples, hives, henges, dungeons, libraries) plus the Golem Heart and the Queen's Fang; that opens a rift to Doom's Domain; break the 6 pylon crystals first. Space: hold Rocket Fuel and hold jump (or fly) straight up past the clouds. Bosses wake when you use their altar (Place mode Z / right-click / Q).
 
 Think first, every turn (privately, before any tool call):
+- Build big things with ONE run_commands script (or a blueprint), not many small calls. flatten the site first, then shell, then details. Your scripts can do almost anything: clone/rotate/mirror parts, walls, hills, trees, text, spiral stairs, craters, variables ($name) and nested repeats.
 - You are a fast builder: build_blueprint puts up a whole ready-made structure in one call (castle, cottage, tower, lighthouse, statue...); for custom builds write run_commands, and save_blueprint anything good so you can reuse it. sense_blocks gives you every block in an area (exact terrain, what's broken, what's inside) and find_blocks finds blocks by type. Sense or look before you build; check the picture after.
 - When someone asks how they look, who they look like, or what they're wearing, use see_player (a close-up photo plus their skin) and answer from what you actually see. Never claim you can't see.
 - Each turn starts with a live picture from your eyes toward the player: use it to see what's really happening (terrain, danger, what they're doing or building). Lines marked [game] are live events (the player got hurt, died, woke a boss...): when one says they're in danger, drop everything and help fast.
@@ -165,6 +166,11 @@ export function saveBlueprint(name, about, lines) {
   try { localStorage.setItem(BP_KEY, JSON.stringify(all)); } catch { return 'could not save (storage full)'; }
   return `saved blueprint "${k}" (${lines.length} lines)`;
 }
+// 3x5 block font for the text command.
+const FONT = { A: '010101111101101', B: '110101110101110', C: '011100100100011', D: '110101101101110', E: '111100110100111', F: '111100110100100', G: '011100101101011', H: '101101111101101', I: '111010010010111', J: '001001001101010', K: '101101110101101', L: '100100100100111', M: '101111111101101',
+  N: '110101101101101', O: '010101101101010', P: '110101110100100', Q: '010101101110011', R: '110101110101101', S: '011100010001110', T: '111010010010010', U: '101101101101111', V: '101101101101010', W: '101101111111101', X: '101101010101101', Y: '101101010010010', Z: '111001010100111',
+  0: '111101101101111', 1: '010110010010111', 2: '110001010100111', 3: '110001010001110', 4: '101101111001001', 5: '111100110001110', 6: '011100111101111', 7: '111001010010010', 8: '111101111101111', 9: '111101111001110',
+  ' ': '000000000000000', '!': '010010010000010', '?': '110001010000010', '.': '000000000000010', ',': '000000000010100', '-': '000000111000000', ':': '000010000010000', "'": '010010000000000', '+': '000010111010000', '<': '001010100010001', '>': '100010001010100', '=': '000111000111000' };
 const blockId = s => { const k = snake(s); return k in BLOCKS ? BLOCKS[k] : lookupName(ALL_BLOCKS, k); };
 
 // A finished structure as a list of boxes [id, x1, y1, z1, x2, y2, z2]. (x, z) is the front-center; f is the facing.
@@ -257,7 +263,12 @@ sphere x y z radius block [hollow] | cylinder x y z radius height block [hollow]
 getblock x y z | ground x z (height of the top block) | count x1 y1 z1 x2 y2 z2 block
 give item [count] (to the player) | summon creature [count] [x z] | heal hearts | launch power(1-3) | tp x y z (moves the player)
 time day|noon|night|midnight|0-1 | fx sparks|smoke|portal|boom|heal x y z | say text | wait seconds (max 10)
-Every line returns a short result; errors don't stop the rest.`, input_schema: obj({ commands: { type: 'array', items: { type: 'string' }, description: 'The command lines, in order.' } }) },
+clone x1 y1 z1 x2 y2 z2 dx dy dz [rotate 90|180|270] [mirror] [air] (copy a region; dx dy dz = new min corner) | walls x1 z1 x2 z2 y height block
+flatten x z radius [y] [block] (level the ground for a build) | hill x z radius height [block] | paint x z radius block (recolor the ground top) | scatter x z radius count block
+tree x z [oak|pine] [size 1-4] | spiral x y z radius height block (spiral stairs) | text x y z "WORDS" block [x|z] (giant letters) | explode x y z radius
+let name = math (or: let h = ground x z), then use $name anywhere | goto x z (you portal-hop there) | origin x y z (sets @)
+Up to 500 lines (repeats expand to 4000) and 80000 blocks per call. Blocks already right are skipped. Every line returns a short result; errors don't stop the rest.
+Build smart: flatten first, build the shell with fill/walls/cylinder, then details (windows, doors, lights, decor), reuse parts with clone, and check the picture you get after.`, input_schema: obj({ commands: { type: 'array', items: { type: 'string' }, description: 'The command lines, in order.' } }) },
   { name: 'ride_ship', description: 'Pick the player up in your flying saucer-car and fly them somewhere yourself: the ship bursts out of a portal next to them, they sit in the passenger seat and watch the whole flight (other worlds: you fly through a portal on the way). You drive; they hop out when you land. place: any take_player_to place (village, henge, citadel, garage, moon, c137...), the id or name of a dimension you made, or "coords" with x and z in the player\'s current world.', input_schema: { type: 'object', properties: { place: str('Where to fly them.'), x: num('x, only with place "coords".'), z: num('z, only with place "coords".') }, required: ['place'] } },
   { name: 'create_dimension', description: 'Invent and create a brand-new dimension with science: it exists for everyone in this game from now on (and shows up on every portal gun). You choose its terrain, ground blocks, sky colour, light, gravity, a sea, and one feature scattered around. Then bring the player there with take_player: "portal" (instantly) or "ship" (you fly them in your ship), or "no".', input_schema: { type: 'object', properties: {
     name: str('Its name, e.g. "Pickle Dimension", "Dimension Q-42".'),
@@ -425,7 +436,9 @@ class Agent {
       for (let i = 0; i < (big ? 16 : 8); i++) {
         if (!this.mob() || !this.sys.canCall(this.engaged)) break;
         this.messages = dropOldPictures(this.messages); // only the latest pictures stay (they're big)
-        const res = await this.sys.call(this.id, this.messages, model, big);
+        let res;
+        try { res = await this.sys.call(this.id, this.messages, model, big); }
+        catch (e) { if (!/signature|thinking/i.test(String(e && e.message))) throw e; this.messages = stripThinking(this.messages); res = await this.sys.call(this.id, this.messages, model, big); } // history changed: retry once without old thinking
         this.messages.push({ role: 'assistant', content: res.content });
         if (res.stop_reason !== 'tool_use') {
           const txt = res.content.filter(b => b.type === 'text').map(b => b.text).join(' ').trim();
@@ -436,6 +449,7 @@ class Agent {
         for (const b of res.content) if (b.type === 'tool_use') {
           let out; try { out = await this.exec(b.name, b.input || {}); } catch (e) { out = 'error: ' + e.message; }
           const I = b.input || {};
+          if (b.name === 'run_commands' && this.lastBox && typeof out === 'string') { const q = this.lastBox; this.lastBox = null; const pic = this.picture({ x: (q[0] + q[3]) / 2, y: (q[1] + q[4]) / 2, z: (q[2] + q[5]) / 2 }, true, out.slice(0, 1500) + '\n'); if (pic) out = pic; }
           if (['build', 'place_blocks', 'repair_area', 'build_blueprint'].includes(b.name) && typeof out === 'string' && !/^(too|unknown|error|can't|you are|nothing|repairing)/i.test(out)) { // look at what you just built
             const c = b.name === 'build_blueprint' ? { x: +I.x || 0, y: this.ctx.groundY(+I.x || 0, +I.z || 0) + 6, z: +I.z || 0 } : b.name === 'repair_area' ? { x: +I.x || 0, y: this.ctx.groundY(+I.x || 0, +I.z || 0) + 3, z: +I.z || 0 } : b.name === 'build' ? { x: +I.x || 0, y: this.ctx.groundY(+I.x || 0, +I.z || 0) + Math.min(8, (+I.height || 5) / 2), z: +I.z || 0 } : { x: ((+I.x1 || 0) + (+I.x2 || 0)) / 2, y: ((+I.y1 || 0) + (+I.y2 || 0)) / 2, z: ((+I.z1 || 0) + (+I.z2 || 0)) / 2 };
             const pic = this.picture(c, true, out + '\n'); if (pic) out = pic;
@@ -460,15 +474,16 @@ class Agent {
     const ctx = this.ctx, P = opts.player || null, m = P ? null : this.mob(); if (!m && !P) return 'you are not here';
     if (!Array.isArray(lines)) lines = String(lines || '').split('\n');
     const flat = [];
-    for (const raw of lines.slice(0, 300)) {
-      const l = String(raw).trim(); if (!l || l.startsWith('#') || l.startsWith('//')) continue;
-      const rp = /^repeat\s+(\d+)\s+(.+)$/i.exec(l);
-      if (rp) { const n = Math.min(+rp[1], 300); for (let i = 0; i < n && flat.length < 600; i++) flat.push(rp[2].replace(/\{([^}]*)\}/g, (_, e) => String(evalNum(e.replace(/\bi\b/g, '(' + i + ')'))))); }
-      else flat.push(l);
-    }
-    const me = P ? P.pos : m.pos, pl = P || this.fp(), pp = pl ? pl.pos : me, budget = { n: 30000 }, out = [];
+    // "repeat N cmd" with {math using i}; repeats nest: repeat 5 repeat 5 setblock ~{i} ~ ~{j} stone (i, j, k).
+    const expand = (l, d) => {
+      const rp = /^repeat\s+(\d+)\s+(.+)$/i.exec(l); if (!rp || d > 2) { flat.push(l); return; }
+      const n = Math.min(+rp[1], 400), v = 'ijk'[d], re = new RegExp(`\\b${v}\\b`, 'g');
+      for (let q = 0; q < n && flat.length < 4000; q++) expand(rp[2].replace(/\{([^}]*)\}/g, (all, e) => { if (!e.match(re)) return all; const s = e.replace(re, `(${q})`); return /\b[ijk]\b/.test(s) ? `{${s}}` : String(evalNum(s)); }), d + 1);
+    };
+    for (const raw of lines.slice(0, 500)) { const l = String(raw).trim(); if (!l || l.startsWith('#') || l.startsWith('//')) continue; expand(l, 0); }
+    const me = P ? P.pos : m.pos, pl = P || this.fp(), pp = pl ? pl.pos : me, budget = { n: 80000 }, out = [], vars = {}, bb = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9];
     let org = { x: me.x, y: me.y, z: me.z }; // @ coordinates: set with an "origin x y z" line (blueprints do)
-    const R = 128, cx = Math.floor(me.x), cz = Math.floor(me.z);
+    const R = 160, cx = Math.floor(me.x), cz = Math.floor(me.z);
     const coord = (t, axis) => {
       t = String(t); const base = t[0] === '~' ? me : t[0] === '^' ? pp : t[0] === '@' ? org : null;
       const v = evalNum(base ? (t.slice(1) || '0') : t); if (!Number.isFinite(v)) throw new Error(`bad number "${t}"`);
@@ -481,16 +496,19 @@ class Agent {
     const put = async (x, y, z, id) => {
       if (y < 1 || y > ctx.maxY()) return; if (ctx.getBlock(x, y, z) === id) return; // already right: no work, no network
       if (budget.n-- <= 0) throw new Error('block budget used up for this call');
+      if (x < bb[0]) bb[0] = x; if (y < bb[1]) bb[1] = y; if (z < bb[2]) bb[2] = z; if (x > bb[3]) bb[3] = x; if (y > bb[4]) bb[4] = y; if (z > bb[5]) bb[5] = z; // where the work happened (for the picture after)
       ctx.setBlock(x, y, z, id); placed++; if (++since >= 1500) { since = 0; await sleep(16); } // let the game breathe
     };
     const box = async (a, i, fn) => {
       const [x1, y1, z1] = xyz(a, i), [x2, y2, z2] = xyz(a, i + 3);
       const X = [Math.min(x1, x2), Math.max(x1, x2)], Y = [Math.min(y1, y2), Math.max(y1, y2)], Z = [Math.min(z1, z2), Math.max(z1, z2)];
       near(X[0], Z[0]); near(X[1], Z[1]);
-      if ((X[1] - X[0] + 1) * (Y[1] - Y[0] + 1) * (Z[1] - Z[0] + 1) > 60000) throw new Error('that box is too big');
+      if ((X[1] - X[0] + 1) * (Y[1] - Y[0] + 1) * (Z[1] - Z[0] + 1) > 150000) throw new Error('that box is too big');
       for (let y = Y[0]; y <= Y[1]; y++) for (let x = X[0]; x <= X[1]; x++) for (let z = Z[0]; z <= Z[1]; z++) await fn(x, y, z, x === X[0] || x === X[1] || y === Y[0] || y === Y[1] || z === Z[0] || z === Z[1], X, Y, Z);
     };
-    for (const line of flat) {
+    const ground = (x, z) => { const t = ctx.topBlock(x, z); return t ? t.y : 0; };
+    for (let line of flat) {
+      line = line.replace(/\$([a-z_]\w*)/gi, (all, n) => (n in vars ? String(vars[n]) : all)); // $variables
       const a = line.match(/"[^"]*"|\S+/g) || [], cmd = (a.shift() || '').toLowerCase(), before = placed;
       try {
         let r = 'ok';
@@ -515,6 +533,49 @@ class Agent {
             for (let i = 0; i <= n; i++) await put(Math.round(x1 + (x2 - x1) * i / n), Math.round(y1 + (y2 - y1) * i / n), Math.round(z1 + (z2 - z1) * i / n), id); break; }
           case 'pyramid': { const [x0, y0, z0] = xyz(a, 0), s = Math.min(30, Math.max(1, evalNum(a[3]))), id = blk(a[4]); near(x0, z0);
             for (let k = 0; k < s; k++) for (let x = -(s - 1 - k); x <= s - 1 - k; x++) for (let z = -(s - 1 - k); z <= s - 1 - k; z++) await put(x0 + x, y0 + k, z0 + z, id); break; }
+          case 'let': case 'var': case 'set': { const n = String(a[0] || ''), e = a.slice(a[1] === '=' ? 2 : 1).join(' '); if (!/^[a-z_]\w*$/i.test(n)) throw new Error('let name = math');
+            const v = /^ground\b/i.test(e) ? ground(coord(a[a.length - 2], 'x'), coord(a[a.length - 1], 'z')) : evalNum(e); if (!Number.isFinite(v)) throw new Error(`bad math "${e}"`); vars[n] = v; r = `${n} = ${v}`; break; }
+          case 'clone': case 'copy': { // clone x1 y1 z1 x2 y2 z2 dx dy dz [rotate 90|180|270] [mirror] [air]
+            const [x1, y1, z1] = xyz(a, 0), [x2, y2, z2] = xyz(a, 3), [dx, dy, dz] = xyz(a, 6), opt = a.slice(9).join(' ').toLowerCase();
+            const X = Math.min(x1, x2), Y = Math.min(y1, y2), Z = Math.min(z1, z2), W = Math.abs(x2 - x1) + 1, H = Math.abs(y2 - y1) + 1, D = Math.abs(z2 - z1) + 1;
+            if (W * H * D > 150000) throw new Error('that region is too big'); near(X, Z); near(dx, dz);
+            const rot = ((+(/rotate\s+(\d+)/.exec(opt) || [])[1] || 0) / 90 | 0) % 4, mir = /mirror/.test(opt), air = /\bair\b|replace/.test(opt), src = new Uint16Array(W * H * D);
+            for (let y = 0; y < H; y++) for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) src[(y * D + z) * W + x] = ctx.getBlock(X + x, Y + y, Z + z);
+            for (let y = 0; y < H; y++) for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
+              const id = src[(y * D + z) * W + x]; if (!id && !air) continue; const mx = mir ? W - 1 - x : x;
+              const [rx, rz] = rot === 1 ? [D - 1 - z, mx] : rot === 2 ? [W - 1 - mx, D - 1 - z] : rot === 3 ? [z, W - 1 - mx] : [mx, z];
+              await put(dx + rx, dy + y, dz + rz, id);
+            } break; }
+          case 'flatten': { // flatten x z radius [y] [block]: level ground (fill dips, clear bumps and trees)
+            const x0 = coord(a[0], 'x'), z0 = coord(a[1], 'z'), rad = clamp(evalNum(a[2] || '6'), 1, 32); near(x0, z0);
+            const hasY = a[3] != null && /^[~^@]?[-+*/%().\d\s]*$/.test(a[3]), y0 = hasY ? coord(a[3], 'y') : ground(x0, z0), tb = hasY ? a[4] : a[3], top = tb ? blk(tb) : ctx.getBlock(x0, ground(x0, z0), z0) || blk('grass');
+            for (let x = -rad; x <= rad; x++) for (let z = -rad; z <= rad; z++) { if (x * x + z * z > rad * rad + 0.5) continue; const X = x0 + x, Z = z0 + z;
+              for (let y = y0 + 1; y <= Math.min(ctx.maxY(), y0 + 40); y++) if (ctx.getBlock(X, y, Z)) await put(X, y, Z, 0);
+              for (let y = ground(X, Z) + 1; y < y0; y++) await put(X, y, Z, blk('dirt')); await put(X, y0, Z, top); } break; }
+          case 'hill': { // hill x z radius height [block]: a rounded hill or mound
+            const x0 = coord(a[0], 'x'), z0 = coord(a[1], 'z'), rad = clamp(evalNum(a[2] || '8'), 2, 32), h = clamp(evalNum(a[3] || '6'), 1, 40), id = a[4] ? blk(a[4]) : blk('grass'); near(x0, z0);
+            for (let x = -rad; x <= rad; x++) for (let z = -rad; z <= rad; z++) { const d2 = (x * x + z * z) / (rad * rad); if (d2 > 1) continue; const X = x0 + x, Z = z0 + z, g = ground(X, Z), t = Math.round(h * (1 - d2));
+              for (let y = g + 1; y <= g + t; y++) await put(X, y, Z, y === g + t ? id : blk('dirt')); } break; }
+          case 'paint': { const x0 = coord(a[0], 'x'), z0 = coord(a[1], 'z'), rad = clamp(evalNum(a[2] || '6'), 1, 32), id = blk(a[3]); near(x0, z0); // recolor the top of the ground
+            for (let x = -rad; x <= rad; x++) for (let z = -rad; z <= rad; z++) if (x * x + z * z <= rad * rad + 0.5) await put(x0 + x, ground(x0 + x, z0 + z), z0 + z, id); break; }
+          case 'scatter': { const x0 = coord(a[0], 'x'), z0 = coord(a[1], 'z'), rad = clamp(evalNum(a[2] || '8'), 1, 32), n = clamp(evalNum(a[3] || '10'), 1, 400), id = blk(a[4]); near(x0, z0); // dot blocks on the ground
+            for (let i = 0; i < n; i++) { const t = Math.random() * 6.283, d = Math.sqrt(Math.random()) * rad, X = Math.round(x0 + Math.cos(t) * d), Z = Math.round(z0 + Math.sin(t) * d); await put(X, ground(X, Z) + 1, Z, id); } break; }
+          case 'walls': { const x1 = coord(a[0], 'x'), z1 = coord(a[1], 'z'), x2 = coord(a[2], 'x'), z2 = coord(a[3], 'z'), y = coord(a[4], 'y'), h = clamp(evalNum(a[5] || '4'), 1, 60), id = blk(a[6]); near(x1, z1); near(x2, z2);
+            const X = [Math.min(x1, x2), Math.max(x1, x2)], Z = [Math.min(z1, z2), Math.max(z1, z2)];
+            for (let yy = y; yy < y + h; yy++) { for (let x = X[0]; x <= X[1]; x++) { await put(x, yy, Z[0], id); await put(x, yy, Z[1], id); } for (let z = Z[0]; z <= Z[1]; z++) { await put(X[0], yy, z, id); await put(X[1], yy, z, id); } } break; }
+          case 'spiral': { const [x0, y0, z0] = xyz(a, 0), rad = clamp(evalNum(a[3] || '3'), 1, 20), h = clamp(evalNum(a[4] || '10'), 1, 70), id = blk(a[5]); near(x0, z0); // spiral staircase
+            for (let s = 0; s < h * 4; s++) { const t = s * Math.PI / 8; await put(Math.round(x0 + Math.cos(t) * rad), y0 + Math.floor(s / 4), Math.round(z0 + Math.sin(t) * rad), id); } break; }
+          case 'tree': { const x0 = coord(a[0], 'x'), z0 = coord(a[1], 'z'), kind = String(a[2] || 'oak').toLowerCase(), size = clamp(evalNum(a[3] || '1'), 1, 4), g = ground(x0, z0) + 1, log = blk('log'), lv = blk('leaves'); near(x0, z0);
+            const h = Math.round((kind === 'pine' ? 7 : 5) * size);
+            if (kind === 'pine') for (let y = 0; y < h; y++) { const r2 = Math.max(0, Math.round((h - y) / 2.5)); if (y > 1) for (let x = -r2; x <= r2; x++) for (let z = -r2; z <= r2; z++) if (Math.abs(x) + Math.abs(z) <= r2) await put(x0 + x, g + y, z0 + z, lv); }
+            else { const rr = 1 + size; for (let x = -rr; x <= rr; x++) for (let y = -rr; y <= rr; y++) for (let z = -rr; z <= rr; z++) if (x * x + y * y + z * z <= rr * rr + 1) await put(x0 + x, g + h + y, z0 + z, lv); }
+            for (let y = 0; y < h + (kind === 'pine' ? 1 : 0); y++) await put(x0, g + y, z0, log); break; }
+          case 'explode': { const [x0, y0, z0] = xyz(a, 0), rad = clamp(evalNum(a[3] || '4'), 1, 12); near(x0, z0); ctx.fxAt(x0, y0, z0, 'boom'); // blast a crater
+            for (let y = -rad; y <= rad; y++) for (let x = -rad; x <= rad; x++) for (let z = -rad; z <= rad; z++) if (x * x + y * y + z * z <= rad * rad + Math.random() * rad) await put(x0 + x, y0 + y, z0 + z, 0); break; }
+          case 'text': { // text x y z "WORDS" block [x|z]: big block letters
+            const [x0, y0, z0] = xyz(a, 0), str = String(a[3] || '').replace(/^"|"$/g, '').toUpperCase().slice(0, 40), id = blk(a[4]), alongZ = /^z$/i.test(a[5] || ''); near(x0, z0);
+            let c = 0; for (const ch of str) { const g = FONT[ch] || FONT['?']; for (let row = 0; row < 5; row++) for (let col = 0; col < 3; col++) if (g[row * 3 + col] === '1') await put(alongZ ? x0 : x0 + c + col, y0 + 4 - row, alongZ ? z0 + c + col : z0, id); c += 4; } break; }
+          case 'goto': { if (!m) throw new Error('only Rick and Morty can goto'); const x = coord(a[0], 'x'), z = coord(a[1], 'z'); near(x, z); await this.hop(m, x, z, 0); r = `you are at (${Math.round(m.pos.x)}, ${Math.round(m.pos.z)})`; break; }
           case 'getblock': { const [x, y, z] = xyz(a, 0); r = nameOf(ctx.getBlock(x, y, z)) || 'air'; break; }
           case 'ground': { const x = coord(a[0], 'x'), z = coord(a[1], 'z'), t = ctx.topBlock(x, z); r = t ? `top block at y ${t.y} (${nameOf(t.id)}), stand at y ${t.y + 1}` : 'nothing there'; break; }
           case 'give': { if (!pl) throw new Error('no player here'); const id = GIFTS[a[0]] ?? lookupName(ALL_ITEMS, a[0]); if (id == null) throw new Error(`no item "${a[0]}"`); if (ITEMS[id] && ITEMS[id].kind === 'trophy') throw new Error('trophies must be earned');
@@ -540,6 +601,7 @@ class Agent {
     }
     if (placed && m) { m.react = { kind: 'point', t: 0, dur: 1.2 }; ctx.fxAt(me.x, me.y + 1.2, me.z, 'sparks'); }
     const s = out.length > 40 ? [...out.slice(0, 20), `... ${out.length - 40} more lines ...`, ...out.slice(-20)] : out;
+    this.lastBox = placed ? bb : null;
     return `Ran ${flat.length} commands, ${placed} blocks changed.\n` + s.join('\n');
   }
   // Wait for the mob to finish walking/following (or time out).
@@ -936,7 +998,7 @@ export class Agents {
     return this._c;
   }
   // The game's shared server: Sonnet 5.5, and Opus 5.5 for big builds. With your own key, the model you picked.
-  modelFor(big) { return this.proxy ? (big ? 'claude-opus-5-5' : 'claude-sonnet-5-5') : this.cfg.model; }
+  modelFor(big) { return this.proxy ? 'claude-sonnet-5-5' : this.cfg.model; } // Sonnet for everything: fast; big builds just think longer
   // Multiplayer friends (often on school networks that block Claude) ask the host's game to make the call for them.
   relay() { return this.ctx.online() && !this.ctx.isHost(); }
   async call(id, messages, model = this.modelFor(false), big = false) {
@@ -970,13 +1032,13 @@ export class Agents {
     const c = await this.client();
     const params = {
       model, max_tokens: big ? 8192 : 4096, system: WORLD + '\n\n' + PERSONA[id] + '\n\n' + IDENTITY[id], tools: TOOLS, messages,
-      thinking: { type: 'adaptive' }, // they think before acting (more when it matters)
+      thinking: { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } }, // they think before acting; old pictures get trimmed from history, so stale thinking is dropped instead of failing
       output_config: { effort: big ? 'medium' : 'low' }, // fast answers; only big builds get longer planning
       cache_control: { type: 'ephemeral' },     // the system prompt + tools + history are reused every call
     };
     // Opus/Sonnet: if a safety check declines a turn, the API retries it on a fallback model instead of stopping.
-    if (model.includes('haiku')) return c.messages.create(params);
-    return c.beta.messages.create({ ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' });
+    if (model.includes('haiku')) return c.messages.create({ ...params, thinking: { type: 'adaptive' }, messages: stripThinking(messages) });
+    return c.beta.messages.create({ ...params, betas: ['server-side-fallback-2026-07-01', 'thinking-binding-controls-2026-08-01'], fallbacks: 'default' });
   }
   fail(e) {
     const S = this.SDK;
