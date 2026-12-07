@@ -2684,15 +2684,15 @@ export class MobManager {
   stateCode(m) { return m.deadT >= 0 ? 5 : m.state === 'chase' || m.state === 'charge' || m.state === 'attack' || m.state === 'butt' || m.state === 'fight' ? 10 : m.state === 'graze' ? 2 : m.state === 'flee' ? 3 : m.love > 0 ? 4 : m.state === 'sleep' || m.state === 'sit' || m.state === 'gaze' ? 6 : m.state === 'root' || m.state === 'scratch' ? 7 : m.state === 'freeze' || m.state === 'hide' || m.state === 'still' ? 8 : m.state === 'dust' ? 9 : m.state === 'work' ? 11 : m.state === 'chat' ? 12 : m.state === 'hang' ? 13 : m.state === 'swing' ? 14 : m.state === 'climb' ? 15 : m.state === 'peek' ? 16 : m.state === 'roar' ? 17 : m.state === 'howl' ? 18 : m.state === 'ram' ? 19 : m.state === 'wave' ? 20 : m.state === 'perch' ? 21 : m.state === 'snap' ? 22 : m.state === 'dig' ? 23 : m.state === 'cower' || m.state === 'alarm' ? 24 : 0; }
   snapshot() {
     const out = [];
-    for (const m of this.mobs.values()) out.push([m.id, MOB_TYPES.indexOf(m.type), +m.pos.x.toFixed(2), +m.pos.y.toFixed(2), +m.pos.z.toFixed(2), +m.yaw.toFixed(2), this.stateCode(m), (m.baby ? 1 : 0) | (m.sheared ? 2 : 0) | (m.hurtT > 0 ? 4 : 0) | (m.status.freeze ? 8 : 0) | (m.status.web ? 16 : 0) | (m.status.burn ? 32 : 0) | (m.status.stun ? 64 : 0), m.woolIdx, m.rider || 0]);
+    for (const m of this.mobs.values()) out.push([m.id, MOB_TYPES.indexOf(m.type), +m.pos.x.toFixed(2), +m.pos.y.toFixed(2), +m.pos.z.toFixed(2), +m.yaw.toFixed(2), this.stateCode(m), (m.baby ? 1 : 0) | (m.sheared ? 2 : 0) | (m.hurtT > 0 ? 4 : 0) | (m.status.freeze ? 8 : 0) | (m.status.web ? 16 : 0) | (m.status.burn ? 32 : 0) | (m.status.stun ? 64 : 0), m.woolIdx, m.rider || 0, m.rm === 'rick' ? 1 : m.rm === 'morty' ? 2 : 0]);
     return out;
   }
   applySnapshot(list, myId) {
     const seen = new Set();
-    for (const [id, ti, x, y, z, yaw, st, fl, wool, rider] of list) {
+    for (const [id, ti, x, y, z, yaw, st, fl, wool, rider, rmv] of list) {
       seen.add(id);
       let m = this.mobs.get(id);
-      if (!m) { m = this.add(new Mob(MOB_TYPES[ti], x, y, z, { id, woolIdx: wool, baby: !!(fl & 1), sheared: !!(fl & 2), yaw })); }
+      if (!m) { m = this.add(new Mob(MOB_TYPES[ti], x, y, z, { id, woolIdx: wool, baby: !!(fl & 1), sheared: !!(fl & 2), yaw, ...(rmv ? { vid: rmv === 1 ? 'rick' : 'morty' } : {}) })); }
       if (m.riderLocal) continue;
       m.target.set(x, y, z);
       if (Math.abs(wrap(yaw - m.yaw)) > 0.01 && m.speedVis < 0.3) m.yaw += wrap(yaw - m.yaw) * 0.5;

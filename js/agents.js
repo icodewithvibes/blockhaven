@@ -138,7 +138,7 @@ const TOOLS = [
   { name: 'give_player', description: 'Hand the player any block or item in the game from your stash (tools like diamond_pickaxe, food, materials, rocket_fuel, building blocks...). Short cooldown. Boss trophies can only be earned.', input_schema: obj({ item: str('Item or block name, e.g. "iron_sword", "rocket_fuel", "oak_planks", "torch", "golden_apple".'), count: num('How many, 1 to 64.') }) },
   { name: 'place_blocks', description: 'Fill a box of blocks between two corners (inclusive), e.g. walls, floors, towers, statues. Up to 400 blocks per call, within 48 blocks of you. Use "air" to clear or dig. Never fills the space the player is standing in.', input_schema: obj({ block: str('Any block name in the game, e.g. "stone_bricks", "glass", "oak_planks", "glow", "air".'), x1: num('x1'), y1: num('y1'), z1: num('z1'), x2: num('x2'), y2: num('y2'), z2: num('z2') }) },
   { name: 'build', description: 'Build a whole finished structure in one go at a spot on the ground (x, z is its front-center / start). house: walls, floor, roof, windows, door. tower: tall square tower with battlements. pyramid. bridge: goes forward in the facing direction (over water or gaps) at the start ground height. wall. platform: a floor raised to height. stairs: climb height blocks in the facing direction.', input_schema: obj({ kind: en(BUILDS, 'What to build.'), x: num('x'), z: num('z'), size: num('Width (house/tower/pyramid/platform 3 to 21) or length (bridge/wall 3 to 48).'), height: num('Height (walls/tower/stairs/platform), 2 to 30.'), block: str('Main block, e.g. "stone_bricks", "oak_planks", "sandstone", "bricks".'), facing: en(Object.keys(FACING), 'Which way the door / bridge / stairs face.') }) },
-  { name: 'take_player_to', description: 'Open a portal and bring the player somewhere: a real place in their Earth world (found for them), another planet, or back home. bring: "me" (you come along and follow them), "both" (Rick and Morty come), "nobody".', input_schema: obj({ place: en(Object.keys(TRAVEL), Object.entries(TRAVEL).map(([k, v]) => `${k}: ${v}`).join('; ')), bring: en(['me', 'both', 'nobody'], 'Who comes along.') }) },
+  { name: 'take_player_to', description: 'Open a portal and bring the player somewhere: a real place in their Earth world (found for them), another planet, or back home. bring: "me" (you come along and follow them), "both" (Rick and Morty come), "nobody".', input_schema: obj({ place: en(Object.keys(TRAVEL), Object.entries(TRAVEL).map(([k, v]) => `${k}: ${v}`).join('; ')), bring: en(['me', 'both', 'nobody'], 'Who of you two comes along (single-player; in multiplayer you always stay with the group).'), who: en(['player', 'everyone'], 'Move just the player you are talking to, or every player (multiplayer).') }) },
   { name: 'find_place', description: "Find the nearest place of a kind in the player's Earth world: its coordinates, distance and compass direction from the player. Use it to give directions.", input_schema: obj({ place: en(Object.keys(EARTH_SPOTS), 'What to find.') }) },
   { name: 'go_home', description: "Portal yourself back home to Rick's Garage Planet (stop travelling with the player).", input_schema: obj({}) },
   { name: 'game_guide', description: "Read a page of the game's official guide (exact controls, hero powers, journey steps, bosses, survival, villagers, secrets).", input_schema: obj({ topic: en(GUIDE_TOPICS, 'Which page.') }) },
@@ -170,6 +170,7 @@ const REPLY = {
 class Agent {
   constructor(sys, id) {
     this.sys = sys; this.id = id; this.name = id === 'rick' ? 'Rick' : 'Morty';
+    this.focus = 'me'; // which player "the player" means: whoever talked to you last (multiplayer)
     this.messages = []; this.inbox = []; this.busy = false; this.nextT = 4 + Math.random() * 4; this.giveCD = 0; this.healCD = 0; this.offT = 3 + Math.random() * 5;
   }
   get ctx() { return this.sys.ctx; }
@@ -180,25 +181,37 @@ class Agent {
   speak(text) {
     const m = this.mob(); if (!m) return;
     text = String(text).slice(0, 240); m.talkT = 1.5 + text.length * 0.04;
-    this.ctx.say(m, text); this.sys.log(this.name, text);
+    this.ctx.say(m, text); this.ctx.netSay(m.id, text); this.sys.log(this.name, text);
     const o = this.other(); if (o && o.mob() && o.mob().pos.distanceTo(m.pos) < 24) o.hear(this.name, text, false);
     this.ctx.tone(this.id === 'rick' ? 150 : 260, 0.05, 'square', 0.02);
+  }
+  // The player you're dealing with: the one who talked to you last, else the nearest one.
+  fp() {
+    const ps = this.ctx.players(), m = this.mob(); if (!ps.length) return null;
+    const f = ps.find(p => p.id === this.focus); if (f) return f;
+    return m ? ps.reduce((a, b) => (a.pos.distanceTo(m.pos) <= b.pos.distanceTo(m.pos) ? a : b)) : ps[0];
   }
   // Who/what does a target string mean?
   resolve(t) {
     t = String(t || '').toLowerCase().replace(/^#/, '');
-    if (t === 'player' || t === 'you' || t === 'self_player') return this.ctx.player();
+    if (t === 'player' || t === 'you' || t === 'self_player') return this.fp();
+    const named = this.ctx.players().find(p => p.name.toLowerCase() === t); if (named) return named;
     if (t === 'rick' || t === 'morty') return this.ctx.findMob(t);
     if (t === 'self' || t === this.id) return this.mob();
     const n = parseInt(t.replace(/\D/g, ''), 10); return Number.isFinite(n) ? this.ctx.mobById(n) : null;
   }
   observe(reason) {
-    const m = this.mob(), p = this.ctx.player(), o = this.other() && this.other().mob(), f = v => v.toFixed(0);
+    const m = this.mob(), o = this.other() && this.other().mob(), f = v => v.toFixed(0);
     const at = e => `(${f(e.pos.x)}, ${f(e.pos.y)}, ${f(e.pos.z)})`;
     const L = [`[${reason}]`, `You are ${this.name} at ${at(m)}${m.cmd && !m.cmd.done ? `, busy: ${m.cmd.kind}` : ''}.`];
     L.push(`World: ${this.ctx.dimName()}${this.sys.home() ? ' (home)' : ', travelling with the player'}.`);
-    if (p && this.ctx.playerHere()) { L.push(`The player "${this.ctx.playerName()}" is at ${at(p)}, ${f(p.pos.distanceTo(m.pos))} blocks from you, health ${Math.round(p.health ?? 20)}/20, game mode ${this.ctx.mode()}.`); L.push(this.ctx.playerInfo()); }
-    else L.push('The player is not here right now.');
+    const ps = this.ctx.players(), fp = this.fp();
+    if (fp) {
+      L.push(`The player you're dealing with ("the player" in your tools) is "${fp.name}" at ${at(fp)}, ${f(fp.pos.distanceTo(m.pos))} blocks from you${fp.health != null ? `, health ${Math.round(fp.health)}/20` : ''}, game mode ${this.ctx.mode()}.`);
+      L.push(this.ctx.playerInfo(fp.id));
+      const others = ps.filter(q => q !== fp);
+      if (others.length) L.push(`Multiplayer: other players here: ${others.map(q => `"${q.name}" at ${at(q)}`).join('; ')}. Use their names as targets; a tool acts on whoever talked to you last.`);
+    } else L.push('No player is here right now.');
     if (o) L.push(`${this.id === 'rick' ? 'Morty' : 'Rick'} is at ${at(o)}, ${f(o.pos.distanceTo(m.pos))} blocks away${o.cmd && !o.cmd.done ? `, busy: ${o.cmd.kind}` : ''}.`);
     const cs = this.ctx.creaturesNear(m.pos, 24);
     L.push(cs.length ? 'Creatures nearby: ' + cs.map(c => `${c.type} id ${c.id} at (${f(c.pos.x)}, ${f(c.pos.z)})${c.info.hostile ? ' HOSTILE' : ''}`).join('; ') + '.' : 'No creatures nearby.');
@@ -255,7 +268,7 @@ class Agent {
   async fill(id, ax1, ay1, az1, ax2, ay2, az2) {
     const ctx = this.ctx, r = v => Math.round(+v || 0);
     const x1 = Math.min(r(ax1), r(ax2)), x2 = Math.max(r(ax1), r(ax2)), y1 = Math.max(1, Math.min(r(ay1), r(ay2))), y2 = Math.min(ctx.maxY(), Math.max(r(ay1), r(ay2))), z1 = Math.min(r(az1), r(az2)), z2 = Math.max(r(az1), r(az2));
-    const p = ctx.player(), pin = (x, y, z) => ctx.playerHere() && x === Math.floor(p.pos.x) && z === Math.floor(p.pos.z) && (y === Math.floor(p.pos.y) || y === Math.floor(p.pos.y) + 1);
+    const ps = ctx.players(), pin = (x, y, z) => ps.some(p => x === Math.floor(p.pos.x) && z === Math.floor(p.pos.z) && (y === Math.floor(p.pos.y) || y === Math.floor(p.pos.y) + 1));
     let placed = 0;
     for (let y = y1; y <= y2; y++) { for (let x = x1; x <= x2; x++) for (let z = z1; z <= z2; z++) { if (pin(x, y, z)) continue; ctx.setBlock(x, y, z, id); placed++; } ctx.fxAt((x1 + x2) / 2, y, (z1 + z2) / 2, 'sparks'); await sleep(40); }
     return placed;
@@ -275,19 +288,20 @@ class Agent {
         return `you are now at (${x.toFixed(0)}, ${z.toFixed(0)})`;
       }
       case 'portal_player': {
-        if (!ctx.playerHere()) return 'the player is not here';
+        const p = this.fp(); if (!p) return 'the player is not here';
+        if (ctx.online() && a.destination !== 'earth') return 'in multiplayer the portal only reaches places on Earth (use take_player_to); space travel is single-player only';
         const d = a.destination in PLACES ? a.destination : 'garage';
-        const p = ctx.player(); ctx.portalFx(p.pos.x, p.pos.y, p.pos.z);
-        setTimeout(() => ctx.sendPlayer(d), 700);
-        return `portal opened, the player is going to ${PLACES[d]}`;
+        ctx.portalFx(p.pos.x, p.pos.y, p.pos.z);
+        setTimeout(() => ctx.act(p.id, 'travel', { place: d }), 700);
+        return `portal opened, ${p.name} is going to ${PLACES[d]}`;
       }
       case 'give_player': {
-        if (!ctx.playerHere()) return 'the player is not here';
+        const p = this.fp(); if (!p) return 'the player is not here';
         if (this.giveCD > 0) return `not yet, you can give again in ${Math.ceil(this.giveCD)} seconds`;
         const id = GIFTS[a.item] ?? lookupName(ALL_ITEMS, a.item); if (id == null) return 'no such item in the game';
         if (ITEMS[id] && ITEMS[id].kind === 'trophy') return 'boss trophies can only be earned by beating the boss';
-        const n = clamp(Math.round(a.count), 1, 64); ctx.give(id, n); this.giveCD = 12;
-        return `gave ${n} ${nameOf(id)}`;
+        const n = clamp(Math.round(a.count), 1, 64); ctx.act(p.id, 'give', { id, n }); this.giveCD = 12;
+        return `gave ${n} ${nameOf(id)} to ${p.name}`;
       }
       case 'place_blocks': {
         const id = blockId(a.block); if (id === undefined) return 'unknown block name';
@@ -308,18 +322,22 @@ class Agent {
         return `built a ${a.kind} out of ${nameOf(id)} (${placed} blocks) at (${x}, ${z})`;
       }
       case 'take_player_to': {
-        if (!ctx.playerHere()) return 'the player is not with you';
+        const p = this.fp(); if (!p) return 'the player is not with you';
         if (!(a.place in TRAVEL)) return 'unknown place';
+        if (ctx.online() && !(a.place in EARTH_SPOTS)) return 'in multiplayer you can only portal players to places on Earth; space travel is single-player only';
         const bring = a.bring === 'both' ? ['rick', 'morty'] : a.bring === 'me' ? [this.id] : [];
-        const r = ctx.travel(a.place, true); if (typeof r === 'string' && r.startsWith('error')) return r;
-        for (const k of bring) this.sys.companions.add(k);
-        if (a.place === 'garage') this.sys.companions.clear();
-        this.sys.saveWith(); ctx.portalFx(m.pos.x, m.pos.y, m.pos.z);
-        return `portal opened. ${r}${bring.length && a.place !== 'garage' ? ` ${bring.map(k => this.sys.agents[k].name).join(' and ')} will come out next to the player and follow them.` : ''}`;
+        const who = a.who === 'everyone' ? ctx.players() : [p];
+        let r = '';
+        for (const q of who) { ctx.portalFx(q.pos.x, q.pos.y, q.pos.z); const x = ctx.act(q.id, 'travel', { place: a.place }); if (q.id === 'me') r = x || ''; }
+        if (typeof r === 'string' && r.startsWith('error')) return r;
+        if (!ctx.online()) { for (const k of bring) this.sys.companions.add(k); if (a.place === 'garage') this.sys.companions.clear(); this.sys.saveWith(); }
+        ctx.portalFx(m.pos.x, m.pos.y, m.pos.z);
+        return `portal opened for ${who.map(q => q.name).join(', ')}. ${r || ''}${ctx.online() ? ' Rick and Morty portal after the player they are with.' : bring.length && a.place !== 'garage' ? ` ${bring.map(k => this.sys.agents[k].name).join(' and ')} will come out next to the player and follow them.` : ''}`;
       }
-      case 'find_place': { const r = ctx.findPlace(a.place); return r || 'none found within range of the player; they need to explore further'; }
+      case 'find_place': { const p = this.fp(); const r = ctx.findPlace(a.place, p && p.id); return r || 'none found within range of the player; they need to explore further'; }
       case 'go_home': {
         if (this.sys.home()) return 'you are already home';
+        if (ctx.online()) return 'in multiplayer you stay on Earth with the group (space travel is single-player only)';
         this.sys.companions.delete(this.id); this.sys.saveWith(); ctx.portalFx(m.pos.x, m.pos.y, m.pos.z); await sleep(300); ctx.removeMob(m);
         return 'you portaled home to the garage';
       }
@@ -336,19 +354,19 @@ class Agent {
         return ids.length ? `spawned ${a.kind} with ids ${ids.join(', ')}` : 'it fizzled';
       }
       case 'attack': {
-        const e = this.resolve(a.target); if (!e || e === ctx.player() || e.rm) return 'you can only attack creatures';
+        const e = this.resolve(a.target); if (!e || e.isPlayer || e.rm) return 'you can only attack creatures';
         const r = await this.waitCmd(m, { kind: 'walk', x: e.pos.x, z: e.pos.z, run: true, stop: 1.6 }, 12);
         if (e.pos.distanceTo(m.pos) > 2.6) return 'could not reach it: ' + r;
         for (let i = 0; i < 3 && ctx.alive(e); i++) { m.swingT = 0.35; ctx.hurtMob(e, 5, m.pos); await sleep(450); }
         return ctx.alive(e) ? 'hit it 3 times, it is still up' : 'it is down';
       }
       case 'heal_player': {
-        if (!ctx.playerHere()) return 'the player is not here';
+        const p = this.fp(); if (!p) return 'the player is not here';
         if (this.healCD > 0) return `ray recharging, ${Math.ceil(this.healCD)} seconds`;
-        const n = clamp(Math.round(a.amount), 1, 10); ctx.heal(n * 2); this.healCD = 25; ctx.fxAt(ctx.player().pos.x, ctx.player().pos.y + 1, ctx.player().pos.z, 'heal');
-        return `healed ${n} hearts`;
+        const n = clamp(Math.round(a.amount), 1, 10); ctx.act(p.id, 'heal', { n: n * 2 }); this.healCD = 25; ctx.fxAt(p.pos.x, p.pos.y + 1, p.pos.z, 'heal');
+        return `healed ${p.name} ${n} hearts`;
       }
-      case 'launch_player': { if (!ctx.playerHere()) return 'the player is not here'; const k = clamp(a.power, 1, 3); ctx.launch(6 + k * 5); ctx.fxAt(ctx.player().pos.x, ctx.player().pos.y, ctx.player().pos.z, 'boom'); return 'whoosh'; }
+      case 'launch_player': { const p = this.fp(); if (!p) return 'the player is not here'; const k = clamp(a.power, 1, 3); ctx.act(p.id, 'launch', { v: 6 + k * 5 }); ctx.fxAt(p.pos.x, p.pos.y, p.pos.z, 'boom'); return 'whoosh'; }
       case 'science_fx': { const e = this.resolve(a.target) || m; ctx.fxAt(e.pos.x, e.pos.y + 1, e.pos.z, a.kind); return 'done'; }
       case 'look_around': return this.observe('fresh look');
       case 'wait': await sleep(clamp(a.seconds, 1, 15) * 1000); return 'waited';
@@ -389,14 +407,17 @@ export class Agents {
   home() { return this.ctx.dim() === 'rick'; }
   saveWith() { localStorage.setItem(WITH, JSON.stringify([...this.companions])); }
   // Rick and/or Morty travelling with the player: they appear next to them in whatever world they're in.
+  // In multiplayer (no space travel) they always come down to Earth to hang out with the group.
+  with(id) { return this.ctx.online() || this.companions.has(id); }
   companionSpots(dim, pl) {
     if (dim === 'rick' || dim === 'space' || !pl.length || !this.ctx.isAuthority()) return [];
-    return [...this.companions].map((k, i) => ({ type: 'alien', vid: k, woolIdx: ALIENS[k].col, x: Math.floor(pl[0].x) + 2 + i, z: Math.floor(pl[0].z) + 2 }));
+    return ['rick', 'morty'].filter(k => this.with(k)).map((k, i) => ({ type: 'alien', vid: k, woolIdx: ALIENS[k].col, x: Math.floor(pl[0].x) + 2 + i, z: Math.floor(pl[0].z) + 2 }));
   }
   get live() { return !!this.cfg.key && this.failT <= 0; }
   memory(id) { try { return (JSON.parse(localStorage.getItem(MEM) || '{}')[id] || []); } catch { return []; } }
   remember(id, note) { let all = {}; try { all = JSON.parse(localStorage.getItem(MEM) || '{}'); } catch { } all[id] = [...(all[id] || []), note].slice(-20); localStorage.setItem(MEM, JSON.stringify(all)); }
-  log(who, text) {
+  log(who, text, netWho = who, except) {
+    if (this.ctx.isAuthority()) this.ctx.netLog(netWho, text, except);
     this.recent.push(`${who}: "${text}"`); if (this.recent.length > 20) this.recent.shift();
     const el = this.logEl; if (!el) return; const d = document.createElement('div'); d.className = 'rmLine ' + who.toLowerCase(); d.textContent = `${who}: ${text}`; el.appendChild(d); while (el.children.length > 8) el.firstChild.remove(); el.scrollTop = 1e9;
   }
@@ -430,36 +451,41 @@ export class Agents {
     console.warn('[rick&morty]', e);
   }
   // Player talks: a direct line wakes the addressed agent right away; the other one overhears.
-  playerSays(text, to) {
-    const who = to === 'both' ? ['rick', 'morty'] : [to];
-    this.log('You', (to === 'both' ? '' : `(to ${this.agents[to].name}) `) + text);
+  // from: { id, name } of the speaker ('me' is the player at this computer). Clients forward to the host, which runs the agents.
+  playerSays(text, to, from = { id: 'me', name: this.ctx.playerName() }) {
+    if (!['rick', 'morty', 'both'].includes(to)) to = 'rick';
+    const who = to === 'both' ? ['rick', 'morty'] : [to], line = (to === 'both' ? '' : `(to ${this.agents[to].name}) `) + text;
+    if (!this.ctx.isAuthority()) { this.log('You', line); this.ctx.sendTalk(text, to); return; }
+    this.log(from.id === 'me' ? 'You' : from.name, line, from.name, from.id === 'me' ? null : from.id);
     for (const k of ['rick', 'morty']) {
-      const a = this.agents[k], direct = who.includes(k); a.hear(this.ctx.playerName(), text, direct);
+      const a = this.agents[k], direct = who.includes(k); a.hear(from.name, text, direct); if (direct) a.focus = from.id;
       if (direct && this.live) { if (a.busy) continue; a.nextT = 0; a.wake = 'the player just talked to you'; }
     }
   }
-  hurt(m) {
+  hurt(m, from = { id: 'me', name: this.ctx.playerName() }) {
     const a = this.agents[m.rm]; if (!a) return;
-    a.hear('(event)', `${this.ctx.playerName()} just punched you!`, true);
+    if (!this.ctx.isAuthority()) { this.ctx.sendHurt(m.rm); return; }
+    a.focus = from.id; a.hear('(event)', `${from.name} just punched you!`, true);
     if (this.live) { a.nextT = 0; a.wake = 'you just got punched by the player'; } else a.speak(m.rm === 'rick' ? 'Ow! Do that again and you\'re getting portaled into a sun.' : 'Ow! W-why would you do that?!');
   }
   update(dt) {
     this.failT -= dt;
     for (const a of Object.values(this.agents)) { a.giveCD -= dt; a.healCD -= dt; }
     if (!this.ctx.isAuthority()) return;
-    const home = this.home(), p = this.ctx.player();
+    const home = this.home();
     for (const a of Object.values(this.agents)) {
       const m = a.mob(); if (!m) continue;
-      if (!home) {
-        if (!this.companions.has(a.id)) { if (!a.busy) this.ctx.removeMob(m); continue; } // left behind in a save: send them home
+      const p = a.fp();
+      if (!home && p) {
+        if (!this.with(a.id)) { if (!a.busy) this.ctx.removeMob(m); continue; } // left behind in a save: send them home
         // Keep up with the player: portal over if they got far away, otherwise walk after them.
         const d = p.pos.distanceTo(m.pos);
-        if (d > 40 && this.ctx.playerHere()) { const x = p.pos.x + 1.5 + (a.id === 'morty' ? 1 : 0), z = p.pos.z + 1.5; this.ctx.portalFx(m.pos.x, m.pos.y, m.pos.z); m.pos.set(x, this.ctx.groundY(x, z) + 1.05, z); m.vel.set(0, 0, 0); m.cmd = null; this.ctx.portalFx(m.pos.x, m.pos.y, m.pos.z); }
-        else if ((!m.cmd || m.cmd.done) && d > 5) m.cmd = { kind: 'follow', target: () => this.ctx.player(), dur: 6, run: d > 10 };
+        if (d > 40) { const x = p.pos.x + 1.5 + (a.id === 'morty' ? 1 : 0), z = p.pos.z + 1.5; this.ctx.portalFx(m.pos.x, m.pos.y, m.pos.z); m.pos.set(x, this.ctx.groundY(x, z) + 1.05, z); m.vel.set(0, 0, 0); m.cmd = null; this.ctx.portalFx(m.pos.x, m.pos.y, m.pos.z); }
+        else if ((!m.cmd || m.cmd.done) && d > 5) m.cmd = { kind: 'follow', target: () => a.fp(), dur: 6, run: d > 10 };
       }
       if (!this.live) { a.offline(dt); continue; }
       if (a.busy) continue;
-      const near = this.ctx.playerHere() && this.ctx.player().pos.distanceTo(m.pos) < 64;
+      const near = !!p && p.pos.distanceTo(m.pos) < 64;
       if (a.wake) { const r = a.wake; a.wake = null; a.turn(r); continue; }
       if (!this.cfg.auto || !near || this.ctx.paused()) continue;
       if ((a.nextT -= dt) <= 0) a.turn('time passes, what do you do?');
@@ -477,7 +503,7 @@ export class Agents {
       <div class="grid2"><label class="field">Model <select id="aiModel">${AI_MODELS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
       <label class="field">Max Claude calls per session <input type="number" id="aiCap" min="10" max="5000" step="10"></label></div>
       <label class="check"><input type="checkbox" id="aiAuto"> Let them act on their own while you're nearby (not only when you talk to them)</label>
-      <div class="row"><button id="aiSave">Save key</button><button id="aiTest" class="ghost">Check key</button><button id="aiForget" class="ghost">Forget key</button></div>
+      <div class="row"><button id="aiSave">Save key</button><button id="aiTest" class="ghost">Check key</button><button id="aiFile" class="ghost">Load key from file</button><button id="aiForget" class="ghost">Forget key</button><input type="file" id="aiFileIn" accept=".txt,text/plain" hidden></div>
       <p id="aiStatus" class="muted"></p>`;
     panel.insertBefore(box, done);
     const $ = id => document.getElementById(id); this.statusEl = $('aiStatus');
@@ -487,6 +513,14 @@ export class Agents {
     $('aiCap').onchange = () => { this.cfg.cap = clamp(Math.round($('aiCap').value), 10, 5000); this.capWarned = false; this.save(); };
     $('aiAuto').onchange = () => { this.cfg.auto = $('aiAuto').checked; this.save(); };
     $('aiSave').onclick = () => { const v = $('aiKey').value.trim(); if (v && !v.startsWith('••')) { this.cfg.key = v; this.failT = 0; this.save(); $('aiKey').value = '••••••••' + v.slice(-4); this.status('Saved. Rick and Morty are now run by Claude.'); } };
+    // A key kept in a text file on your own computer: pick it once and the game remembers the key in this browser.
+    $('aiFile').onclick = () => $('aiFileIn').click();
+    $('aiFileIn').onchange = async () => {
+      const f = $('aiFileIn').files[0]; $('aiFileIn').value = ''; if (!f) return;
+      const k = ((await f.text()).match(/sk-ant-[A-Za-z0-9_-]+/) || [])[0];
+      if (!k) return this.status('No key found in that file. Put your key (it starts with sk-ant-) on the first line and save it.');
+      this.cfg.key = k; this.failT = 0; this.save(); this._c = null; $('aiKey').value = '••••••••' + k.slice(-4); this.status('Key loaded from ' + f.name + '. Rick and Morty are now run by Claude.');
+    };
     $('aiForget').onclick = () => { this.cfg.key = ''; this.save(); this._c = null; $('aiKey').value = ''; this.status('Key removed from this browser.'); };
     // Checking a key reads the model's info from the Models API: it costs nothing.
     $('aiTest').onclick = async () => {
@@ -508,7 +542,7 @@ export class Agents {
   }
   openChat(to) {
     this.chatTo = to; this.chatOpen = true; this.chatEl.classList.remove('hidden'); this.chatEl.querySelector('#rmTo').value = to;
-    this.chatEl.querySelector('#rmHint').textContent = this.live ? `Claude (${AI_MODELS.find(m => m[0] === this.cfg.model)?.[1] || this.cfg.model}) is playing Rick and Morty. Ask them to do anything.` : 'No Claude key: they\'re running on a simple script. Add a key in Settings to make them really smart.';
+    this.chatEl.querySelector('#rmHint').textContent = !this.ctx.isAuthority() ? 'Multiplayer: Rick and Morty run on the host\'s game (smart if the host added a Claude key in Settings). Everyone can talk to them.' : this.live ? `Claude (${AI_MODELS.find(m => m[0] === this.cfg.model)?.[1] || this.cfg.model}) is playing Rick and Morty. Ask them to do anything.` : 'No Claude key: they\'re running on a simple script. Add a key in Settings to make them really smart.';
     this.ctx.releasePointer(); setTimeout(() => this.chatEl.querySelector('#rmIn').focus(), 30);
   }
   closeChat() { if (!this.chatOpen) return; this.chatOpen = false; this.chatEl.classList.add('hidden'); this.chatEl.querySelector('#rmIn').blur(); this.ctx.relock(); }

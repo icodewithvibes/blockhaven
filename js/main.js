@@ -479,6 +479,13 @@ function onCustom(m, from) {
     case 'phurt': if (net.online && m.to === net.myId) { hurtLocal(+m.n || 1, Array.isArray(m.f) ? new THREE.Vector3(...m.f) : null, +m.k || 0); return false; } return true;
     case 'say': if (typeof m.text === 'string') bossSay(m.text.slice(0, 200)); return true;
     case 'bossdown': onBossDown(m.type); return true;
+    // Rick & Morty in multiplayer: the host runs them; everyone else talks to them through the host.
+    case 'rmtalk': if (net.role === 'host' && typeof m.text === 'string') { const r = G.remotes.get(from); agents.playerSays(m.text.slice(0, 300), m.to, { id: from, name: r ? r.name : 'Player' }); } return false;
+    case 'rmhurt': if (net.role === 'host') { const a = agents.agents[m.rm], mob = a && a.mob(), r = G.remotes.get(from); if (mob) agents.hurt(mob, { id: from, name: r ? r.name : 'Player' }); } return false;
+    case 'rmsay': if (net.role === 'client' && typeof m.text === 'string') { const mob = mobs.mobs.get(m.id); if (mob) { say(mob, m.text.slice(0, 240)); mob.talkT = 1.5 + m.text.length * 0.04; } } return false;
+    case 'rmlog': if (net.role === 'client') agents.log(String(m.who).slice(0, 20), String(m.text).slice(0, 300)); return false;
+    case 'rmfx': if (net.role === 'client' && Array.isArray(m.a)) agentFx(+m.a[0], +m.a[1], +m.a[2], String(m.k)); return false;
+    case 'rmdo': if (net.role === 'client' && m.to === net.myId) agentDo(m.act, m.o || {}); return false;
     case 'summon': if (bosses.authority && ['golem', 'queen', 'doom'].includes(m.kind)) bosses.summon(m.kind, m.x | 0, m.y | 0, m.z | 0); return false;
   }
   return false;
@@ -986,25 +993,32 @@ function agentFx(x, y, z, kind) {
 // Rick & Morty know the whole game: the Guide pages as plain text, real places in this world, and how to get there.
 const guideText = topic => { const k = Object.keys(GUIDE).find(n => n.toLowerCase().includes(String(topic).toLowerCase())) || 'Journey'; const d = document.createElement('div'); d.innerHTML = GUIDE[k](); for (const td of d.querySelectorAll('td')) td.append(' '); for (const b of d.querySelectorAll('h3,p,tr,div')) b.append('\n'); return d.textContent.replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim(); };
 function earthQuery() { if (G.dim === 'earth') return G.world; if (!G.earthQ || G.earthQ.seed !== G.seed >>> 0) G.earthQ = new World(G.seed, null, null, 'earth'); return G.earthQ; }
-function earthSpot(kind) {
-  const w = earthQuery(), o = G.dim === 'earth' ? G.player.pos : G.earthPos || { x: 8, z: 8 };
+// Where a player is on Earth (or where they left it): the local player, or another player in multiplayer.
+function earthOrigin(pid) { const r = pid && pid !== 'me' ? G.remotes.get(pid) : null; return r ? r.pos : G.dim === 'earth' ? G.player.pos : G.earthPos || { x: 8, z: 8 }; }
+function earthSpot(kind, o = earthOrigin('me')) {
+  const w = earthQuery();
   if (kind === 'spawn') return { x: 8, z: 8 };
   if (kind === 'home_village') return homeVillagePos(G.seed);
   if (kind === 'crash') return alienPos(G.seed, w);
   if (kind === 'citadel') return doomPos(G.seed);
   return journey.nearest(kind, o.x, o.z, 12, w);
 }
-function describeSpot(kind) {
-  const t = earthSpot(kind); if (!t) return null;
-  const o = G.dim === 'earth' ? G.player.pos : G.earthPos || { x: 8, z: 8 }, d = Math.hypot(t.x - o.x, t.z - o.z);
+function describeSpot(kind, pid = 'me') {
+  const o = earthOrigin(pid), t = earthSpot(kind, o); if (!t) return null;
+  const d = Math.hypot(t.x - o.x, t.z - o.z);
   const dir = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'][Math.round(((Math.atan2(t.x - o.x, -(t.z - o.z)) + Math.PI * 2) % (Math.PI * 2)) / (Math.PI / 4)) % 8];
   return `${kind.replace(/_/g, ' ')} at x ${t.x}, z ${t.z} on Earth: ${Math.round(d)} blocks ${dir} of ${G.dim === 'earth' ? 'the player' : 'where the player left Earth'}${G.dim === 'earth' ? '' : ' (the player is not on Earth now)'}. North is -z. They can also /tp ${t.x} 80 ${t.z} in Creative.`;
 }
 function travelTo(place) {
-  if (net.online) return 'error: portals to other places only work in single-player';
-  const land = (dim, x, z, msg) => switchDim(dim, new THREE.Vector3(x + 0.5, 70, z + 0.5), { ground: true, msg }) ? 'ok' : 'error: the portal fizzled';
+  // Within Earth it's a straight teleport (works in multiplayer too); other worlds swap the world (single-player only).
+  const land = (dim, x, z, msg) => {
+    if (dim === 'earth' && G.dim === 'earth') { const p = G.player; p.pos.set(x + 0.5, 75, z + 0.5); p.vel.set(0, 0, 0); p.maxFallY = null; agentFx(p.pos.x, p.pos.y, p.pos.z, 'portal'); G.needSpawn = true; G.state = 'loading'; showScreen('scrLoading'); $('loadingText').textContent = msg; $('hud').classList.add('hidden'); return 'ok'; }
+    if (net.online) return 'error: space travel is single-player only, so in multiplayer portals only go to places on Earth';
+    return switchDim(dim, new THREE.Vector3(x + 0.5, 70, z + 0.5), { ground: true, msg }) ? 'ok' : 'error: the portal fizzled';
+  };
+  if (net.online && G.dim !== 'earth') return 'error: in multiplayer everyone is on Earth';
   let r;
-  if (place === 'earth') { returnEarth(); return 'the player is falling back to Earth where they left.'; }
+  if (place === 'earth') { if (G.dim === 'earth') return 'the player is already on Earth.'; returnEarth(); return 'the player is falling back to Earth where they left.'; }
   if (place === 'garage') {
     if (G.dim === 'rick') { G.player.pos.set(0.5, G.world.heightAt(0, 3) + 1.05, 3.5); G.player.vel.set(0, 0, 0); agentFx(0.5, G.player.pos.y, 3.5, 'portal'); return 'the player is back in the garage yard.'; }
     r = land('rick', 0, 3, 'Through the portal…');
@@ -1020,11 +1034,21 @@ function travelTo(place) {
   return r;
 }
 const EARTH_SPOT_NAMES = { spawn: 'world spawn', home_village: 'village near spawn', village: 'nearest village', crash: 'alien crash site', henge: 'stone henge', hive: 'jungle hive', citadel: "edge of Doom's Citadel", temple: 'desert temple', tower: 'ruined tower', dungeon: 'buried dungeon', library: 'hidden library' };
-function playerInfoText() {
+function playerInfoText(pid = 'me') {
+  if (pid !== 'me') return `${(G.remotes.get(pid) || {}).name || 'That player'} plays on another computer (multiplayer): you can't see their inventory or journey, so ask them.`;
   const inv = new Map(); for (const sl of G.inv.slots) if (sl) inv.set(sl.id, (inv.get(sl.id) || 0) + sl.count);
   const held = G.inv.selected(), kit = KITS[settings.power], step = journey.current;
   return `Player's held item: ${held ? nameOf(held.id) : 'nothing'}. Hero powers: ${kit && settings.power !== 'none' ? kit.name : 'none'}. Journey: ${journey.done.size}/${JOURNEY_STEPS.length} done${step ? `, next goal "${step.title}"` : ', all done'}. Inventory: ${[...inv].slice(0, 16).map(([id, n]) => `${nameOf(id)} x${n}`).join(', ') || 'empty'}.`;
 }
+// What Rick and Morty do to a player: right here, or sent to that player's computer in multiplayer.
+function agentDo(act, o) {
+  if (act === 'give') { if (ITEMS[o.id] || BLOCKS[o.id]) giveOrDrop({ id: o.id, count: Math.max(1, Math.min(64, o.n | 0)) }); return 'ok'; }
+  if (act === 'heal') { G.player.health = Math.min(20, (G.player.health ?? 20) + Math.min(20, +o.n || 0)); renderHearts(true); return 'ok'; }
+  if (act === 'launch') { G.player.vel.y = Math.min(25, +o.v || 0); return 'ok'; }
+  if (act === 'travel') return travelTo(String(o.place));
+  return 'error: unknown';
+}
+const agentsFx = (x, y, z, k) => { agentFx(x, y, z, k); if (net.role === 'host') net.sendCustom({ t: 'rmfx', a: [+x.toFixed(2), +y.toFixed(2), +z.toFixed(2)], k }); };
 const agents = new Agents({
   findMob: id => { for (const m of mobs.mobs.values()) if (m.vid === id && m.deadT < 0) return m; return null; },
   mobById: n => mobs.mobs.get(n) || null,
@@ -1034,6 +1058,17 @@ const agents = new Agents({
   dim: () => G.dim, dimName: () => DIM_NAMES[G.dim] || G.dim, maxY: () => H - 2,
   removeMob: m => { agentFx(m.pos.x, m.pos.y, m.pos.z, 'portal'); mobs.remove(m); },
   playerInfo: playerInfoText, guide: guideText, findPlace: describeSpot, travel: travelTo,
+  online: () => net.online,
+  players: () => {
+    const out = G.state !== 'title' && G.world ? [{ id: 'me', name: settings.name || 'Player', pos: G.player.pos, health: G.player.health ?? 20, isPlayer: true }] : [];
+    for (const r of G.remotes.values()) if (r.seen) out.push({ id: r.id, name: r.name, pos: r.pos, health: null, isPlayer: true });
+    return out;
+  },
+  act: (pid, act, o) => (pid === 'me' ? agentDo(act, o) : (net.sendTo(pid, { t: 'rmdo', to: pid, act, o, from: 'host' }), act === 'travel' ? 'the portal opened on their screen' : 'ok')),
+  netSay: (id, text) => { if (net.role === 'host') net.sendCustom({ t: 'rmsay', id, text }); },
+  netLog: (who, text, except) => { if (net.role === 'host') net.broadcast({ t: 'rmlog', who, text, from: 'host' }, except || undefined); },
+  sendTalk: (text, to) => net.sendCustom({ t: 'rmtalk', text, to }),
+  sendHurt: rm => net.sendCustom({ t: 'rmhurt', rm }),
   isAuthority: () => !net.online || net.role === 'host',
   creaturesNear: (pos, r) => [...mobs.mobs.values()].filter(m => !m.rm && m.deadT < 0 && m.pos.distanceTo(pos) < r).slice(0, 10),
   groundY: (x, z) => G.world.heightAt(Math.floor(x), Math.floor(z)),
@@ -1048,7 +1083,7 @@ const agents = new Agents({
     if (d === 'garage') { G.player.pos.set(0.5, G.world.heightAt(0, 3) + 1.05, 3.5); G.player.vel.set(0, 0, 0); agentFx(0.5, G.player.pos.y, 3.5, 'portal'); return; }
     if (switchDim(d, agentsV.set(0.5, 60, 13.5).clone(), { ground: true, msg: 'Through the portal…' })) setTimeout(() => toast('You stumble out of a green portal on ' + DIM_NAMES[d] + '.'), 1500);
   },
-  portalFx: (x, y, z) => agentFx(x, y, z, 'portal'), fxAt: agentFx,
+  portalFx: (x, y, z) => agentsFx(x, y, z, 'portal'), fxAt: agentsFx,
   say: (m, t) => say(m, t), toast, tone: (f, d, t, v) => playTone(f, d, t, v),
   releasePointer: () => { if (document.pointerLockElement) { G.expectUnlock = true; document.exitPointerLock(); } },
   relock: () => { if (G.state === 'playing') lockPointer(); },
