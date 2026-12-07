@@ -501,7 +501,11 @@ export class Agents {
     else if (S && e instanceof S.PermissionDeniedError) { this.failT = 1e9; this.ctx.toast('That API key is not allowed to use this model.'); this.status('Permission denied for ' + this.cfg.model); }
     else if (S && e instanceof S.RateLimitError) { this.failT = 30; this.status('Rate limited; trying again in 30s.'); }
     else if (S && e instanceof S.APIError) { this.failT = 20; this.status(`Claude API error ${e.status}: ${e.message}`.slice(0, 160)); if (e.status === 400 && /credit/i.test(e.message)) this.ctx.toast('Your Claude Console account is out of credits.'); }
-    else { this.failT = 20; this.status('Could not reach Claude: ' + (e && e.message || e)); }
+    else {
+      this.failT = 20; this.status('Could not reach Claude: ' + (e && e.message || e));
+      // Usually a school or work network blocking esm.sh or workers.dev: say so once, instead of quietly going dumb.
+      if (!this.netWarned) { this.netWarned = true; this.ctx.toast('Rick & Morty can\'t reach Claude (this network may block it), so they\'re using simple lines for now.'); }
+    }
     console.warn('[rick&morty]', e);
   }
   // Player talks: a direct line wakes the addressed agent right away; the other one overhears.
