@@ -15,8 +15,33 @@ export const SPECIES = {
   glacia: { name: 'Glimmerhorn', n: 5, hp: 18, w: 0.8, h: 2.8, about: 'Tall crystal stalkers on three stilt legs. They keep their distance and fire ice shards that slow you down. Rush them.', drops: [[B.PACKED_ICE, 2, 0.8], [IT.DIAMOND, 1, 0.2]] },
   verdant: { name: 'Lurkcap', n: 7, hp: 14, w: 1.1, h: 1.5, about: 'Look exactly like a big mushroom until you walk past. Then they stand up on stubby legs and spit clouds of stinging spores.', drops: [[B.MUSHROOM_RED, 2, 0.8], [B.GLOW, 1, 0.3]] },
   ember: { name: 'Magmaw', n: 6, hp: 20, w: 1.0, h: 0.9, about: 'Salamanders that swim in the magma pools, rear up and lob fireballs. Bite back hard up close.', drops: [[IT.COAL, 2, 0.8], [IT.GOLD_INGOT, 1, 0.3]] },
+  kessa: { name: 'Anunnaki', n: 4, hp: 40, w: 1.0, h: 3.0, build: [0.95, 1.08, 1.0, 1.15],
+    about: 'From real Sumerian and Akkadian myth: the Anunnaki were the great gods, children of An, the sky. In the Atrahasis story the lesser gods (the Igigi) grew tired of digging the rivers and canals and rebelled, so humans were made from clay mixed with a god\'s blood to take over the work. The Anunnaki also sat as judges who "decree fates". (The idea that they were spacemen from a planet called Nibiru who came to mine gold comes from a 1976 book, not from the tablets.) Here they hold council among the dunes, wearing horned crowns and flounced wool robes, with the rod-and-ring in hand. Leave them be and they only watch. Strike one and the whole council turns on you: a ring of gold marks the ground under you, then the sky strikes it. Keep moving.',
+    meet: 'Anunnaki: the great gods of Sumerian myth. The horned crown is how Mesopotamian art shows a god. Leave them in peace.',
+    drops: [[IT.GOLD_INGOT, 2, 0.9], [B.GOLD_BLOCK, 1, 0.15]] },
+  tumble: { name: 'Tumblebug', n: 6, hp: 14, w: 1.0, h: 0.9, build: [0.8, 1.25, 0.8, 1.25],
+    about: 'Frost-crusted pill bugs the size of a sheep. They sit curled up among the boulders looking exactly like rocks, graze frost off the stones, and bowl themselves at anything that comes close. Sidestep and let one hit a wall: it is dazed for a moment and takes double damage. Curled up, its armour halves your hits.',
+    drops: [[B.PACKED_ICE, 1, 0.6], [IT.IRON_INGOT, 1, 0.4]] },
+  halo: { name: 'Nordic', n: 4, hp: 30, w: 0.7, h: 2.2, build: [0.97, 1.07, 0.92, 1.0],
+    about: 'From modern UFO stories, not ancient myth: in the 1950s, people who called themselves "contactees" described tall, fair-haired, blue-eyed visitors in close-fitting one-piece suits. In the stories they came from Venus, later from the Pleiades star cluster, spoke mind to mind and warned people about atomic weapons. Nobody has ever shown they exist. Here they keep watch on the ring in pairs. Stay near them and they mend your wounds. They never strike back: hit one and it throws up a shield, vanishes in a flash and lifts you off your feet with a thought.',
+    meet: 'Nordics: tall, fair-haired visitors from 1950s UFO stories, said to come from the Pleiades. Stay close and they heal you.',
+    drops: [[B.CRYSTAL, 2, 0.8], [IT.DIAMOND, 1, 0.25]] },
   velorum: { name: 'Skyray', n: 6, hp: 12, w: 2.2, h: 0.5, about: 'Manta-winged gliders that circle high over the islands and dive at you. Step aside at the last moment.', drops: [[B.CRYSTAL, 1, 0.5], [IT.STRING, 2, 0.5]] },
 };
+
+// What they say. Nordic lines echo the themes of 1950s contactee stories; Anunnaki lines the Mesopotamian myths.
+const NORDIC_LINES = [
+  'A calm voice in your head: "We come from the Pleiades, the Seven Sisters. We only watch."',
+  'A calm voice in your head: "Your people learned to split the atom. Be careful with that fire."',
+  'A calm voice in your head: "Look after your own world, traveller. It is rarer than you think."',
+  'A calm voice in your head: "Rest here a while. We will mend you."',
+];
+const ANUNNAKI_LINES = [
+  'The Anunnaki looks down at you. In the old stories, people were made to take over the gods\' hard work.',
+  'It points at the ground, then at you. The digging, it seems, is your job.',
+  'Its eyes are white shell and blue lapis, like the inlaid eyes of statues from Sumerian temples.',
+];
+const DECREE_LINES = ['The Anunnaki decree your fate! Move off the golden ring!', 'The council fixes its gaze on you. Gold light gathers at your feet. Move!'];
 
 // ---------- building blocks for the models ----------
 // Parts are boxes, balls, cylinders and cones. Each joint's parts are merged into one mesh per look (plain,
@@ -30,9 +55,40 @@ function mat(c, e = 0, op = 1) {
   return MATS.get(k);
 }
 function glowMat(c) { const k = 'glow|' + c; if (!MATS.has(k)) MATS.set(k, new THREE.MeshBasicMaterial({ color: c })); return MATS.get(k); }
+// Small pixel textures (32x32, near white so the part's colour shows through), drawn once on first use.
+const TEX = {}, TEXDRAW = {
+  wool(px) { // kaunakes: the tufted, flounced wool of Sumerian robes, rows of hanging locks
+    for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) { const r = y % 8, col = (x + (Math.floor(y / 8) % 2) * 2) % 4; px(x, y, 0.8 + (col === 0 ? -0.22 : 0) + (r > 5 ? -0.18 : r < 2 ? 0.12 : 0) + Math.random() * 0.06); }
+  },
+  beard(px) { // rows of tight ringlets
+    for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) { const cx = (x % 6) - 2.5 + (Math.floor(y / 5) % 2) * 3, cy = (y % 5) - 2; const d = Math.hypot(((cx % 6) + 6) % 6 - 2.5, cy); px(x, y, d < 1.6 ? 1 : d < 2.4 ? 0.55 : 0.7); }
+  },
+  gold(px) { // beaten gold with engraved bands and highlights
+    for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) px(x, y, (y % 8 === 0 ? 0.62 : 0.9) + ((x + y) % 11 === 0 ? 0.1 : 0) + Math.random() * 0.08);
+  },
+  skin(px) { for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) px(x, y, 0.93 + Math.random() * 0.07); },
+  suit(px) { // a smooth one-piece suit: soft vertical sheen and fine seams
+    for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) px(x, y, 0.84 + Math.sin(x / 32 * Math.PI * 2) * 0.08 + (x % 16 === 0 ? -0.18 : 0) + (y % 16 === 8 && x % 2 ? -0.05 : 0) + Math.random() * 0.03);
+  },
+  hair(px) { // long, fine strands
+    const off = Array.from({ length: 32 }, () => Math.random()); for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) px(x, y, 0.72 + off[x] * 0.24 + Math.sin((y + off[x] * 9) / 3) * 0.04);
+  },
+  chitin(px) { // pitted, mottled armour plate with growth lines
+    for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) { const n = Math.random(); px(x, y, (y % 10 === 0 ? 0.6 : 0.82) + (n > 0.93 ? -0.3 : n < 0.05 ? 0.15 : 0) + Math.sin(x * 0.7 + y * 0.3) * 0.04); }
+  },
+};
+function tex(name) {
+  if (TEX[name]) return TEX[name];
+  const cv = document.createElement('canvas'); cv.width = cv.height = 32; const c2 = cv.getContext('2d'), im = c2.createImageData(32, 32);
+  TEXDRAW[name]((x, y, v) => { const i = (y * 32 + x) * 4, b = Math.max(0, Math.min(255, v * 255)); im.data[i] = im.data[i + 1] = im.data[i + 2] = b; im.data[i + 3] = 255; });
+  c2.putImageData(im, 0, 0); const t = new THREE.CanvasTexture(cv); t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  if ('colorSpace' in t) t.colorSpace = THREE.SRGBColorSpace;
+  return (TEX[name] = t);
+}
 const KMATS = new Map();
 function kindMat(kind) {
   if (!KMATS.has(kind)) KMATS.set(kind, kind === 'g' ? new THREE.MeshBasicMaterial({ vertexColors: true })
+    : kind[0] === 'x' ? new THREE.MeshLambertMaterial({ vertexColors: true, map: tex(kind.slice(1)) })
     : kind === 'p' ? new THREE.MeshLambertMaterial({ vertexColors: true })
     : new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: +kind.slice(1), depthWrite: false }));
   return KMATS.get(kind);
@@ -43,7 +99,7 @@ function box(par, w, h, d, c, x, y, z, o = {}) {
     const m = new THREE.Mesh(SHAPES[g], o.e ? glowMat(c) : mat(c, 0, o.op || 1)); m.scale.set(w, h, d); m.position.set(x, y, z);
     m.rotation.set(o.rx || 0, o.ry || 0, o.rz || 0); par.add(m); return m;
   }
-  (par.userData.parts || (par.userData.parts = [])).push({ g, w, h, d, c, x, y, z, rx: o.rx || 0, ry: o.ry || 0, rz: o.rz || 0, kind: o.e ? 'g' : o.op ? 't' + o.op : 'p' });
+  (par.userData.parts || (par.userData.parts = [])).push({ g, w, h, d, c, x, y, z, rx: o.rx || 0, ry: o.ry || 0, rz: o.rz || 0, kind: o.e ? 'g' : o.op ? 't' + o.op : o.tx ? 'x' + o.tx : 'p' });
   return null;
 }
 const ball = (par, w, h, d, c, x, y, z, o = {}) => box(par, w, h, d, c, x, y, z, { ...o, g: 'sph' });
@@ -55,8 +111,9 @@ function bake(root) {
     const by = {}; for (const p of node.userData.parts) (by[p.kind] || (by[p.kind] = [])).push(p);
     for (const [kind, parts] of Object.entries(by)) {
       let n = 0; for (const p of parts) n += SHAPES[p.g].attributes.position.count;
-      const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3); let o = 0;
+      const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3), uv = kind[0] === 'x' ? new Float32Array(n * 2) : null; let o = 0;
       for (const p of parts) {
+        if (uv) { const gu = SHAPES[p.g].attributes.uv, k = Math.max(p.w, p.h, p.d) * 2.5; for (let i = 0; i < gu.count; i++) { uv[(o + i) * 2] = gu.getX(i) * k; uv[(o + i) * 2 + 1] = gu.getY(i) * k; } }
         const G = SHAPES[p.g], gp = G.attributes.position, gn = G.attributes.normal;
         _M.compose(_V.set(p.x, p.y, p.z), _Q.setFromEuler(_E.set(p.rx, p.ry, p.rz)), _S.set(p.w, p.h, p.d)); _N.getNormalMatrix(_M); _C.setHex(p.c);
         for (let i = 0; i < gp.count; i++, o++) {
@@ -65,7 +122,7 @@ function bake(root) {
           col[o * 3] = _C.r; col[o * 3 + 1] = _C.g; col[o * 3 + 2] = _C.b;
         }
       }
-      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); if (uv) geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
       geo.userData.baked = true; node.add(new THREE.Mesh(geo, kindMat(kind)));
     }
     delete node.userData.parts;
@@ -295,6 +352,105 @@ const BUILD = {
     for (const s of [-1, 1]) box(P.tail, 0.03, 0.03, 0.14, C2, s * 0.06, 0.02, -0.5, { ry: s * 0.6 });
     P.tail2 = piv(P.tail, 0, 0, -0.7); box(P.tail2, 0.05, 0.05, 0.7, C3, 0, 0, -0.35); ball(P.tail2, 0.1, 0.1, 0.14, GL, 0, 0, -0.72, { e: 1 });
   },
+  kessa(g, P) { // Anunnaki, drawn the way Sumerian and Akkadian art shows a god: tall and broad, a cap with stacked pairs of horns (the mark of divinity), a long squared beard in rows of ringlets, big inlaid eyes of shell and lapis, a tiered flounced wool robe over the left shoulder (right shoulder bare), the rod-and-ring in the right hand and the melam, a god's dazzling radiance, behind the head
+    const SK = 0xc08a5a, SKD = 0x9a6a40, BD = 0x241a2c, R1 = 0xf0e4c8, R2 = 0xd4c09a, GD = 0xffcc40, LP = 0x2a4ab8, HN = 0xeadcb4, W = { tx: 'wool' }, S = { tx: 'skin' }, G = { tx: 'gold' };
+    P.feet = [];
+    for (const s of [-1, 1]) { const f = piv(g, s * 0.17, 0, 0.1); box(f, 0.19, 0.1, 0.36, SKD, 0, 0.05, 0.1, S); box(f, 0.21, 0.03, 0.38, 0x6a4a2a, 0, 0.012, 0.1); P.feet.push(f); }
+    P.robe = piv(g, 0, 1.15, 0);
+    for (let k = 0; k < 5; k++) { // five flounces widening to the hem, each with a fringe of wool locks
+      const y = -0.2 - k * 0.2, r = 0.36 + k * 0.045, c = k % 2 ? R2 : R1;
+      box(P.robe, r * 2, 0.21, r * 1.5, c, 0, y, 0, { g: 'cyl', ...W });
+      for (let j = 0; j < 12; j++) { const a = j / 12 * PI * 2; box(P.robe, 0.07, 0.09, 0.04, c === R1 ? R2 : R1, Math.sin(a) * r, y - 0.1, Math.cos(a) * r * 0.75, { ry: a, ...W }); }
+    }
+    P.body = piv(g, 0, 1.15, 0);
+    box(P.body, 0.7, 0.8, 0.42, R1, 0.03, 0.4, 0, W); // robe body
+    box(P.body, 0.3, 0.46, 0.38, SK, -0.22, 0.58, 0.03, S); // bare right shoulder and chest
+    box(P.body, 0.14, 1.0, 0.46, R2, 0.02, 0.42, 0, { rz: -0.62, ...W }); // the robe's edge, slung over the left shoulder
+    box(P.body, 0.74, 0.1, 0.46, GD, 0, 0.04, 0, G); // belt
+    for (let j = 0; j < 7; j++) { const a = (j - 3) * 0.28; ball(P.body, 0.07, 0.07, 0.07, j % 2 ? GD : LP, Math.sin(a) * 0.2, 0.74 - Math.cos(a) * 0.1, 0.22); } // lapis and gold collar beads
+    box(P.body, 0.18, 0.12, 0.18, SK, 0, 0.84, 0.01, S);
+    P.head = piv(P.body, 0, 0.88, 0.02);
+    box(P.head, 0.38, 0.44, 0.36, SK, 0, 0.2, 0, S);
+    box(P.head, 0.1, 0.15, 0.09, SKD, 0, 0.17, 0.2, S); // strong nose
+    P.lids = [];
+    for (const s of [-1, 1]) {
+      box(P.head, 0.13, 0.08, 0.03, 0xf8f4ea, s * 0.095, 0.27, 0.18); box(P.head, 0.065, 0.075, 0.03, 0x14204a, s * 0.095, 0.27, 0.19); // shell whites, lapis pupils
+      box(P.head, 0.17, 0.035, 0.03, BD, s * 0.1, 0.335, 0.185, { rz: -s * 0.18 }); // bold brows
+      const l = piv(P.head, s * 0.095, 0.31, 0.198); box(l, 0.14, 0.09, 0.02, SK, 0, -0.045, 0, S); P.lids.push(l);
+    }
+    box(P.head, 0.42, 0.56, 0.16, BD, 0, -0.12, 0.15, { tx: 'beard' }); box(P.head, 0.3, 0.06, 0.06, BD, 0, 0.11, 0.22, { tx: 'beard' }); // the squared beard and moustache
+    box(P.head, 0.36, 0.06, 0.17, 0x3a2e48, 0, -0.42, 0.15); // the beard's squared-off end
+    box(P.head, 0.42, 0.5, 0.16, BD, 0, 0.06, -0.18, { tx: 'beard' }); ball(P.head, 0.24, 0.2, 0.18, BD, 0, 0.0, -0.28, { tx: 'beard' }); // hair and the bun at the nape
+    P.crown = piv(P.head, 0, 0.42, 0);
+    box(P.crown, 0.42, 0.46, 0.42, 0xd8a840, 0, 0.21, 0, { g: 'cyl', ...G });
+    for (let k = 0; k < 4; k++) for (const s of [-1, 1]) { // four pairs of horns wrapping round the cap, front to back
+      const y = 0.05 + k * 0.11; box(P.crown, 0.22, 0.05, 0.05, HN, s * 0.12, y, 0.17, { ry: s * 0.55 }); box(P.crown, 0.12, 0.05, 0.05, HN, s * 0.23, y + 0.035, 0.05, { ry: s * 1.4, rz: s * 0.45 });
+    }
+    ball(P.crown, 0.13, 0.13, 0.13, GD, 0, 0.5, 0, G);
+    P.melam = piv(P.head, 0, 0.32, -0.34);
+    for (let j = 0; j < 16; j++) { const a = j / 16 * PI * 2; box(P.melam, 0.09, 0.09, 0.03, j % 2 ? 0xffe890 : 0xfff6c8, Math.cos(a) * 0.55, Math.sin(a) * 0.55, 0, { e: 1, rz: a }); }
+    P.arms = [];
+    for (const s of [-1, 1]) {
+      const sh = piv(P.body, s * 0.43, 0.68, 0); box(sh, 0.2, 0.42, 0.22, s < 0 ? SK : R1, 0, -0.18, 0, s < 0 ? S : W);
+      const el = piv(sh, 0, -0.38, 0); box(el, 0.16, 0.36, 0.17, SK, 0, -0.16, 0, S); box(el, 0.18, 0.07, 0.19, GD, 0, -0.3, 0, G); ball(el, 0.17, 0.15, 0.17, SK, 0, -0.39, 0.02, S);
+      P.arms.push({ sh, el, s });
+    }
+    const rod = piv(P.arms[0].el, 0, -0.42, 0.06); // the rod-and-ring: a measuring rod and a coiled rope ring, the symbol of a god's authority
+    box(rod, 0.05, 0.5, 0.05, GD, 0, 0.02, 0.06, G);
+    for (let j = 0; j < 12; j++) { const a = j / 12 * PI * 2; box(rod, 0.05, 0.07, 0.05, GD, 0, 0.02 + Math.sin(a) * 0.16, 0.24 + Math.cos(a) * 0.16, { rx: -a, ...G }); }
+  },
+  tumble(g, P) { // Tumblebug: a frost-crusted pill bug the size of a sheep. Seven armour plates that roll it into a near-perfect boulder, a small head with long feelers, and a fringe of legs underneath
+    const PL = 0x8e847a, PD = 0x605852, FR = 0xe2f4ff, LG = 0x3e3834, EY = 0xff9a3a, C = { tx: 'chitin' };
+    P.roll = piv(g, 0, 0.46, 0); P.segs = [];
+    for (let i = 0; i < 7; i++) {
+      const sg = piv(P.roll, 0, 0, 0), w = 0.96 - Math.abs(i - 3) * 0.08;
+      box(sg, w, 0.13, 0.31, i % 2 ? PL : PD, 0, 0.42, 0, C); box(sg, w + 0.05, 0.07, 0.07, PD, 0, 0.38, -0.14, C); // plate and its overlapping rim
+      for (const s of [-1, 1]) box(sg, 0.07, 0.11, 0.07, PD, s * w * 0.36, 0.5, 0, C); // ridge knobs
+      for (let j = 0; j < 3; j++) if ((i * 5 + j * 3) % 4 === 0) box(sg, 0.16, 0.035, 0.15, FR, (j - 1) * 0.28, 0.49, 0.02); // frost patches
+      P.segs.push(sg);
+    }
+    P.headP = piv(P.segs[0], 0, 0.3, 0.17);
+    ball(P.headP, 0.38, 0.24, 0.24, PD, 0, 0, 0.02, C);
+    for (const s of [-1, 1]) { ball(P.headP, 0.08, 0.08, 0.06, EY, s * 0.11, 0.03, 0.12, { e: 1 }); box(P.headP, 0.05, 0.04, 0.05, LG, s * 0.06, -0.08, 0.13); }
+    P.feel = [];
+    for (const s of [-1, 1]) { const f = piv(P.headP, s * 0.08, 0.06, 0.12); box(f, 0.035, 0.035, 0.42, LG, 0, 0, 0.2); box(f, 0.03, 0.03, 0.2, LG, 0, 0.06, 0.48, { rx: -0.4 }); P.feel.push(f); }
+    for (const s of [-1, 1]) box(P.segs[6], 0.08, 0.05, 0.2, PD, s * 0.15, 0.32, -0.2, { ry: s * 0.3 }); // the little tail forks
+    P.legs = [];
+    for (let k = 0; k < 6; k++) for (const s of [-1, 1]) { const L = piv(g, s * 0.28, 0.24, 0.3 - k * 0.12); box(L, 0.24, 0.045, 0.045, LG, s * 0.1, -0.07, 0, { rz: s * 0.65 }); P.legs.push({ p: L, k }); }
+  },
+  halo(g, P) { // Nordic, the way 1950s UFO 'contactees' described them: tall, slim and human-looking, fair skin, long pale-blond hair, blue eyes, a close-fitting one-piece suit with a broad belt and soft boots
+    const SU = 0xe2e6ee, SD = 0xa8b2c6, SK = 0xf3dccb, HR = 0xf6e6a6, HD = 0xd8c07a, EY = 0x3a8ae8, GL = 0x9ad8ff, U = { tx: 'suit' }, S = { tx: 'skin' }, H = { tx: 'hair' };
+    P.legs = [];
+    for (const s of [-1, 1]) {
+      const hip = piv(g, s * 0.11, 1.02, 0); box(hip, 0.16, 0.52, 0.18, SU, 0, -0.26, 0, U);
+      const kn = piv(hip, 0, -0.52, 0); box(kn, 0.14, 0.4, 0.16, SU, 0, -0.2, 0, U); box(kn, 0.16, 0.13, 0.18, SD, 0, -0.38, 0, U); box(kn, 0.16, 0.07, 0.28, SD, 0, -0.465, 0.05, U);
+      P.legs.push({ hip, kn });
+    }
+    P.body = piv(g, 0, 1.02, 0);
+    box(P.body, 0.42, 0.72, 0.24, SU, 0, 0.38, 0, U); box(P.body, 0.3, 0.2, 0.22, SU, 0, -0.02, 0, U);
+    box(P.body, 0.02, 0.6, 0.02, SD, 0, 0.42, 0.125); // the suit's front seam
+    box(P.body, 0.46, 0.1, 0.28, SD, 0, 0.06, 0, U); // broad belt
+    P.glow = piv(P.body, 0, 0.06, 0.145); box(P.glow, 0.1, 0.07, 0.02, GL, 0, 0, 0, { e: 1 });
+    box(P.body, 0.36, 0.06, 0.26, SD, 0, 0.74, 0, U); box(P.body, 0.12, 0.1, 0.12, SK, 0, 0.8, 0, S);
+    P.head = piv(P.body, 0, 0.84, 0.01);
+    box(P.head, 0.27, 0.35, 0.28, SK, 0, 0.17, 0, S);
+    box(P.head, 0.05, 0.08, 0.05, 0xe6c8b6, 0, 0.15, 0.15, S); box(P.head, 0.09, 0.02, 0.02, 0xc08a80, 0, 0.07, 0.145);
+    P.lids = [];
+    for (const s of [-1, 1]) {
+      box(P.head, 0.07, 0.045, 0.02, 0xffffff, s * 0.065, 0.21, 0.142); box(P.head, 0.035, 0.042, 0.02, EY, s * 0.065, 0.21, 0.148); box(P.head, 0.08, 0.015, 0.02, HD, s * 0.065, 0.25, 0.142);
+      const l = piv(P.head, s * 0.065, 0.235, 0.153); box(l, 0.075, 0.05, 0.01, SK, 0, -0.025, 0); P.lids.push(l);
+    }
+    box(P.head, 0.31, 0.08, 0.31, HR, 0, 0.37, -0.005, H); box(P.head, 0.3, 0.06, 0.06, HR, 0.03, 0.32, 0.13, { rz: -0.1, ...H }); // hair on top and a side-swept fringe
+    for (const s of [-1, 1]) box(P.head, 0.05, 0.44, 0.24, HR, s * 0.16, 0.12, -0.03, H);
+    P.hair = piv(P.head, 0, 0.37, -0.14); box(P.hair, 0.32, 0.64, 0.07, HR, 0, -0.31, 0, H); box(P.hair, 0.26, 0.06, 0.06, HD, 0, -0.62, 0.01, H); // long hair, past the shoulders
+    P.arms = [];
+    for (const s of [-1, 1]) {
+      const sh = piv(P.body, s * 0.27, 0.68, 0); box(sh, 0.12, 0.4, 0.13, SU, 0, -0.18, 0, U);
+      const el = piv(sh, 0, -0.38, 0); box(el, 0.11, 0.34, 0.12, SU, 0, -0.16, 0, U); box(el, 0.12, 0.04, 0.13, SD, 0, -0.31, 0); ball(el, 0.1, 0.12, 0.1, SK, 0, -0.38, 0, S);
+      P.arms.push({ sh, el });
+    }
+    P.shield = piv(g, 0, 1.1, 0); ball(P.shield, 1.3, 2.5, 1.3, GL, 0, 0, 0, { op: 0.28 });
+  },
 };
 
 // The tick runs these each frame (this = the Xenos); m.spd is how fast it's moving (blocks/s), m.anim its clock.
@@ -384,6 +540,42 @@ const ANIM = {
     P.tail.rotation.y = Math.sin(m.anim * 2) * 0.3; P.tail2.rotation.y = Math.sin(m.anim * 2 - 1) * 0.45; P.tail.rotation.x = dive ? 0.2 : -Math.sin(m.flap) * 0.08;
     P.body.rotation.x = dive ? 0.5 : climb ? -0.4 : 0; P.body.rotation.z = -Math.sin(m.ang || 0) * 0.15;
   },
+  kessa(m, dt, p) {
+    const P = m.P, dec = m.state === 'decree' ? ease(clamp(1 - m.t / 1.3, 0, 1)) : 0, gaze = m.state === 'gaze', sp = Math.min(1, m.spd / 1.2), k = Math.min(1, dt * 6);
+    m.gait = (m.gait || 0) + dt * (1 + m.spd * 3.2);
+    P.feet.forEach((f, i) => { f.position.z = 0.1 + Math.sin(m.gait + i * PI) * 0.14 * sp; f.position.y = Math.max(0, Math.cos(m.gait + i * PI)) * 0.05 * sp; });
+    P.robe.rotation.z = Math.sin(m.gait) * 0.03 * sp; P.body.rotation.z = Math.sin(m.gait) * 0.025 * sp; P.body.position.y = 1.15 + Math.abs(Math.sin(m.gait)) * 0.03 * sp;
+    const [R, L] = P.arms;
+    R.sh.rotation.x += ((dec ? -2.7 * dec : -0.4 + Math.sin(m.anim * 0.8) * 0.04) - R.sh.rotation.x) * k; R.el.rotation.x = dec ? 0 : -0.55;
+    const gest = gaze ? -1.3 : Math.max(0, Math.sin(m.anim * 0.5 + m.home.x)) * -0.9; // talking with its hands in council
+    L.sh.rotation.x += ((dec ? -2.2 * dec : gest) - L.sh.rotation.x) * k; L.el.rotation.x = dec ? -0.2 : -0.6; L.sh.rotation.z = 0.08;
+    const look = gaze || dec ? clamp(wrapA(Math.atan2(p.pos.x - m.pos.x, p.pos.z - m.pos.z) - m.yaw), -0.6, 0.6) : Math.sin(m.anim * 0.4) * 0.3;
+    P.head.rotation.y += (look - P.head.rotation.y) * k; P.head.rotation.x += ((gaze ? 0.2 : 0) - P.head.rotation.x) * k; // looks down at you
+    P.melam.rotation.z += dt * (0.3 + dec * 5); P.melam.scale.setScalar(1 + dec * 0.7 + Math.sin(m.anim * 2) * 0.04 + (m.angry > 0 ? 0.15 : 0));
+  },
+  tumble(m, dt) {
+    const P = m.P, want = m.state === 'rock' || m.state === 'roll' || m.state === 'aim' ? 1 : 0;
+    m.curl = m.curl == null ? want : m.curl + (want - m.curl) * Math.min(1, dt * (want ? 7 : 2.5));
+    const c = m.curl, spread = 0.3 + c * 0.6, wk = Math.min(1, m.spd / 1.3), dz = m.state === 'dizzy';
+    P.segs.forEach((sg, i) => { sg.rotation.x = (3 - i) * spread; });
+    P.roll.position.y = 0.2 + c * 0.26;
+    if (m.state === 'roll') P.roll.rotation.x += m.spd * dt / 0.48; else P.roll.rotation.x = wrapA(P.roll.rotation.x) * Math.pow(0.01, dt);
+    P.roll.rotation.z = dz ? Math.sin(m.anim * 9) * 0.12 : 0;
+    P.legs.forEach(L => { L.p.scale.setScalar(Math.max(0.01, 1 - c)); L.p.rotation.x = Math.sin(m.anim * 14 + L.k * 0.9) * 0.5 * wk; });
+    P.feel.forEach((f, i) => { f.rotation.x = -0.5 + Math.sin(m.anim * 4 + i * 2) * 0.3; f.rotation.y = (i ? 1 : -1) * (0.35 + (dz ? Math.sin(m.anim * 12) * 0.4 : 0)); });
+    P.roll.scale.setScalar(m.state === 'rock' ? 1 + Math.sin(m.anim * 1.2) * 0.012 : 1);
+  },
+  halo(m, dt, p) {
+    const P = m.P, sp = Math.min(1, m.spd / 1.5), lift = m.state === 'lift' ? 1 : 0, k = Math.min(1, dt * 6);
+    m.gait = (m.gait || 0) + dt * (1 + m.spd * 3.5);
+    P.legs.forEach((L, i) => { const ph = m.gait + i * PI; L.hip.rotation.x = Math.sin(ph) * 0.45 * sp; L.kn.rotation.x = Math.max(0, -Math.sin(ph)) * 0.6 * sp; });
+    P.arms.forEach((a, i) => { const sw = -Math.sin(m.gait + i * PI) * 0.35 * sp; a.sh.rotation.x += ((i === 0 && lift ? -1.6 : sw) - a.sh.rotation.x) * k; a.el.rotation.x = i === 0 && lift ? 0 : -0.2; a.sh.rotation.z = (i ? -1 : 1) * 0.06; });
+    const near = Math.hypot(p.pos.x - m.pos.x, p.pos.z - m.pos.z) < 10, look = clamp(wrapA(Math.atan2(p.pos.x - m.pos.x, p.pos.z - m.pos.z) - m.yaw), -0.9, 0.9);
+    P.head.rotation.y += ((near ? look : Math.sin(m.anim * 0.5) * 0.4) - P.head.rotation.y) * k; P.head.rotation.z = near ? Math.sin(m.anim * 0.7) * 0.08 : 0; // a curious tilt
+    P.hair.rotation.x = 0.05 + Math.sin(m.anim * 1.3) * 0.04 + sp * 0.12;
+    P.glow.scale.setScalar(1 + Math.sin(m.anim * 2.4) * 0.2);
+    P.shield.visible = m.shieldT > 0; if (P.shield.visible) P.shield.scale.setScalar(1 + Math.sin(m.anim * 20) * 0.03);
+  },
 };
 
 export class Xenos {
@@ -407,8 +599,10 @@ export class Xenos {
   }
   spawnOne(p) {
     const dim = this.dim, S = SPECIES[dim], w = this.ctx.world();
+    // Anunnaki gather in one council; Nordics walk in pairs.
+    const alive = this.list.filter(o => o.deadT < 0), anchor = dim === 'kessa' ? alive[0] : dim === 'halo' && alive.length % 2 ? alive[alive.length - 1] : null;
     for (let k = 0; k < 8; k++) {
-      const a = Math.random() * Math.PI * 2, d = rnd(20, 56), x = p.pos.x + Math.cos(a) * d, z = p.pos.z + Math.sin(a) * d;
+      const a = Math.random() * Math.PI * 2, d = anchor ? rnd(2.5, 5) : rnd(20, 56), x = (anchor ? anchor.pos.x : p.pos.x) + Math.cos(a) * d, z = (anchor ? anchor.pos.z : p.pos.z) + Math.sin(a) * d;
       if (Math.hypot(x, z) < 16 || !w.isLoaded(x, z)) continue;
       if (dim === 'ember' && !emberPool(w, Math.floor(x), Math.floor(z))) continue;
       let y = w.heightAt(Math.floor(x), Math.floor(z)) + 1;
@@ -416,13 +610,17 @@ export class Xenos {
       else if (dim === 'ember') y = POOL_Y + 0.8;
       else if (dim === 'amora' && y <= 33) continue; // not out at sea
       const g = new THREE.Group(), parts = {}; BUILD[dim](g, parts); bake(g);
-      if (dim === 'rick') g.scale.setScalar(rnd(0.85, 1.15));
+      // Each one has its own build: [shortest, tallest, slimmest, broadest].
+      const bd = S.build || (dim === 'rick' ? [0.85, 1.15] : [0.94, 1.06]), bh = rnd(bd[0], bd[1]), bw = bd[2] ? rnd(bd[2], bd[3]) : bh;
       const m = { xeno: true, dim, name: S.name, type: 'xeno', info: { hp: S.hp, hostile: true, name: S.name, w: S.w, h: S.h }, hp: S.hp, maxHp: S.hp, h: S.h,
         pos: new THREE.Vector3(x, y, z), vel: new THREE.Vector3(), knock: new THREE.Vector3(), yaw: Math.random() * 6.28, deadT: -1, state: 'idle', t: rnd(0.5, 2), atk: rnd(1, 3),
-        group: g, P: parts, anim: Math.random() * 10, spd: 0, blinkT: rnd(1, 4), squash: 0, angry: 0, home: new THREE.Vector3(x, y, z), onGround: true };
+        group: g, P: parts, bw, bh, anim: Math.random() * 10, spd: 0, blinkT: rnd(1, 4), squash: 0, angry: 0, home: new THREE.Vector3(x, y, z), onGround: true };
       if (dim === 'rubra') m.state = 'buried';
       if (dim === 'verdant') m.state = 'disguised';
       if (dim === 'velorum') { m.ang = Math.random() * 6.28; m.circR = rnd(7, 13); }
+      if (dim === 'tumble') { m.state = 'rock'; m.t = rnd(3, 8); }
+      if (dim === 'halo') { m.healT = 2; m.shieldT = 0; m.tpT = 0; }
+      if (anchor && dim === 'kessa') m.home.copy(anchor.home);
       this.scene.add(g); this.list.push(m);
       // Scrapmites come in gangs.
       if (dim === 'rick' && !p._gang && this.list.length < S.n) { p._gang = true; this.spawnOne(p); this.spawnOne(p); p._gang = false; }
@@ -461,7 +659,8 @@ export class Xenos {
       m.blinkT -= dt; if (m.blinkT <= 0) m.blinkT = rnd(2, 5);
       for (const l of m.P.lids || []) l.scale.y = m.blinkT < 0.13 ? 1 : 0.12;
       m.group.position.copy(m.pos); m.group.rotation.y = m.yaw;
-      const sq = m.squash; m.group.scale.set(1 + sq * 0.25, 1 - sq * 0.3, 1 + sq * 0.25);
+      const sq = m.squash; m.group.scale.set((1 + sq * 0.25) * m.bw, (1 - sq * 0.3) * m.bh, (1 + sq * 0.25) * m.bw);
+      if (S.meet && dist < 12 && playing) this.meet(dim, S.meet);
     }
     this.updateShots(dt, p, playing);
     this.updateClouds(dt, p, playing);
@@ -670,6 +869,103 @@ export class Xenos {
     if (dist < 18 && m.atk <= 0 && p.pos.y < m.pos.y) { m.state = 'dive'; m.t = 2.6; this.ctx.tone(700, 0.3, 'sine', 0.03); }
   }
 
+  // Lines said once per creature type, or no more often than every few seconds.
+  meet(dim, text) { const F = this.ctx.flags && this.ctx.flags(); if (!F || F['meet_' + dim]) return; F['meet_' + dim] = 1; this.ctx.toast(text); }
+  say(text, cool) { const now = performance.now(); if (now < (this.sayT || 0)) return; this.sayT = now + cool * 1000; this.ctx.toast(text); }
+
+  // ---------- Anunnaki: a council of gods; they watch you, and if you strike one, the council decrees your fate ----------
+  ai_kessa(m, dt, p, dist, dx, dz) {
+    const gy = this.ground(m.pos.x, m.pos.z, m.pos.y + 1); m.pos.y += (gy - m.pos.y) * Math.min(1, dt * 8);
+    if (m.state === 'decree') {
+      this.face(m, p.pos.x, p.pos.z, dt, 4); const mk = m.mark, fx = this.ctx.fx;
+      if ((m.ringT = (m.ringT || 0) - dt) <= 0) { m.ringT = 0.22; fx.ring(mk.x, mk.y + 0.1, mk.z, [1, 0.8, 0.25], 2.4 * (0.6 + 0.4 * m.t / 1.3), 0.3); }
+      if (m.t <= 0) {
+        fx.beam(new THREE.Vector3(mk.x, mk.y + 16, mk.z), new THREE.Vector3(mk.x, mk.y, mk.z), [1, 0.85, 0.3], 0.4, 0.35);
+        fx.burst(mk.x, mk.y + 0.3, mk.z, [[1, 0.85, 0.3], [1, 1, 0.8]], 26, 5, { grav: 3, life: 0.7 }); fx.ring(mk.x, mk.y + 0.1, mk.z, [1, 0.9, 0.4], 3.2, 0.4);
+        this.ctx.tone(90, 0.4, 'sawtooth', 0.06);
+        if (Math.hypot(p.pos.x - mk.x, p.pos.z - mk.z) < 2.3 && Math.abs(p.pos.y - mk.y) < 3) this.hurtP(4, { pos: mk }, 9);
+        m.state = 'idle'; m.atk = rnd(3, 4.5);
+      }
+      return;
+    }
+    if (m.angry > 0 && dist < 32) {
+      this.face(m, p.pos.x, p.pos.z, dt, 3); if (dist > 11) this.walk(m, dt, 1.5);
+      if (m.atk <= 0) {
+        m.state = 'decree'; m.t = 1.3; m.ringT = 0; m.mark = new THREE.Vector3(p.pos.x, this.ground(p.pos.x, p.pos.z, p.pos.y + 1), p.pos.z);
+        this.ctx.tone(220, 1.2, 'sine', 0.03); this.say(pick(DECREE_LINES), 9);
+      }
+      return;
+    }
+    if (dist < 7) { m.state = 'gaze'; this.face(m, p.pos.x, p.pos.z, dt, 2); this.say(pick(ANUNNAKI_LINES), 35); return; }
+    m.state = 'idle'; this.wander(m, dt, 0.8);
+  }
+
+  // ---------- Tumblebug: sits curled up like a boulder, grazes frost, and bowls itself at you ----------
+  ai_tumble(m, dt, p, dist, dx, dz) {
+    const fx = this.ctx.fx;
+    if (m.state === 'roll') {
+      const sp = 9.5, nx = m.pos.x + Math.sin(m.rollYaw) * sp * dt, nz = m.pos.z + Math.cos(m.rollYaw) * sp * dt, gy = this.ground(nx, nz, m.pos.y);
+      if (gy - m.pos.y > 1.15) { // smacked into a wall: dazed
+        m.state = 'dizzy'; m.t = 2.6; m.squash = 1; fx.burst(m.pos.x, m.pos.y + 0.5, m.pos.z, [0.7, 0.68, 0.64], 14, 3, { grav: 4, glow: false, life: 0.6 }); this.ctx.tone(70, 0.25, 'square', 0.06); return;
+      }
+      m.pos.x = nx; m.pos.z = nz; m.yaw = m.rollYaw;
+      if (gy > m.pos.y) { m.pos.y = gy; if (m.onGround) { m.vel.y = 3.5; m.onGround = false; } } // bumps fling it into a hop
+      this.fall(m, dt);
+      if (!m.hitP && Math.hypot(p.pos.x - m.pos.x, p.pos.z - m.pos.z) < 1.3 && Math.abs(p.pos.y - m.pos.y) < 1.6) { m.hitP = true; this.hurtP(3, m, 11); this.ctx.tone(110, 0.15, 'square', 0.06); }
+      if (m.onGround && Math.random() < dt * 20) fx.emit({ x: m.pos.x + rnd(-0.4, 0.4), y: m.pos.y + 0.1, z: m.pos.z + rnd(-0.4, 0.4), vx: rnd(-1, 1), vy: rnd(0.5, 1.5), vz: rnd(-1, 1), life: 0.6, color: [0.6, 0.57, 0.53], grav: 1, drag: 1.5, glow: false, size: 0.12 });
+      if (m.t <= 0) { m.state = 'graze'; m.t = rnd(2, 4); m.atk = rnd(2.5, 4); }
+      return;
+    }
+    this.fall(m, dt);
+    if (m.state === 'dizzy') {
+      if (Math.random() < dt * 6) { const a = m.anim * 5; fx.emit({ x: m.pos.x + Math.cos(a) * 0.5, y: m.pos.y + 1.1, z: m.pos.z + Math.sin(a) * 0.5, vx: 0, vy: 0.3, vz: 0, life: 0.5, color: [1, 0.95, 0.4], grav: 0, drag: 1, glow: true, size: 0.12 }); }
+      if (m.t <= 0) { m.state = 'graze'; m.t = 3; m.atk = rnd(1.5, 3); }
+      return;
+    }
+    if (m.state === 'aim') { this.face(m, p.pos.x, p.pos.z, dt, 8); if (m.t <= 0) { m.state = 'roll'; m.t = 2.4; m.rollYaw = m.yaw; m.hitP = false; this.ctx.tone(160, 0.3, 'sawtooth', 0.04); } return; }
+    if (m.state === 'rock') { if (dist < 6.5 || m.angry) { m.state = 'aim'; m.t = 0.55; this.ctx.tone(300, 0.1, 'triangle', 0.04); } else if (m.t <= 0) { m.state = 'graze'; m.t = rnd(4, 8); } return; }
+    if ((dist < 12 || (m.angry && dist < 20)) && m.atk <= 0) { m.state = 'aim'; m.t = 0.55; return; }
+    if (m.t <= 0 && Math.random() < 0.4) { m.state = 'rock'; m.t = rnd(5, 10); return; }
+    this.wander(m, dt, 1.3);
+  }
+
+  // ---------- Nordic: calm visitors who heal you and speak in your head; they won't fight, but they shield, vanish and lift you ----------
+  ai_halo(m, dt, p, dist, dx, dz) {
+    const gy = this.ground(m.pos.x, m.pos.z, m.pos.y + 1); m.pos.y += (gy + 0.12 + Math.sin(m.anim * 1.4) * 0.05 - m.pos.y) * Math.min(1, dt * 6); // they float a hair off the ground
+    m.shieldT = Math.max(0, m.shieldT - dt);
+    if (m.tpT > 0 && (m.tpT -= dt) <= 0) this.blink(m);
+    if (m.state === 'lift') { this.face(m, p.pos.x, p.pos.z, dt, 8); if (m.t <= 0) m.state = 'idle'; return; }
+    if (m.angry > 0) {
+      this.face(m, p.pos.x, p.pos.z, dt, 5); if (dist < 7) this.walk(m, dt, 2.2, Math.atan2(-dx, -dz));
+      if (m.atk <= 0 && dist < 14) {
+        const fx = this.ctx.fx; m.state = 'lift'; m.t = 0.9; m.atk = rnd(5, 7);
+        fx.beam(new THREE.Vector3(m.pos.x, m.pos.y + 1.6, m.pos.z), new THREE.Vector3(p.pos.x, p.pos.y + 0.9, p.pos.z), [0.6, 0.85, 1], 0.08, 0.5);
+        fx.ring(p.pos.x, p.pos.y + 0.1, p.pos.z, [0.6, 0.85, 1], 2, 0.5); if (p.vel) p.vel.y = 9; this.ctx.tone(520, 0.5, 'sine', 0.03);
+        this.say('Your feet leave the ground. A Nordic is holding you up with a thought.', 6);
+      }
+      return;
+    }
+    m.state = 'idle';
+    if (dist < 9) {
+      this.face(m, p.pos.x, p.pos.z, dt, 3);
+      if (dist < 6 && (m.healT -= dt) <= 0 && p.health > 0 && p.health < 20 && this.ctx.heal) {
+        m.healT = 3; this.ctx.heal(1); this.ctx.fx.burst(p.pos.x, p.pos.y + 1, p.pos.z, [0.7, 0.9, 1], 8, 1.2, { grav: -1, life: 0.6 });
+      }
+      if (dist < 8) this.say(pick(NORDIC_LINES), 30);
+      return;
+    }
+    this.wander(m, dt, 1.0);
+  }
+  blink(m) { // vanish in a flash and reappear a little way off
+    const fx = this.ctx.fx, w = this.ctx.world();
+    fx.burst(m.pos.x, m.pos.y + 1.1, m.pos.z, [[1, 1, 1], [0.6, 0.85, 1]], 22, 4, { grav: 0, life: 0.5 });
+    for (let k = 0; k < 6; k++) {
+      const a = Math.random() * PI * 2, d = rnd(9, 15), x = m.pos.x + Math.cos(a) * d, z = m.pos.z + Math.sin(a) * d;
+      if (!w.isLoaded(x, z)) continue; m.pos.set(x, this.ground(x, z, m.pos.y + 6), z); break;
+    }
+    fx.burst(m.pos.x, m.pos.y + 1.1, m.pos.z, [[1, 1, 1], [0.6, 0.85, 1]], 22, 4, { grav: 0, life: 0.5 }); this.ctx.tone(1600, 0.2, 'sine', 0.03);
+  }
+
   // ---------- projectiles and spore clouds ----------
   shoot(kind, from, vel, grav) {
     const col = kind === 'ice' ? 0xbff0ff : kind === 'fire' ? 0xff6a10 : 0x9ad84a, s = kind === 'ice' ? 0.22 : 0.4;
@@ -724,7 +1020,14 @@ export class Xenos {
   near(x, y, z, r) { return this.list.filter(m => m.deadT < 0 && Math.hypot(m.pos.x - x, m.pos.y + m.h / 2 - y, m.pos.z - z) < r + 0.5); }
   hit(m, dmg, from, knock = 6) {
     if (m.deadT >= 0) return;
-    const ctx = this.ctx; m.hp -= dmg; m.squash = 1; m.angry = 12;
+    const ctx = this.ctx;
+    if (m.dim === 'halo') { // a Nordic's shield soaks the next hits, then it blinks away
+      if (m.shieldT > 0) { ctx.fx.ring(m.pos.x, m.pos.y + 1.1, m.pos.z, [0.6, 0.85, 1], 1.4, 0.3); ctx.tone(1800, 0.06, 'sine', 0.03); m.angry = 12; return; }
+      m.shieldT = 1.4; m.tpT = 0.5;
+    }
+    if (m.dim === 'tumble') { if (m.state === 'dizzy') dmg *= 2; else if (m.state === 'rock' || m.state === 'roll') dmg *= 0.5; }
+    if (m.dim === 'kessa') { if (!(m.angry > 0)) this.say('You struck a god. The whole council turns to face you.', 4); for (const o of this.list) if (o.dim === 'kessa' && o !== m && o.deadT < 0 && o.pos.distanceTo(m.pos) < 26) o.angry = 12; }
+    m.hp -= dmg; m.squash = 1; m.angry = 12;
     ctx.fx.burst(m.pos.x, m.pos.y + m.h * 0.6, m.pos.z, [1, 0.5, 0.5], 6, 2, { grav: 3, life: 0.3 });
     ctx.tone(m.dim === 'rick' ? 600 : 300 + Math.random() * 200, 0.08, m.dim === 'rick' ? 'square' : 'triangle', 0.04);
     if (from) { const fx = Array.isArray(from) ? from[0] : from.x, fz = Array.isArray(from) ? from[2] : from.z, dx = m.pos.x - fx, dz = m.pos.z - fz, l = Math.hypot(dx, dz) || 1; m.knock.set(dx / l * Math.min(10, knock), 0, dz / l * Math.min(10, knock)); }
@@ -737,6 +1040,6 @@ export class Xenos {
     ctx.fx.burst(m.pos.x, m.pos.y + m.h * 0.5, m.pos.z, [[1, 1, 1], PLANETS[m.dim].atmo], 18, 3.5, { grav: 4, life: 0.7 });
     ctx.tone(200, 0.25, 'sine', 0.05); setTimeout(() => ctx.tone(130, 0.3, 'sine', 0.04), 150);
     for (const [id, n, ch] of SPECIES[m.dim].drops || []) if (Math.random() < ch) ctx.drop(id, n, m.pos.x, m.pos.y + 0.5, m.pos.z);
-    const F = ctx.flags && ctx.flags(); if (F) { const k = 'xeno_' + m.dim; if (!F[k]) { F[k] = 1; ctx.toast(`You beat a ${m.name}!`); } }
+    const F = ctx.flags && ctx.flags(); if (F) { const k = 'xeno_' + m.dim; if (!F[k]) { F[k] = 1; ctx.toast(`You beat ${/^[AEIOU]/.test(m.name) ? 'an' : 'a'} ${m.name}!`); } }
   }
 }
