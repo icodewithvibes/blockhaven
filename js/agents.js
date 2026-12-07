@@ -20,6 +20,9 @@ export const AI_MODELS = [
 ];
 const STORE = 'bh_claude', MEM = 'bh_claude_mem', WITH = 'bh_rm_with';
 const SDK_URL = 'https://esm.sh/@anthropic-ai/sdk';
+// Blockhaven's own Rick & Morty server (proxy/worker.js on Cloudflare). It holds the Claude key in secret, so players
+// get the smart Rick and Morty with no setup. Empty until it's deployed. A player's own key (Settings) wins over it.
+export const PROXY_URL = '';
 
 const WORLD = `You are a character in Blockhaven, a blocky voxel sandbox game in the browser. Your home is Rick's Garage Planet, a small grey junkyard world in space, but you can travel anywhere in the game with the player.
 Map of home: the garage lab is centered near (0, -7): a workbench wall at z = -11, the open door faces +z. The flying saucer-car is parked at (10, 6). Open yard around (0, 5). x and z are horizontal, y is up; the ground there is around y = 35.
@@ -413,7 +416,8 @@ export class Agents {
     if (dim === 'rick' || dim === 'space' || !pl.length || !this.ctx.isAuthority()) return [];
     return ['rick', 'morty'].filter(k => this.with(k)).map((k, i) => ({ type: 'alien', vid: k, woolIdx: ALIENS[k].col, x: Math.floor(pl[0].x) + 2 + i, z: Math.floor(pl[0].z) + 2 }));
   }
-  get live() { return !!this.cfg.key && this.failT <= 0; }
+  get proxy() { return !this.cfg.key && !!PROXY_URL; }
+  get live() { return (!!this.cfg.key || this.proxy) && this.failT <= 0; }
   memory(id) { try { return (JSON.parse(localStorage.getItem(MEM) || '{}')[id] || []); } catch { return []; } }
   remember(id, note) { let all = {}; try { all = JSON.parse(localStorage.getItem(MEM) || '{}'); } catch { } all[id] = [...(all[id] || []), note].slice(-20); localStorage.setItem(MEM, JSON.stringify(all)); }
   log(who, text, netWho = who, except) {
@@ -424,10 +428,11 @@ export class Agents {
   canCall() { if (this.calls >= this.cfg.cap) { if (!this.capWarned) { this.capWarned = true; this.ctx.toast(`Rick & Morty hit this session's limit of ${this.cfg.cap} Claude calls (Settings to change).`); } return false; } return true; }
   // Load the official Anthropic SDK in the browser only when a key is set (nothing is downloaded otherwise).
   async client() {
-    if (!this.cfg.key) return null;
-    if (this._c && this._ck === this.cfg.key) return this._c;
+    const ck = this.cfg.key || (PROXY_URL ? 'proxy' : ''); if (!ck) return null;
+    if (this._c && this._ck === ck) return this._c;
     if (!this.SDK) this.SDK = (await import(SDK_URL)).default;
-    this._c = new this.SDK({ apiKey: this.cfg.key, dangerouslyAllowBrowser: true }); this._ck = this.cfg.key;
+    // Through the proxy the key is a placeholder: the server swaps in the real one.
+    this._c = new this.SDK(this.cfg.key ? { apiKey: ck, dangerouslyAllowBrowser: true } : { apiKey: 'proxy', baseURL: PROXY_URL, dangerouslyAllowBrowser: true }); this._ck = ck;
     return this._c;
   }
   async call(id, messages) {
@@ -507,6 +512,7 @@ export class Agents {
       <p id="aiStatus" class="muted"></p>`;
     panel.insertBefore(box, done);
     const $ = id => document.getElementById(id); this.statusEl = $('aiStatus');
+    if (PROXY_URL) this.status(this.cfg.key ? 'Using your own key. Forget it to go back to the game\'s built-in Claude server.' : 'Built in: Rick and Morty already run on Claude through the game\'s server. No key needed.');
     $('aiKey').value = this.cfg.key ? '••••••••' + this.cfg.key.slice(-4) : ''; $('aiModel').value = this.cfg.model; $('aiCap').value = this.cfg.cap; $('aiAuto').checked = this.cfg.auto;
     for (const el of box.querySelectorAll('input,select')) el.addEventListener('keydown', e => e.stopPropagation());
     $('aiModel').onchange = () => { this.cfg.model = $('aiModel').value; this.save(); };
