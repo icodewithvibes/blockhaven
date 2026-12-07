@@ -800,24 +800,28 @@ export class PlayerModel {
         R.rotation.set(0.35 * w * (1 - f) + (-PI / 2 + hx) * s, 0, -0.08 * sg * s);
         L.rotation.set(-1.25 * g, 0, 0.4 * sg * g);
         this.tilt.rotation.y = sg * (0.34 * s - 0.12 * w * (1 - f)); this.tilt.rotation.x += 0.1 * s;
-        P.rightLeg.rotation.x = 0.3 * g; P.leftLeg.rotation.x = -0.35 * g; break; }
+        P.rightLeg.rotation.x = 0.3 * g; P.leftLeg.rotation.x = -0.35 * g;
+        { const eS = 1.5 * g * (1 - s) + 0.05 * s, eG = 1.7 * g; a.poseBend = mir ? [0.35 * g, 0.3 * g, eG, eS] : [0.3 * g, 0.35 * g, eS, eG]; } break; }
       case 'hook': { // left hook: elbow out, the fist sweeps across, body whips round
         const w = ease(k / 0.06), f = ease((k - 0.05) / 0.08), r = ease((k - 0.2) / 0.13), s = f * (1 - r), g = 1 - r;
         L.rotation.set((-1.45 + hx * 0.6) * Math.max(w * 0.5 * (1 - f), s), 0, sg * (-0.9 * w * (1 - f) * g + 0.35 * s));
         R.rotation.set(-1.2 * g, 0, -0.4 * sg * g);
         this.tilt.rotation.y = sg * (-0.5 * s + 0.2 * w * (1 - f)); this.tilt.rotation.x += 0.08 * s;
-        P.rightLeg.rotation.x = -0.3 * g; P.leftLeg.rotation.x = 0.3 * g; break; }
+        P.rightLeg.rotation.x = -0.3 * g; P.leftLeg.rotation.x = 0.3 * g;
+        { const eH = 1.35 * Math.max(w * (1 - f), s), eG = 1.7 * g; a.poseBend = mir ? [0.3 * g, 0.4 * g, eH, eG] : [0.4 * g, 0.3 * g, eG, eH]; } break; }
       case 'upper': { // finisher: dip, then drive the fist up through the chin, rising onto the toes
         const w = ease(k / 0.08), f = ease((k - 0.08) / 0.09), r = ease((k - 0.28) / 0.15), s = f * (1 - r), d = w * (1 - f);
         R.rotation.set(0.5 * d - 2.75 * s, 0, -0.15 * sg * s);
         L.rotation.set(-1.0 * (1 - r) + 0.4 * s, 0, 0.3 * sg);
         this.tilt.position.y -= 0.12 * d; this.tilt.rotation.x += 0.2 * d - 0.16 * s; this.tilt.rotation.y = sg * (0.3 * s - 0.15 * d);
-        P.rightLeg.rotation.x = 0.35 * d - 0.15 * s; P.leftLeg.rotation.x = -0.45 * d + 0.1 * s; P.head.rotation.x = hx - 0.25 * s; break; }
+        P.rightLeg.rotation.x = 0.35 * d - 0.15 * s; P.leftLeg.rotation.x = -0.45 * d + 0.1 * s; P.head.rotation.x = hx - 0.25 * s;
+        { const eU = 1.3 * d + 0.55 * s, eG = 1.5 * (1 - r), kn = 0.7 * d + 0.12; a.poseBend = mir ? [kn, kn, eG, eU] : [kn, kn, eU, eG]; } break; }
       case 'kick': { // finisher: spin into a roundhouse, arms flung out for balance, leaning back
         const w = ease(k / 0.08), f = ease((k - 0.07) / 0.1), r = ease((k - 0.3) / 0.16), s = f * (1 - r), d = w * (1 - f);
         P.rightLeg.rotation.set(0.3 * d - 1.5 * s, 0, -0.35 * sg * s); P.leftLeg.rotation.x = 0.12 * s;
         R.rotation.set(0.2 * s, 0, 0.95 * sg * s + 0.2 * sg * d); L.rotation.set(-0.5 * s, 0, -0.95 * sg * s);
-        this.tilt.rotation.y = sg * (0.65 * s - 0.35 * d); this.tilt.rotation.x -= 0.25 * s; break; }
+        this.tilt.rotation.y = sg * (0.65 * s - 0.35 * d); this.tilt.rotation.x -= 0.25 * s;
+        a.poseBend = [1.5 * d + 0.05 * s, 0.35 * (d + s), 0.8 * (d + s), 0.8 * (d + s)]; break; } // the knee chambers, then snaps straight
       case 'hammer': { // brawler finisher: both fists hauled up over the head, then brought down like a sledgehammer
         const w = ease(k / 0.14), fz = ease((k - 0.14) / 0.09), r = ease((k - 0.32) / 0.18), s = fz * (1 - r), d = w * (1 - fz);
         const ax = -2.9 * d - 0.55 * s;
@@ -913,7 +917,7 @@ export class PlayerModel {
         P.rightArm.rotation.set(-PI / 2 + hx, 0, 0.12); P.leftArm.rotation.set(0.7, 0, 0.3); P.body.rotation.x = 0.35; P.rightLeg.rotation.x = -0.7; P.leftLeg.rotation.x = 0.6; break;
       case 'flick': { // Delaware Smash: a finger flick with a big recoil
         const rc = 0.5 * Math.exp(-k * 10); aim(R); R.rotation.x -= rc; L.rotation.set(0.15, 0, 0.12 * sg); P.body.rotation.y = sg * 0.25; break; }
-      case 'kick': { // St. Louis Smash: leaning back, the leg whips up and through
+      case 'smashkick': { // St. Louis Smash: leaning back, the leg whips up and through
         const f = ease(k / 0.22);
         P.rightLeg.rotation.set(-1.7 * f, 0, 0.1); P.leftLeg.rotation.x = 0.25 * f; P.body.rotation.x = -0.35 * f;
         P.rightArm.rotation.set(0.4, 0, -0.9 * f); P.leftArm.rotation.set(-0.6, 0, 0.9 * f); break; }

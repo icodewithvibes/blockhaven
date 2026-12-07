@@ -226,7 +226,7 @@ Object.assign(SHOW, {
   ],
   ofa: [
     { p: 'flick', ab: 0, every: 0.7, delay: 0.1, fire: (fx, s) => { const b = ahead(s.rh, s, 2.2); for (let k = 1; k < 4; k++) { const p = s.rh.clone().lerp(b, k / 4); fx.ring(p.x, p.y, p.z, [0.9, 1, 0.95], 0.3 + k * 0.15, 0.25); } } },
-    { p: 'kick', ab: 1, every: 1, delay: 0.2, fire: (fx, s) => { const p = s.feet.clone().addScaledVector(s.fwd, 0.6).addScaledVector(s.up, 0.9); fx.ring(p.x, p.y, p.z, OFA, 1.2, 0.35); fx.burst(p.x, p.y, p.z, [WHITE, OFA], 18, 3, { glow: true, life: 0.35, grav: 0 }); } },
+    { p: 'smashkick', ab: 1, every: 1, delay: 0.2, fire: (fx, s) => { const p = s.feet.clone().addScaledVector(s.fwd, 0.6).addScaledVector(s.up, 0.9); fx.ring(p.x, p.y, p.z, OFA, 1.2, 0.35); fx.burst(p.x, p.y, p.z, [WHITE, OFA], 18, 3, { glow: true, life: 0.35, grav: 0 }); } },
     powerUp(1, [0.3, 1, 0.55]),
     { p: 'smash', ab: 3, form: 1, every: 1.2, delay: 0.2, fire: (fx, s) => { for (let k = 1; k < 6; k++) { const p = ahead(s.rh, s, k * 0.45); fx.ring(p.x, p.y, p.z, [0.9, 1, 0.95], 0.2 + k * 0.25, 0.4); } boom(fx, ahead(s.rh, s, 2.2), OFA, 1.3); } },
   ],

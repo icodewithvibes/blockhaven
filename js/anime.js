@@ -682,7 +682,7 @@ export function installAnime(P, H) {
       breakSphere(c, q.x, q.y - 1, q.z, 1.4 + f * 0.6, id => SOFT(id) || CRACK(id));
       this.leap(f ? 16 : 9, f ? 34 : 24); this.leapKind = 'hulk';
       c.shake(0.4); playTone(70, 0.5, 'sawtooth', 0.14); playSound('stone', 'dig');
-      this.castPose = 'kick'; this.castT = 0.4;
+      this.castPose = 'smashkick'; this.castT = 0.4;
     },
     seriousPunch() {
       const c = this.ctx, f = this.form || 0, q = c.player().pos, d = c.dir();
@@ -721,7 +721,7 @@ export function installAnime(P, H) {
     stLouis() {
       const c = this.ctx, p = c.player();
       if (p.onGround || p.flying) { const d = c.dir(); p.vel.set(d.x * 18, Math.max(5, d.y * 18 + 5), d.z * 18); p.onGround = false; }
-      this.castPose = 'kick'; this.castT = 0.55;
+      this.castPose = 'smashkick'; this.castT = 0.55;
       c.fx.after(0.25, () => {
         const P = c.eye().addScaledVector(c.dir(), 2), f = this.form || 0;
         this.vis('ring', [P.x, P.y, P.z, [0.4, 1, 0.55], 3 + f * 2, 0.35]); this.vis('burst', [P.x, P.y, P.z, [[1, 1, 1], [0.4, 1, 0.55]], 25, 6, { grav: 0, life: 0.35 }]);
