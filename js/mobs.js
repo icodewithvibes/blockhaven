@@ -675,9 +675,11 @@ function dressRM(m) {
   m.joints = { legL: S.leftLeg.userData.lower, legR: S.rightLeg.userData.lower, armL: S.leftArm.userData.lower, armR: S.rightArm.userData.lower }; // knees and elbows
   if (m.rm === 'morty') m.skinScale = 0.84; // a full-size skin, shrunk to Morty's height
 }
+// Models and brains other modules add for their own people (pirate.js: the Straw Hats and their enemies, vid 'op_...').
+export const MOB_HOOKS = {};
 function buildModel(type, woolIdx, look) {
   const wool = look || (WOOL_COLORS[woolIdx || 0] || WOOL_COLORS[0])[0];
-  const d = look && look.rm ? rmModel(look.rm) : look && look.pinky ? pinkyModel(look) : defs(type, wool, woolIdx || 0);
+  const d = look && look.op && MOB_HOOKS.model ? MOB_HOOKS.model(look.op) : look && look.rm ? rmModel(look.rm) : look && look.pinky ? pinkyModel(look) : defs(type, wool, woolIdx || 0);
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, map: type === 'alien' ? null : type === 'villager' ? clothTex : furTex }); // people get woven cloth, not fur
   const root = new THREE.Group(), inner = new THREE.Group();
   inner.scale.setScalar(PXM); root.add(inner);
@@ -734,7 +736,7 @@ export class Mob {
       const v = (hashS(this.vid || String(this.id)) >>> 3) % 8;
       look = { look: VILLAGER_LOOKS[this.prof] || VILLAGER_LOOKS.farmer, skin: SKINS[sk % SKINS.length], kid: this.kid, civ: this.civ, prof: this.prof, v };
     }
-    if (type === 'alien') { this.vid = o.vid || 'alien'; this.pinky = /^pk\d/.test(this.vid); this.rm = this.vid === 'rick' || this.vid === 'morty' ? this.vid : null; look = this.rm ? { rm: this.rm } : this.pinky ? { alienCol: this.woolIdx % 3, pinky: true } : { alienCol: this.woolIdx % 5 }; }
+    if (type === 'alien') { this.vid = o.vid || 'alien'; this.pinky = /^pk\d/.test(this.vid); this.rm = this.vid === 'rick' || this.vid === 'morty' ? this.vid : null; this.op = /^op_/.test(this.vid) ? this.vid.split('#')[0] : null; look = this.op ? { op: this.op } : this.rm ? { rm: this.rm } : this.pinky ? { alienCol: this.woolIdx % 3, pinky: true } : { alienCol: this.woolIdx % 5 }; }
     const m = buildModel(type, this.woolIdx, look);
     Object.assign(this, { root: m.root, inner: m.inner, parts: m.parts, mat: m.mat });
     this.pos = new THREE.Vector3(x, y, z); this.vel = new THREE.Vector3(); this.target = this.pos.clone();
@@ -967,6 +969,7 @@ export class MobManager {
     const info = m.info;
     if (info.hostile) return this.thinkHostile(m, dt, world, players);
     if (m.type === 'villager') { const r = this.thinkVillager(m, dt, world, players); this.villagerDoors(m, world, r, players); return r; }
+    if (m.op && MOB_HOOKS.think) return MOB_HOOKS.think(m, dt, world, players);
     if (m.type === 'alien' && m.rm) return this.thinkAgent(m, dt, world, players);
     if (m.type === 'alien') return m.pinky ? this.thinkPinky(m, dt, world, players) : this.thinkAlien(m, dt, world, players);
     if (info.swim) return this.thinkFish(m, dt, world, players);
@@ -2550,7 +2553,7 @@ export class MobManager {
       else if (m.glare) { P.armL.rotation.x = P.armR.rotation.x = -1.25; P.armL.rotation.z = -0.75; P.armR.rotation.z = 0.75; P.head.rotation.x -= 0.12; } // arms folded
     } else if (m.type === 'alien') {
       if (m.rm) { if (m.talkT > 0) P.head.rotation.x += Math.sin(m.age * 9) * 0.04; if (m.rm === 'morty' && m.speedVis < 0.3) P.armL.rotation.z = 0.12 + Math.sin(m.age * 7) * 0.03; } // Morty fidgets
-      else if (m.pinky) this.animPinky(m, P, dt); else this.animSmoker(m, P, dt);
+      else if (m.op) { if (MOB_HOOKS.anim) MOB_HOOKS.anim(m, P, dt); } else if (m.pinky) this.animPinky(m, P, dt); else this.animSmoker(m, P, dt);
       if (m.talkT > 0) P.head.rotation.x += Math.sin(m.age * 6) * 0.05;
       if (m.react) this.animReact(m, P, dt);
       if (m.rm) this.animRM(m, P, dt);

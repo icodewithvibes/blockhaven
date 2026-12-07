@@ -41,6 +41,9 @@ export const PLANETS = {
   velorum: { name: 'Nimbara', c: V3(7000, 3200, 7000), r: 700, land: true, g: 0.5, atmo: [0.6, 0.5, 1.0], sky: 0x6a58b8, sun: [1.0, 0.92, 1.1], hud: '#b48cff',
     hello: 'You landed on Nimbara! No ground here: just islands floating over a sea of cloud. Skyrays dive from above.',
     blurb: 'The ringed giant. There\'s no ground, only grassy islands floating over a violet sea of cloud. Low gravity makes the jumps between them.' },
+  grand: { name: 'the Grand Line', c: V3(-2400, -1700, 6600), r: 300, land: true, g: 1, atmo: [0.3, 0.75, 1.0], sky: 0x7cc4f4, sun: [1.08, 1.02, 0.94], hud: '#4ad0ff',
+    hello: 'You splash down over the Grand Line! Open sea and islands. Someone in a straw hat is waving from the harbor.',
+    blurb: 'A blue ocean world dotted with islands, sea forts and pirate ships. The Straw Hat Pirates are recruiting. (Their world lives in pirate.js.)' },
   // Cindral's two moons and Nimbara's ring: everything you can see out there is somewhere you can land.
   kessa: { name: 'Kessa', parent: 'rubra', c: V3(-5200 + 560, 2400 + 140, 3800 - 200), r: 70, land: true, g: 0.35, atmo: [1.0, 0.7, 0.25], sky: 0x4a2a10, sun: [1.1, 0.9, 0.7], day: 0.9, hud: '#ffc060',
     hello: 'You landed on Kessa, the bigger of Cindral\'s two moons. Amber dust, sandstone arches and glowing hives. Gravity is very low.',
@@ -1219,6 +1222,7 @@ export function alienProfile(m) { const a = ALIENS[m.vid] || ALIENS.zorp; return
 // Zorp's conversation. The first thing he says is always the same.
 export function alienTree(m, pr, T, ctx) {
   const st = T.state.flags, pick = a => a[Math.floor(Math.random() * a.length)];
+  if (ALIENS[m.vid] && ALIENS[m.vid].tree) return ALIENS[m.vid].tree(m, T, ctx); // someone with their own conversation (the Straw Hats: pirate.js)
   if (m.vid !== 'zorp') return chillAlien(m, T, ctx);
   const firstTime = !st.zorpMet; st.zorpMet = true;
   const hub = text => ({ text, opts: [
@@ -1317,6 +1321,7 @@ function planetTexture(kind) {
     else if (kind === 'verdant') { const cap = rnd(x, y, 22) > 0.97; r = cap ? 230 : 40 + n * 50; gg = cap ? 70 : 110 + n * 80; b = cap ? 60 : 50 + n * 30; }
     else if (kind === 'kessa') { const dune = noise(x / 3, y / 5, 31); r = 200 + n * 50; gg = 140 + n * 40 - dune * 20; b = 60 + n * 20; }
     else if (kind === 'tumble') { const ice = noise(x / 2, y / 2, 32) > 0.72; r = ice ? 200 : 100 + n * 60; gg = ice ? 220 : 92 + n * 55; b = ice ? 235 : 85 + n * 45; }
+    else if (kind === 'grand') { const isle = noise(x / 3, y / 3, 41) > 0.74; r = isle ? 90 + n * 60 : 20 + n * 30; gg = isle ? 170 + n * 40 : 110 + n * 60; b = isle ? 80 : 200 + n * 50; }
     else if (kind === 'ember') { const crack = Math.abs(noise(x / 3, y / 3, 23) - 0.5) < 0.05; r = crack ? 255 : 50 + n * 40; gg = crack ? 140 : 30 + n * 25; b = crack ? 40 : 25 + n * 20; }
     else { const band = Math.sin(y / Hh * 22 + noise(x / 10, y / 3, 5) * 3); r = 150 + band * 40; gg = 110 + band * 30; b = 190 + band * 40; }
     const i = (y * W + x) * 4; d[i] = r; d[i + 1] = gg; d[i + 2] = b; d[i + 3] = 255;

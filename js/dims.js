@@ -3,6 +3,7 @@
 //   cronen: the same street after a love potion went very wrong: flesh everywhere, houses torn open.
 import { B, BLOCKS, SOLID } from './blocks.js';
 import { hash3 } from './noise.js';
+import { generatePirate, pirateHeight } from './pirateworld.js';
 
 const CS = 16, H = 80, G0 = 34;             // ground level
 const ROAD = [10, 16], WALK = [[8, 9], [17, 18]]; // the street runs east-west through the landing spot (0.5, 13.5)
@@ -12,10 +13,13 @@ export const DIMS = {
     hello: 'Earth C-137. Rick and Morty\'s real home. That\'s their house with the open garage.' },
   cronen: { name: 'Cronenberg World', sky: 0x7a3a2a, sun: [1.1, 0.8, 0.7], g: 1, day: 0.75,
     hello: 'Cronenberg World. The same street... after a love potion went very, very wrong. Don\'t touch anything.' },
+  // The Grand Line (pirateworld.js / pirate.js): open sea, islands, and the Straw Hat Pirates.
+  grand: { name: 'the Grand Line', sky: 0x7cc4f4, sun: [1.08, 1.02, 0.94], g: 1, gen: generatePirate, height: pirateHeight,
+    hello: 'The Grand Line! Open sea and islands. Someone in a straw hat is waving at you from the harbor.' },
 };
 
 export function dimHeight(world, x, z) {
-  const D = DIMS[world.dim]; if (D && D.custom) return customHeight(world, x, z, D);
+  const D = DIMS[world.dim]; if (D && D.custom) return customHeight(world, x, z, D); if (D && D.height) return D.height(world, x, z);
   const n = world.n1, far = Math.max(0, Math.abs(z - 13) - 34) / 30;
   let h = G0 + (far > 0 ? Math.min(1, far) * (n.n2(x / 60, z / 60) * 6 + 3) : 0);
   if (world.dim === 'cronen') h += Math.abs(n.n2(x / 9, z / 9)) * (0.5 + Math.min(1, far) * 3); // lumpy, everywhere
@@ -23,7 +27,7 @@ export function dimHeight(world, x, z) {
 }
 
 export function generateDim(world, cx, cz) {
-  const D = DIMS[world.dim]; if (D && D.custom) return generateCustom(world, cx, cz, D);
+  const D = DIMS[world.dim]; if (D && D.custom) return generateCustom(world, cx, cz, D); if (D && D.gen) return D.gen(world, cx, cz);
   const data = new Uint8Array(CS * CS * H), ox = cx * CS, oz = cz * CS, s = world.seed, cr = world.dim === 'cronen';
   const set = (x, y, z, id) => { if (y > 0 && y < H) data[(y * CS + z) * CS + x] = id; };
   for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
