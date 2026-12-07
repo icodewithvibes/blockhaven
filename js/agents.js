@@ -8,26 +8,36 @@
 // The key is typed by each player, kept only in their own browser (localStorage), and sent only to
 // api.anthropic.com. Calls are billed to that key's Claude Console account. Without a key they run on a
 // small scripted brain instead, so the planet is never empty.
-import { B } from './blocks.js';
-import { IT } from './items.js';
+import { B, BLOCKS as BLOCK_DEFS, CREATIVE_LIST } from './blocks.js';
+import { IT, ITEMS, ITEM_LIST, nameOf } from './items.js';
+import { RECIPES, SMELT, ingredients } from './craft.js';
+import { ALIENS } from './space.js';
 
 export const AI_MODELS = [
   ['claude-opus-5-5', 'Claude Opus 5.5 (smartest)'],
   ['claude-sonnet-5-5', 'Claude Sonnet 5.5 (fast and smart)'],
   ['claude-haiku-5-5', 'Claude Haiku 5.5 (cheapest)'],
 ];
-const STORE = 'bh_claude', MEM = 'bh_claude_mem';
+const STORE = 'bh_claude', MEM = 'bh_claude_mem', WITH = 'bh_rm_with';
 const SDK_URL = 'https://esm.sh/@anthropic-ai/sdk';
 
-const WORLD = `You are a character in Blockhaven, a blocky voxel sandbox game (like a block-building game), on a small grey junkyard world called Rick's Garage Planet.
-Map of home: the garage lab is centered near (0, -7): a workbench wall at z = -11, the open door faces +z. The flying saucer-car is parked at (10, 6). Open yard around (0, 5). x and z are horizontal, y is up; the ground is around y = 35.
+const WORLD = `You are a character in Blockhaven, a blocky voxel sandbox game in the browser. Your home is Rick's Garage Planet, a small grey junkyard world in space, but you can travel anywhere in the game with the player.
+Map of home: the garage lab is centered near (0, -7): a workbench wall at z = -11, the open door faces +z. The flying saucer-car is parked at (10, 6). Open yard around (0, 5). x and z are horizontal, y is up; the ground there is around y = 35.
 The human player has a body in the world and talks to you. Be a great scene partner: react to what they say, do things with your tools, stay in character.
+
+You are both total PROS at Blockhaven: you know every place, boss, recipe, control and secret. When the player asks how to do something, where something is, or how to get somewhere:
+- Get exact facts first if you are not sure: game_guide (controls, journey, bosses, heroes, survival, secrets...), how_to_craft (any recipe or smelting), find_place (real coordinates and direction of the nearest village, henge, hive, citadel, temple, dungeon... from the player).
+- Explain it in short, clear steps (spread over a few say calls), in character.
+- Then offer to help for real: take_player_to brings them there through a portal (and you can come along), build makes a whole structure, give_player hands over items, place_blocks builds anything custom.
+- If they ask you to bring them somewhere, do it: take_player_to with bring "me" or "both".
+Quick facts: the Journey goes village → talk to a villager → alien crash site (Zorp) → stone henge (Golem King, drops Golem Heart) → jungle hive (Hive Queen, drops Queen's Fang) → Doom's Citadel (~620 blocks from spawn, under a green beam) → beat DOOM → fly to the Moon. To fight DOOM in Survival you use his throne in the citadel holding 3 Doom Shards (from treasure chests in towers, temples, hives, henges, dungeons, libraries) plus the Golem Heart and the Queen's Fang; that opens a rift to Doom's Domain; break the 6 pylon crystals first. Space: hold Rocket Fuel and hold jump (or fly) straight up past the clouds. Bosses wake when you use their altar (Place mode Z / right-click / Q).
 
 How you act:
 - You act ONLY by calling tools. Speech is the say tool: one or two short lines per say call, under 25 words each, like a speech bubble. Plain text outside tools is not heard.
-- Each turn you get an observation of what's around you. Do what makes sense (a few tool calls), then end your turn. You will get another observation soon.
-- When the player asks for something you can do with a tool (walk somewhere, build something, give an item, take them to another planet, spawn a creature, heal them...), actually do it with tools, and talk while you do it.
-- You can build structures with place_blocks: plan the shape in coordinates near you, then fill boxes. Use "air" to clear space.
+- Each turn you get an observation of what's around you (including the player's world, inventory and journey step). Do what makes sense (a few tool calls), then end your turn. You will get another observation soon.
+- When the player asks for something you can do with a tool (walk somewhere, build something, give an item, take them somewhere, spawn a creature, heal them...), actually do it with tools, and talk while you do it.
+- Building: build makes a finished house, tower, pyramid, bridge, wall, platform or stairs in one call. For anything else, plan the shape in coordinates near you and fill boxes with place_blocks (any block name in the game, e.g. stone_bricks, oak_planks, glass; "air" clears). Big builds take several calls.
+- When you travel with the player you follow them around automatically. Use go_home when you're done adventuring.
 - Your partner is controlled separately; you hear what they say. You can talk to them and do things together.
 - Keep it PG-13: mild rude humor is fine, no slurs, nothing sexual, never threaten the player for real.
 - Never talk about being an AI, a model or Claude unless the player directly asks.`;
@@ -37,6 +47,11 @@ const PERSONA = {
   morty: `You are Morty: Rick's teenage grandson. Anxious, kind, honest, easily flustered; you stammer a little when nervous (w-wait, oh geez) and you're the moral compass. You usually tag along with Rick, worry about his dangerous ideas, but you're braver than you think and you like helping the player. Speak in your own words; never quote TV episodes.`,
 };
 
+// Every block and item in the game by a snake_case name ("Stone Bricks" -> stone_bricks), plus short aliases.
+const snake = s => String(s).toLowerCase().replace(/'/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+const ALL_BLOCKS = Object.fromEntries(CREATIVE_LIST.filter(id => BLOCK_DEFS[id]).map(id => [snake(BLOCK_DEFS[id].name), id]));
+const ALL_ITEMS = Object.fromEntries([...CREATIVE_LIST, ...ITEM_LIST].map(id => [snake(nameOf(id)), id]).filter(([n]) => n && n !== '_'));
+const lookupName = (map, s) => { const k = snake(s); return map[k] ?? map[k.replace(/s$/, '')] ?? map[k + 's'] ?? Object.entries(map).find(([n]) => n.includes(k) || k.includes(n))?.[1]; };
 const BLOCKS = { air: 0, stone: B.STONE, cobble: B.COBBLE, planks: B.PLANKS, glass: B.GLASS, brick: B.BRICK, stone_brick: B.STONE_BRICK, glow: B.GLOW,
   alien_metal: B.ALIEN_METAL, crystal: B.CRYSTAL, lantern: B.LANTERN, wool_red: B.WOOL_RED, wool_blue: B.WOOL_BLUE, wool_green: B.WOOL_GREEN,
   wool_yellow: B.WOOL_YELLOW, wool_white: B.WOOL_WHITE, wool_black: B.WOOL_BLACK, sand: B.SAND, dirt: B.DIRT, grass: B.GRASS, log: B.LOG, leaves: B.LEAVES };
@@ -44,6 +59,69 @@ const GIFTS = { rocket_fuel: IT.ROCKET_FUEL, space_snack: IT.SPACE_SNACK, crysta
 const CREATURES = ['hen', 'boar', 'yak', 'sheep', 'bunny', 'deer', 'fox', 'frog', 'turtle', 'penguin', 'goat', 'crab', 'monkey', 'wolf', 'bear', 'shade', 'thornback'];
 const EMOTES = ['wave', 'point', 'facepalm', 'shrug', 'think', 'laugh', 'nod', 'headshake'];
 const PLACES = { earth: 'Earth (home world)', moon: 'The Moon', rubra: 'Rubra (red planet)', amora: 'Intercourse Island', garage: 'back to your garage on this planet' };
+// Where take_player_to / find_place can go. Earth spots are found in the player's actual world.
+const EARTH_SPOTS = { spawn: 'world spawn on Earth', home_village: 'the village near spawn', village: 'nearest village', crash: 'alien crash site (Zorp, rocket fuel)', henge: 'nearest stone henge (Golem King altar)', hive: 'nearest jungle hive (Hive Queen altar)', citadel: "Doom's Citadel (DOOM's throne)", temple: 'nearest desert temple', tower: 'nearest ruined tower', dungeon: 'nearest buried dungeon', library: 'nearest hidden library' };
+const TRAVEL = { ...EARTH_SPOTS, earth: 'Earth, back where the player last was', moon: 'The Moon', rubra: 'Rubra (red planet)', amora: 'Intercourse Island (pink planet)', garage: "Rick's Garage Planet (your home)" };
+const GUIDE_TOPICS = ['Journey', 'Controls', 'Touch', 'Controller', 'Heroes', 'World', 'Survival', 'People', 'Bosses', 'Secrets'];
+const BUILDS = ['house', 'tower', 'pyramid', 'bridge', 'wall', 'platform', 'stairs'];
+const FACING = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] };
+const blockId = s => { const k = snake(s); return k in BLOCKS ? BLOCKS[k] : lookupName(ALL_BLOCKS, k); };
+
+// A finished structure as a list of boxes [id, x1, y1, z1, x2, y2, z2]. (x, z) is the front-center; f is the facing.
+function plan(kind, x, y, z, s, h, id, f) {
+  const out = [], [fx, fz] = f, px = -fz, pz = fx, half = Math.floor(s / 2);
+  // local (u across, v forward/back from the front, w up) -> world box
+  const L = (bid, u1, v1, w1, u2, v2, w2) => out.push([bid, x + u1 * px + v1 * fx, y + w1, z + u1 * pz + v1 * fz, x + u2 * px + v2 * fx, y + w2, z + u2 * pz + v2 * fz]);
+  if (kind === 'house') {
+    const d = Math.max(5, s), w = Math.max(5, s), hh = Math.max(3, Math.min(h, 6)), u = Math.floor(w / 2);
+    L(0, -u, -d + 1, 0, u, 0, hh + u);                       // clear the space
+    L(B.PLANKS, -u, -d + 1, -1, u, 0, -1);                   // floor
+    L(id, -u, -d + 1, 0, u, 0, hh - 1);                      // solid block of walls...
+    L(0, -u + 1, -d + 2, 0, u - 1, -1, hh - 1);              // ...hollowed out
+    L(B.GLASS, -u, -Math.floor(d / 2), 1, -u, -Math.floor(d / 2), 1); L(B.GLASS, u, -Math.floor(d / 2), 1, u, -Math.floor(d / 2), 1);
+    L(B.GLASS, -u, -Math.floor(d / 2) - 1, 1, -u, -Math.floor(d / 2) - 1, 1); L(B.GLASS, u, -Math.floor(d / 2) - 1, 1, u, -Math.floor(d / 2) - 1, 1);
+    L(0, 0, 0, 0, 0, 0, 1);                                  // doorway
+    for (let i = 0; i <= u; i++) L(B.ROOF_RED ?? B.BRICK, -u + i, -d + 1, hh + i, u - i, 0, hh + i); // stepped roof
+    L(B.LANTERN ?? B.GLOW, 0, -Math.floor(d / 2), hh - 1, 0, -Math.floor(d / 2), hh - 1);
+  } else if (kind === 'tower') {
+    const u = Math.max(1, Math.floor(Math.min(s, 9) / 2)), hh = Math.max(6, h);
+    L(id, -u, -2 * u, 0, u, 0, hh); L(0, -u + 1, -2 * u + 1, 0, u - 1, -1, hh); L(B.PLANKS, -u + 1, -2 * u + 1, hh, u - 1, -1, hh);
+    for (let i = -u; i <= u; i += 2) { L(id, i, 0, hh + 1, i, 0, hh + 1); L(id, i, -2 * u, hh + 1, i, -2 * u, hh + 1); L(id, -u, -u + i, hh + 1, -u, -u + i, hh + 1); L(id, u, -u + i, hh + 1, u, -u + i, hh + 1); }
+    L(0, 0, 0, 0, 0, 0, 1); for (let w = 0; w < hh; w++) L(B.LADDER ?? B.PLANKS, 0, -1, w, 0, -1, w);
+    L(B.GLOW, 0, -u, hh + 1, 0, -u, hh + 1);
+  } else if (kind === 'pyramid') {
+    for (let i = 0; i <= half; i++) L(id, -half + i, -s + 1 + i, i, half - i, -i, i);
+  } else if (kind === 'bridge') {
+    L(id, -1, 1, -1, 1, s, -1); L(B.FENCE ?? id, -2, 1, 0, -2, s, 0); L(B.FENCE ?? id, 2, 1, 0, 2, s, 0); L(0, -1, 1, 0, 1, s, 3);
+    for (let v = 1; v <= s; v += 6) { L(B.LANTERN ?? B.GLOW, -2, v, 1, -2, v, 1); L(B.LANTERN ?? B.GLOW, 2, v, 1, 2, v, 1); }
+  } else if (kind === 'wall') {
+    L(id, -half, 0, 0, -half + s - 1, 0, h - 1); for (let i = -half; i < -half + s; i += 2) L(id, i, 0, h, i, 0, h);
+  } else if (kind === 'platform') {
+    L(id, -half, -s + 1, h - 1, half, 0, h - 1); for (const [a, b] of [[-half, 0], [half, 0], [-half, -s + 1], [half, -s + 1]]) L(id, a, b, 0, a, b, h - 2);
+    for (let w = 0; w < h - 1; w++) L(B.LADDER ?? B.PLANKS, 0, 1, w, 0, 1, w);
+  } else if (kind === 'stairs') {
+    for (let i = 0; i < h; i++) { L(id, -1, i, 0, 1, i, i); L(0, -1, i, i + 1, 1, i, i + 3); }
+  }
+  return out;
+}
+
+// The exact recipe for something, from the game's own recipe book.
+function recipeText(q) {
+  const id = lookupName(ALL_ITEMS, q); if (id == null) return 'no such item or block in the game';
+  const nm = v => (Array.isArray(v) ? v.map(nameOf).slice(0, 3).join(' or ') : nameOf(v));
+  const out = [];
+  for (const r of RECIPES.filter(r => r.out === id)) {
+    if (r.shapeless) out.push(`${nameOf(id)} x${r.n} (any arrangement): ${r.items.map(nm).join(' + ')}.`);
+    else { const keys = Object.entries(r.key).map(([c, v]) => `${c} = ${nm(v)}`).join(', '); out.push(`${nameOf(id)} x${r.n}, ${r.w}x${r.h} pattern${r.w > 2 || r.h > 2 ? ' (needs a Crafting Table, 3x3)' : ' (fits the 2x2 inventory grid)'}: rows ${r.rows.map(x => '[' + x.replace(/ /g, '.') + ']').join(' ')} where ${keys} (. = empty). Ingredients: ${ingredients(r).map(([o, n]) => `${n} ${nm(o)}`).join(', ')}.`); }
+  }
+  for (const [from, to] of SMELT) if (to === id) out.push(`Smelt ${nameOf(from)} in a Furnace (with coal, wood or rocket fuel as fuel) to get ${nameOf(id)}.`);
+  const uses = RECIPES.filter(r => (r.shapeless ? r.items : Object.values(r.key)).some(v => v.includes(id))).map(r => nameOf(r.out));
+  const smeltsTo = SMELT.get(id);
+  if (!out.length) out.push(`${nameOf(id)} has no recipe: it is found, mined, dropped by creatures, looted from treasure chests or given by NPCs.`);
+  if (uses.length) out.push(`Used to craft: ${[...new Set(uses)].slice(0, 14).join(', ')}.`);
+  if (smeltsTo) out.push(`Smelts into ${nameOf(smeltsTo)}.`);
+  return out.join('\n');
+}
 
 // Every action a character can take. strict + additionalProperties:false so inputs always match the schema.
 const obj = (props, desc) => ({ type: 'object', properties: props, required: Object.keys(props), additionalProperties: false, ...(desc ? { description: desc } : {}) });
@@ -55,10 +133,16 @@ const TOOLS = [
   { name: 'follow', description: 'Follow someone around for a while. Returns when the time is up.', input_schema: obj({ target: str('"player", "rick", "morty" or a creature id.'), seconds: num('How long, 2 to 30.') }) },
   { name: 'look_at', description: 'Turn to face someone or something.', input_schema: obj({ target: str('"player", "rick", "morty" or a creature id.') }) },
   { name: 'emote', description: 'Body language.', input_schema: obj({ kind: en(EMOTES, 'Which gesture.') }) },
-  { name: 'portal_jump', description: 'Shoot a portal and step through it to another spot on this planet (instant travel, within 80 blocks of the garage).', input_schema: obj({ x: num('x'), z: num('z') }) },
-  { name: 'portal_player', description: 'Open a portal under the player and send them to another world. Only do it if they want to go (or it is clearly a fun prank they asked for).', input_schema: obj({ destination: en(Object.keys(PLACES), Object.entries(PLACES).map(([k, v]) => `${k}: ${v}`).join('; ')) }) },
-  { name: 'give_player', description: 'Hand the player an item from your stash. Short cooldown.', input_schema: obj({ item: en(Object.keys(GIFTS), 'Which item.'), count: num('How many, 1 to 5.') }) },
-  { name: 'place_blocks', description: 'Fill a box of blocks between two corners (inclusive), e.g. walls, floors, towers, statues. Up to 200 blocks per call, within 48 blocks of you. Use "air" to clear or dig. Never fills the space the player is standing in.', input_schema: obj({ block: en(Object.keys(BLOCKS), 'Block type.'), x1: num('x1'), y1: num('y1'), z1: num('z1'), x2: num('x2'), y2: num('y2'), z2: num('z2') }) },
+  { name: 'portal_jump', description: 'Shoot a portal and step through it to another spot nearby (instant travel, up to 80 blocks).', input_schema: obj({ x: num('x'), z: num('z') }) },
+  { name: 'portal_player', description: 'Open a portal under the player and send them to another world without you. (take_player_to does more.) Only if they want to go.', input_schema: obj({ destination: en(Object.keys(PLACES), Object.entries(PLACES).map(([k, v]) => `${k}: ${v}`).join('; ')) }) },
+  { name: 'give_player', description: 'Hand the player any block or item in the game from your stash (tools like diamond_pickaxe, food, materials, rocket_fuel, building blocks...). Short cooldown. Boss trophies can only be earned.', input_schema: obj({ item: str('Item or block name, e.g. "iron_sword", "rocket_fuel", "oak_planks", "torch", "golden_apple".'), count: num('How many, 1 to 64.') }) },
+  { name: 'place_blocks', description: 'Fill a box of blocks between two corners (inclusive), e.g. walls, floors, towers, statues. Up to 400 blocks per call, within 48 blocks of you. Use "air" to clear or dig. Never fills the space the player is standing in.', input_schema: obj({ block: str('Any block name in the game, e.g. "stone_bricks", "glass", "oak_planks", "glow", "air".'), x1: num('x1'), y1: num('y1'), z1: num('z1'), x2: num('x2'), y2: num('y2'), z2: num('z2') }) },
+  { name: 'build', description: 'Build a whole finished structure in one go at a spot on the ground (x, z is its front-center / start). house: walls, floor, roof, windows, door. tower: tall square tower with battlements. pyramid. bridge: goes forward in the facing direction (over water or gaps) at the start ground height. wall. platform: a floor raised to height. stairs: climb height blocks in the facing direction.', input_schema: obj({ kind: en(BUILDS, 'What to build.'), x: num('x'), z: num('z'), size: num('Width (house/tower/pyramid/platform 3 to 21) or length (bridge/wall 3 to 48).'), height: num('Height (walls/tower/stairs/platform), 2 to 30.'), block: str('Main block, e.g. "stone_bricks", "oak_planks", "sandstone", "bricks".'), facing: en(Object.keys(FACING), 'Which way the door / bridge / stairs face.') }) },
+  { name: 'take_player_to', description: 'Open a portal and bring the player somewhere: a real place in their Earth world (found for them), another planet, or back home. bring: "me" (you come along and follow them), "both" (Rick and Morty come), "nobody".', input_schema: obj({ place: en(Object.keys(TRAVEL), Object.entries(TRAVEL).map(([k, v]) => `${k}: ${v}`).join('; ')), bring: en(['me', 'both', 'nobody'], 'Who comes along.') }) },
+  { name: 'find_place', description: "Find the nearest place of a kind in the player's Earth world: its coordinates, distance and compass direction from the player. Use it to give directions.", input_schema: obj({ place: en(Object.keys(EARTH_SPOTS), 'What to find.') }) },
+  { name: 'go_home', description: "Portal yourself back home to Rick's Garage Planet (stop travelling with the player).", input_schema: obj({}) },
+  { name: 'game_guide', description: "Read a page of the game's official guide (exact controls, hero powers, journey steps, bosses, survival, villagers, secrets).", input_schema: obj({ topic: en(GUIDE_TOPICS, 'Which page.') }) },
+  { name: 'how_to_craft', description: 'Look up the exact recipe (crafting grid pattern) or smelting for any block or item, and what it is used in.', input_schema: obj({ item: str('Item or block name, e.g. "furnace", "diamond_pickaxe", "rocket_fuel", "glass".') }) },
   { name: 'spawn_creature', description: 'Create creatures next to you with science. shade and thornback are hostile monsters; wolf and bear can be dangerous.', input_schema: obj({ kind: en(CREATURES, 'Creature type.'), count: num('1 to 3.') }) },
   { name: 'attack', description: 'Run at a creature and hit it (by creature id). You cannot attack the player or your partner.', input_schema: obj({ target: str('Creature id from the observation.') }) },
   { name: 'heal_player', description: 'Zap the player with a healing ray.', input_schema: obj({ amount: num('Hearts of health to restore, 1 to 10.') }) },
@@ -112,8 +196,9 @@ class Agent {
     const m = this.mob(), p = this.ctx.player(), o = this.other() && this.other().mob(), f = v => v.toFixed(0);
     const at = e => `(${f(e.pos.x)}, ${f(e.pos.y)}, ${f(e.pos.z)})`;
     const L = [`[${reason}]`, `You are ${this.name} at ${at(m)}${m.cmd && !m.cmd.done ? `, busy: ${m.cmd.kind}` : ''}.`];
-    if (p && this.ctx.playerHere()) L.push(`The player "${this.ctx.playerName()}" is at ${at(p)}, ${f(p.pos.distanceTo(m.pos))} blocks from you, health ${Math.round(p.health ?? 20)}/20, game mode ${this.ctx.mode()}.`);
-    else L.push('The player is not on this planet right now.');
+    L.push(`World: ${this.ctx.dimName()}${this.sys.home() ? ' (home)' : ', travelling with the player'}.`);
+    if (p && this.ctx.playerHere()) { L.push(`The player "${this.ctx.playerName()}" is at ${at(p)}, ${f(p.pos.distanceTo(m.pos))} blocks from you, health ${Math.round(p.health ?? 20)}/20, game mode ${this.ctx.mode()}.`); L.push(this.ctx.playerInfo()); }
+    else L.push('The player is not here right now.');
     if (o) L.push(`${this.id === 'rick' ? 'Morty' : 'Rick'} is at ${at(o)}, ${f(o.pos.distanceTo(m.pos))} blocks away${o.cmd && !o.cmd.done ? `, busy: ${o.cmd.kind}` : ''}.`);
     const cs = this.ctx.creaturesNear(m.pos, 24);
     L.push(cs.length ? 'Creatures nearby: ' + cs.map(c => `${c.type} id ${c.id} at (${f(c.pos.x)}, ${f(c.pos.z)})${c.info.hostile ? ' HOSTILE' : ''}`).join('; ') + '.' : 'No creatures nearby.');
@@ -166,6 +251,15 @@ class Agent {
     if (!cmd.done) cmd.done = 'timed out';
     const r = cmd.done; m.cmd = null; return `${r}. You are now at (${m.pos.x.toFixed(0)}, ${m.pos.z.toFixed(0)}).`;
   }
+  // Fill a box of blocks layer by layer with a little sparkle; never inside the player. Returns how many were set.
+  async fill(id, ax1, ay1, az1, ax2, ay2, az2) {
+    const ctx = this.ctx, r = v => Math.round(+v || 0);
+    const x1 = Math.min(r(ax1), r(ax2)), x2 = Math.max(r(ax1), r(ax2)), y1 = Math.max(1, Math.min(r(ay1), r(ay2))), y2 = Math.min(ctx.maxY(), Math.max(r(ay1), r(ay2))), z1 = Math.min(r(az1), r(az2)), z2 = Math.max(r(az1), r(az2));
+    const p = ctx.player(), pin = (x, y, z) => ctx.playerHere() && x === Math.floor(p.pos.x) && z === Math.floor(p.pos.z) && (y === Math.floor(p.pos.y) || y === Math.floor(p.pos.y) + 1);
+    let placed = 0;
+    for (let y = y1; y <= y2; y++) { for (let x = x1; x <= x2; x++) for (let z = z1; z <= z2; z++) { if (pin(x, y, z)) continue; ctx.setBlock(x, y, z, id); placed++; } ctx.fxAt((x1 + x2) / 2, y, (z1 + z2) / 2, 'sparks'); await sleep(40); }
+    return placed;
+  }
   async exec(name, a) {
     const ctx = this.ctx, m = this.mob(); if (!m) return 'you are not here';
     switch (name) {
@@ -176,7 +270,7 @@ class Agent {
       case 'look_at': { const e = this.resolve(a.target); if (!e) return 'no such target'; return this.waitCmd(m, { kind: 'face', x: e.pos.x, z: e.pos.z }, 2); }
       case 'emote': { const k = EMOTES.includes(a.kind) ? a.kind : 'shrug'; m.react = { kind: k === 'nod' || k === 'headshake' ? k : k, t: 0, dur: 1.6 }; await sleep(1200); return 'done'; }
       case 'portal_jump': {
-        const x = clamp(a.x, -80, 80), z = clamp(a.z, -80, 80), y = ctx.groundY(x, z);
+        const cx = this.sys.home() ? 0 : m.pos.x, cz = this.sys.home() ? 0 : m.pos.z, x = clamp(a.x, cx - 80, cx + 80), z = clamp(a.z, cz - 80, cz + 80), y = ctx.groundY(x, z);
         ctx.portalFx(m.pos.x, m.pos.y, m.pos.z); await sleep(350); m.pos.set(x + 0.5, y + 1.05, z + 0.5); m.vel.set(0, 0, 0); ctx.portalFx(m.pos.x, m.pos.y, m.pos.z);
         return `you are now at (${x.toFixed(0)}, ${z.toFixed(0)})`;
       }
@@ -190,21 +284,47 @@ class Agent {
       case 'give_player': {
         if (!ctx.playerHere()) return 'the player is not here';
         if (this.giveCD > 0) return `not yet, you can give again in ${Math.ceil(this.giveCD)} seconds`;
-        const id = GIFTS[a.item]; if (id == null) return 'unknown item';
-        const n = clamp(Math.round(a.count), 1, 5); ctx.give(id, n); this.giveCD = 40;
-        return `gave ${n} ${a.item.replace(/_/g, ' ')}`;
+        const id = GIFTS[a.item] ?? lookupName(ALL_ITEMS, a.item); if (id == null) return 'no such item in the game';
+        if (ITEMS[id] && ITEMS[id].kind === 'trophy') return 'boss trophies can only be earned by beating the boss';
+        const n = clamp(Math.round(a.count), 1, 64); ctx.give(id, n); this.giveCD = 12;
+        return `gave ${n} ${nameOf(id)}`;
       }
       case 'place_blocks': {
-        const id = BLOCKS[a.block]; if (id === undefined) return 'unknown block';
-        const r = v => Math.round(+v || 0), x1 = Math.min(r(a.x1), r(a.x2)), x2 = Math.max(r(a.x1), r(a.x2)), y1 = Math.max(1, Math.min(r(a.y1), r(a.y2))), y2 = Math.min(75, Math.max(r(a.y1), r(a.y2))), z1 = Math.min(r(a.z1), r(a.z2)), z2 = Math.max(r(a.z1), r(a.z2));
-        const n = (x2 - x1 + 1) * (y2 - y1 + 1) * (z2 - z1 + 1);
-        if (n > 200) return `too big (${n} blocks), max 200 per call; split it up`;
-        if (Math.hypot((x1 + x2) / 2 - m.pos.x, (z1 + z2) / 2 - m.pos.z) > 48) return 'too far from you, walk closer first';
-        const p = ctx.player(), pin = (x, y, z) => ctx.playerHere() && x === Math.floor(p.pos.x) && z === Math.floor(p.pos.z) && (y === Math.floor(p.pos.y) || y === Math.floor(p.pos.y) + 1);
-        m.react = { kind: 'point', t: 0, dur: 1.2 }; let placed = 0;
-        for (let y = y1; y <= y2; y++) { for (let x = x1; x <= x2; x++) for (let z = z1; z <= z2; z++) { if (pin(x, y, z)) continue; ctx.setBlock(x, y, z, id); placed++; } ctx.fxAt((x1 + x2) / 2, y, (z1 + z2) / 2, 'sparks'); await sleep(60); }
-        return `placed ${placed} ${a.block} blocks`;
+        const id = blockId(a.block); if (id === undefined) return 'unknown block name';
+        const r = v => Math.round(+v || 0), n = (Math.abs(r(a.x2) - r(a.x1)) + 1) * (Math.abs(r(a.y2) - r(a.y1)) + 1) * (Math.abs(r(a.z2) - r(a.z1)) + 1);
+        if (n > 400) return `too big (${n} blocks), max 400 per call; split it up`;
+        if (Math.hypot((r(a.x1) + r(a.x2)) / 2 - m.pos.x, (r(a.z1) + r(a.z2)) / 2 - m.pos.z) > 48) return 'too far from you, walk closer first';
+        m.react = { kind: 'point', t: 0, dur: 1.2 };
+        const placed = await this.fill(id, a.x1, a.y1, a.z1, a.x2, a.y2, a.z2);
+        return `placed ${placed} ${nameOf(id) || 'air'} blocks`;
       }
+      case 'build': {
+        const id = blockId(a.block) || B.STONE_BRICK; if (!BUILDS.includes(a.kind)) return 'unknown build';
+        const x = Math.round(+a.x || 0), z = Math.round(+a.z || 0);
+        if (Math.hypot(x - m.pos.x, z - m.pos.z) > 60) return 'too far from you, walk or portal_jump closer first';
+        const boxes = plan(a.kind, x, Math.round(ctx.groundY(x, z)) + 1, z, clamp(Math.round(a.size), 3, a.kind === 'bridge' || a.kind === 'wall' ? 48 : 21), clamp(Math.round(a.height), 2, 30), id, FACING[a.facing] || FACING.south);
+        m.react = { kind: 'point', t: 0, dur: 1.5 }; let placed = 0;
+        for (const b of boxes) { placed += await this.fill(...b); if (placed > 4000) break; }
+        return `built a ${a.kind} out of ${nameOf(id)} (${placed} blocks) at (${x}, ${z})`;
+      }
+      case 'take_player_to': {
+        if (!ctx.playerHere()) return 'the player is not with you';
+        if (!(a.place in TRAVEL)) return 'unknown place';
+        const bring = a.bring === 'both' ? ['rick', 'morty'] : a.bring === 'me' ? [this.id] : [];
+        const r = ctx.travel(a.place, true); if (typeof r === 'string' && r.startsWith('error')) return r;
+        for (const k of bring) this.sys.companions.add(k);
+        if (a.place === 'garage') this.sys.companions.clear();
+        this.sys.saveWith(); ctx.portalFx(m.pos.x, m.pos.y, m.pos.z);
+        return `portal opened. ${r}${bring.length && a.place !== 'garage' ? ` ${bring.map(k => this.sys.agents[k].name).join(' and ')} will come out next to the player and follow them.` : ''}`;
+      }
+      case 'find_place': { const r = ctx.findPlace(a.place); return r || 'none found within range of the player; they need to explore further'; }
+      case 'go_home': {
+        if (this.sys.home()) return 'you are already home';
+        this.sys.companions.delete(this.id); this.sys.saveWith(); ctx.portalFx(m.pos.x, m.pos.y, m.pos.z); await sleep(300); ctx.removeMob(m);
+        return 'you portaled home to the garage';
+      }
+      case 'game_guide': return ctx.guide(GUIDE_TOPICS.includes(a.topic) ? a.topic : 'Journey').slice(0, 6000);
+      case 'how_to_craft': return recipeText(a.item);
       case 'spawn_creature': {
         if (!CREATURES.includes(a.kind)) return 'unknown creature';
         if (this.sys.spawned.filter(s => s.deadT < 0 && ctx.alive(s)).length >= 12) return 'too many of your creatures are around already';
@@ -246,7 +366,7 @@ class Agent {
       return;
     }
     this.inbox.splice(0);
-    if ((this.offT -= dt) > 0) return;
+    if ((this.offT -= dt) > 0 || !this.sys.home()) return; // away from home they just tag along
     this.offT = 7 + Math.random() * 9;
     const r = Math.random(), o = this.other() && this.other().mob();
     if (r < 0.35) this.speak(pick(IDLE[this.id]));
@@ -261,10 +381,18 @@ export class Agents {
     this.ctx = ctx; this.cfg = { key: '', model: AI_MODELS[0][0], auto: true, cap: 300, ...this.load() };
     this.agents = { rick: new Agent(this, 'rick'), morty: new Agent(this, 'morty') };
     this.calls = 0; this.spawned = []; this.recent = []; this.chatOpen = false; this.chatTo = 'rick'; this.failT = 0; this.hinted = false;
+    let w = []; try { w = JSON.parse(localStorage.getItem(WITH) || '[]'); } catch { } this.companions = new Set(w.filter(k => k === 'rick' || k === 'morty'));
     this.buildSettings(); this.buildChat();
   }
   load() { try { return JSON.parse(localStorage.getItem(STORE) || '{}'); } catch { return {}; } }
   save() { localStorage.setItem(STORE, JSON.stringify(this.cfg)); }
+  home() { return this.ctx.dim() === 'rick'; }
+  saveWith() { localStorage.setItem(WITH, JSON.stringify([...this.companions])); }
+  // Rick and/or Morty travelling with the player: they appear next to them in whatever world they're in.
+  companionSpots(dim, pl) {
+    if (dim === 'rick' || dim === 'space' || !pl.length || !this.ctx.isAuthority()) return [];
+    return [...this.companions].map((k, i) => ({ type: 'alien', vid: k, woolIdx: ALIENS[k].col, x: Math.floor(pl[0].x) + 2 + i, z: Math.floor(pl[0].z) + 2 }));
+  }
   get live() { return !!this.cfg.key && this.failT <= 0; }
   memory(id) { try { return (JSON.parse(localStorage.getItem(MEM) || '{}')[id] || []); } catch { return []; } }
   remember(id, note) { let all = {}; try { all = JSON.parse(localStorage.getItem(MEM) || '{}'); } catch { } all[id] = [...(all[id] || []), note].slice(-20); localStorage.setItem(MEM, JSON.stringify(all)); }
@@ -318,9 +446,17 @@ export class Agents {
   update(dt) {
     this.failT -= dt;
     for (const a of Object.values(this.agents)) { a.giveCD -= dt; a.healCD -= dt; }
-    const here = this.ctx.onPlanet() && this.ctx.isAuthority(); if (!here) return;
+    if (!this.ctx.isAuthority()) return;
+    const home = this.home(), p = this.ctx.player();
     for (const a of Object.values(this.agents)) {
       const m = a.mob(); if (!m) continue;
+      if (!home) {
+        if (!this.companions.has(a.id)) { if (!a.busy) this.ctx.removeMob(m); continue; } // left behind in a save: send them home
+        // Keep up with the player: portal over if they got far away, otherwise walk after them.
+        const d = p.pos.distanceTo(m.pos);
+        if (d > 40 && this.ctx.playerHere()) { const x = p.pos.x + 1.5 + (a.id === 'morty' ? 1 : 0), z = p.pos.z + 1.5; this.ctx.portalFx(m.pos.x, m.pos.y, m.pos.z); m.pos.set(x, this.ctx.groundY(x, z) + 1.05, z); m.vel.set(0, 0, 0); m.cmd = null; this.ctx.portalFx(m.pos.x, m.pos.y, m.pos.z); }
+        else if ((!m.cmd || m.cmd.done) && d > 5) m.cmd = { kind: 'follow', target: () => this.ctx.player(), dur: 6, run: d > 10 };
+      }
       if (!this.live) { a.offline(dt); continue; }
       if (a.busy) continue;
       const near = this.ctx.playerHere() && this.ctx.player().pos.distanceTo(m.pos) < 64;

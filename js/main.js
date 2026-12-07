@@ -14,7 +14,7 @@ import { ITEMS, ITEM_LIST, EGG, isItem, nameOf, addItemIcons, IT, maxStack } fro
 import { Survival, HUD_ICONS, FOOD_MAX, AIR_MAX } from './survival.js';
 import { MobManager, MOB_INFO, CREATURES, civOf } from './mobs.js';
 import { High } from './high.js';
-import { Journey } from './journey.js';
+import { Journey, STEPS as JOURNEY_STEPS } from './journey.js';
 import { FX, AfterImages } from './fx.js';
 import { Powers, PowerTrail, POWERS, KITS, ABILITIES, KEYS, kitId, skinColor, powerColor, playVis, RemoteBeams } from './powers.js';
 import { Sky } from './sky.js';
@@ -27,7 +27,7 @@ import { Pad, glyph } from './gamepad.js';
 import { Touch } from './touch.js';
 import { Emotes } from './emotes.js';
 import { Agents } from './agents.js';
-import { chestLoot, doomPos, ITEM_DOOM_SHARD, structuresIn, villagePlan, inVillage } from './structures.js';
+import { chestLoot, doomPos, ITEM_DOOM_SHARD, structuresIn, villagePlan, inVillage, homeVillagePos } from './structures.js';
 import { hash3 } from './noise.js';
 import { Talk } from './talk.js';
 import { Arena } from './pvp.js';
@@ -983,12 +983,57 @@ function agentFx(x, y, z, kind) {
   else fx.burst(x, y, z, C, kind === 'boom' ? 40 : 18, kind === 'boom' ? 7 : 3, { glow: kind !== 'smoke', grav: kind === 'smoke' ? -1 : 2, life: kind === 'smoke' ? 1.6 : 0.7 });
   if (kind === 'boom') { playTone(70, 0.5, 'sawtooth', 0.08); powerCtx.shake(0.3); } else if (kind !== 'lightning') playTone(kind === 'portal' ? 420 : 900, 0.15, 'sine', 0.04);
 }
+// Rick & Morty know the whole game: the Guide pages as plain text, real places in this world, and how to get there.
+const guideText = topic => { const k = Object.keys(GUIDE).find(n => n.toLowerCase().includes(String(topic).toLowerCase())) || 'Journey'; const d = document.createElement('div'); d.innerHTML = GUIDE[k](); for (const td of d.querySelectorAll('td')) td.append(' '); for (const b of d.querySelectorAll('h3,p,tr,div')) b.append('\n'); return d.textContent.replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim(); };
+function earthQuery() { if (G.dim === 'earth') return G.world; if (!G.earthQ || G.earthQ.seed !== G.seed >>> 0) G.earthQ = new World(G.seed, null, null, 'earth'); return G.earthQ; }
+function earthSpot(kind) {
+  const w = earthQuery(), o = G.dim === 'earth' ? G.player.pos : G.earthPos || { x: 8, z: 8 };
+  if (kind === 'spawn') return { x: 8, z: 8 };
+  if (kind === 'home_village') return homeVillagePos(G.seed);
+  if (kind === 'crash') return alienPos(G.seed, w);
+  if (kind === 'citadel') return doomPos(G.seed);
+  return journey.nearest(kind, o.x, o.z, 12, w);
+}
+function describeSpot(kind) {
+  const t = earthSpot(kind); if (!t) return null;
+  const o = G.dim === 'earth' ? G.player.pos : G.earthPos || { x: 8, z: 8 }, d = Math.hypot(t.x - o.x, t.z - o.z);
+  const dir = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'][Math.round(((Math.atan2(t.x - o.x, -(t.z - o.z)) + Math.PI * 2) % (Math.PI * 2)) / (Math.PI / 4)) % 8];
+  return `${kind.replace(/_/g, ' ')} at x ${t.x}, z ${t.z} on Earth: ${Math.round(d)} blocks ${dir} of ${G.dim === 'earth' ? 'the player' : 'where the player left Earth'}${G.dim === 'earth' ? '' : ' (the player is not on Earth now)'}. North is -z. They can also /tp ${t.x} 80 ${t.z} in Creative.`;
+}
+function travelTo(place) {
+  if (net.online) return 'error: portals to other places only work in single-player';
+  const land = (dim, x, z, msg) => switchDim(dim, new THREE.Vector3(x + 0.5, 70, z + 0.5), { ground: true, msg }) ? 'ok' : 'error: the portal fizzled';
+  let r;
+  if (place === 'earth') { returnEarth(); return 'the player is falling back to Earth where they left.'; }
+  if (place === 'garage') {
+    if (G.dim === 'rick') { G.player.pos.set(0.5, G.world.heightAt(0, 3) + 1.05, 3.5); G.player.vel.set(0, 0, 0); agentFx(0.5, G.player.pos.y, 3.5, 'portal'); return 'the player is back in the garage yard.'; }
+    r = land('rick', 0, 3, 'Through the portal…');
+  } else if (['moon', 'rubra', 'amora'].includes(place)) r = land(place, 0, 13, 'Through the portal…');
+  else {
+    const t = earthSpot(place); if (!t) return 'error: none of those found near the player in this world';
+    // Land outside the place, on the side facing spawn (inside a fortress or temple is no fun).
+    const back = { citadel: 60, henge: 14, hive: 16, temple: 14, tower: 8, dungeon: 6, library: 6, crash: 10, village: 0, home_village: 0, spawn: 0 }[place] || 0, len = Math.hypot(t.x, t.z) || 1;
+    r = land('earth', Math.round(t.x - t.x / len * back), Math.round(t.z - t.z / len * back), 'Through the portal…');
+    if (r === 'ok') return `the player is arriving at the ${EARTH_SPOT_NAMES[place] || place} (x ${t.x}, z ${t.z}).`;
+  }
+  if (r === 'ok') { setTimeout(() => toast('You stumble out of a green portal on ' + DIM_NAMES[place === 'garage' ? 'rick' : place] + '.'), 1500); return `the player is going to ${DIM_NAMES[place === 'garage' ? 'rick' : place]}.`; }
+  return r;
+}
+const EARTH_SPOT_NAMES = { spawn: 'world spawn', home_village: 'village near spawn', village: 'nearest village', crash: 'alien crash site', henge: 'stone henge', hive: 'jungle hive', citadel: "edge of Doom's Citadel", temple: 'desert temple', tower: 'ruined tower', dungeon: 'buried dungeon', library: 'hidden library' };
+function playerInfoText() {
+  const inv = new Map(); for (const sl of G.inv.slots) if (sl) inv.set(sl.id, (inv.get(sl.id) || 0) + sl.count);
+  const held = G.inv.selected(), kit = KITS[settings.power], step = journey.current;
+  return `Player's held item: ${held ? nameOf(held.id) : 'nothing'}. Hero powers: ${kit && settings.power !== 'none' ? kit.name : 'none'}. Journey: ${journey.done.size}/${JOURNEY_STEPS.length} done${step ? `, next goal "${step.title}"` : ', all done'}. Inventory: ${[...inv].slice(0, 16).map(([id, n]) => `${nameOf(id)} x${n}`).join(', ') || 'empty'}.`;
+}
 const agents = new Agents({
   findMob: id => { for (const m of mobs.mobs.values()) if (m.vid === id && m.deadT < 0) return m; return null; },
   mobById: n => mobs.mobs.get(n) || null,
   alive: m => m.deadT < 0 && mobs.mobs.get(m.id) === m,
   player: () => G.player, playerName: () => settings.name || 'Player', mode: () => G.mode,
-  onPlanet: () => G.dim === 'rick', playerHere: () => G.dim === 'rick' && G.state === 'playing', paused: () => G.state !== 'playing',
+  onPlanet: () => G.dim === 'rick', playerHere: () => G.state === 'playing', paused: () => G.state !== 'playing',
+  dim: () => G.dim, dimName: () => DIM_NAMES[G.dim] || G.dim, maxY: () => H - 2,
+  removeMob: m => { agentFx(m.pos.x, m.pos.y, m.pos.z, 'portal'); mobs.remove(m); },
+  playerInfo: playerInfoText, guide: guideText, findPlace: describeSpot, travel: travelTo,
   isAuthority: () => !net.online || net.role === 'host',
   creaturesNear: (pos, r) => [...mobs.mobs.values()].filter(m => !m.rm && m.deadT < 0 && m.pos.distanceTo(pos) < r).slice(0, 10),
   groundY: (x, z) => G.world.heightAt(Math.floor(x), Math.floor(z)),
@@ -2154,7 +2199,7 @@ function npcSpots(pl) {
   for (const sp of extraNpcSpots(pl)) out.push(sp);
   return out;
 }
-const extraNpcSpots = pl => alienSpots(G.dim, G.world, pl);
+const extraNpcSpots = pl => [...alienSpots(G.dim, G.world, pl), ...agents.companionSpots(G.dim, pl)];
 const itemMats = new Map(), itemQuad = new THREE.PlaneGeometry(0.42, 0.42);
 function itemMesh(id) {
   let m = itemMats.get(id);

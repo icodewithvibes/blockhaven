@@ -73,8 +73,8 @@ export class Journey {
   }
 
   // Nearest structure of a kind, searching region by region outward (cached by the world).
-  nearest(kind, x, z, maxR = 9) {
-    const world = this.ctx.world(); if (!world) return null;
+  nearest(kind, x, z, maxR = 9, world = this.ctx.world()) {
+    if (!world) return null;
     if (kind === 'citadel') { const d = doomPos(world.seed); return { x: d.x, z: d.z }; }
     if (kind === 'crash') { const a = this.ctx.alienPos(); return a ? { x: a.x, z: a.z } : null; }
     const rx0 = Math.floor(x / REGION), rz0 = Math.floor(z / REGION);
