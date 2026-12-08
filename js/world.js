@@ -24,14 +24,16 @@ export function makeBlockMaterials(tex) {
   const vs = `
     attribute vec3 aData;
     uniform float uTime; uniform float uWind;
-    varying vec2 vUv; varying float vLayer; varying float vAO; varying float vFlag; varying vec3 vWorld; varying float vDist; varying float vLight; varying vec3 vTint;
+    varying vec2 vUv; varying float vLayer; varying float vAO; varying float vFlag; varying vec3 vWorld; varying float vDist; varying float vLight; varying vec3 vTint; varying float vWet;
     float vh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       return mix(mix(vh(i), vh(i + vec2(1.0, 0.0)), f.x), mix(vh(i + vec2(0.0, 1.0)), vh(i + vec2(1.0, 1.0)), f.x), f.y); }
     void main(){
       // aData.y packs ambient occlusion (0..1) plus 2x the lamp-light level (0..15).
-      float lq = floor(aData.y * 0.5 + 0.001);
-      vUv = uv; vLayer = aData.x; vAO = aData.y - 2.0 * lq; vLight = lq / 12.0; vFlag = aData.z;
+      // +64 marks a face that touches water (a real sea or lake bed, not a dry cave below sea level).
+      vWet = step(63.5, aData.y); float ad = aData.y - 64.0 * vWet;
+      float lq = floor(ad * 0.5 + 0.001);
+      vUv = uv; vLayer = aData.x; vAO = ad - 2.0 * lq; vLight = lq / 12.0; vFlag = aData.z;
       vec4 wp = modelMatrix * vec4(position, 1.0);
       if (vFlag > 0.5 && vFlag < 1.5) {
         float ph = wp.x * 0.45 + wp.z * 0.35 + wp.y * 0.25;
@@ -76,7 +78,7 @@ export function makeBlockMaterials(tex) {
       float edge = smoothstep(0.0, 0.08, min(min(s.x, 1.0 - s.x), min(s.y, 1.0 - s.y)));
       return mix(1.0, r * 0.25, edge);
     }
-    varying vec2 vUv; varying float vLayer; varying float vAO; varying float vFlag; varying vec3 vWorld; varying float vDist; varying float vLight; varying vec3 vTint;
+    varying vec2 vUv; varying float vLayer; varying float vAO; varying float vFlag; varying vec3 vWorld; varying float vDist; varying float vLight; varying vec3 vTint; varying float vWet;
     // Slope of one travelling wave (for an analytic water normal).
     vec2 waveG(vec2 p, vec2 d, float fr, float sp, float amp) { return d * fr * amp * cos(dot(p, d) * fr + uTime * sp); }
     float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -224,8 +226,9 @@ export function makeBlockMaterials(tex) {
           alpha = mix(0.72, 0.96, fres);
         }
       }
-      // Under the sea surface: caustics dance on the sea bed and the colour shifts blue-green with depth.
-      if (!water && vFlag != 5.0 && vWorld.y < uSeaY - 0.05) {
+      // Under water: caustics dance on the sea bed and the colour shifts blue-green with depth. Only on faces
+      // that touch water, so dry caves and tunnels below sea level keep their own colour.
+      if (!water && vFlag != 5.0 && vWet > 0.5 && vWorld.y < uSeaY - 0.05) {
         float below = uSeaY - vWorld.y;
         float ca = caustics(vWorld.xz + n.xz * 0.3 + vec2(vWorld.y * 0.2));
         float face = max(n.y, 0.0) * 0.8 + 0.2;
@@ -250,7 +253,7 @@ export function makeBlockMaterials(tex) {
         if (pk > 0.6) col *= (0.6 + 0.32 * (1.0 - exp(-(pk - 0.6) / 0.32))) / pk;
       }
       // Low mist settling in valleys and over water in the distance.
-      if (uUnder < 0.5 && vFlag != 5.0) {
+      if (uUnder < 0.5 && vFlag != 5.0 && (vWet > 0.5 || vWorld.y > uSeaY - 6.0)) {
         float mist = exp(-max(vWorld.y - uSeaY, 0.0) * 0.1) * smoothstep(12.0, uFogFar * 0.9, vDist) * 0.26;
         col = mix(col, uFogColor * 1.04, mist);
       }
@@ -303,7 +306,7 @@ for (let i = 0; i < 256; i++) if (BLOCKS[i] && BLOCKS[i].emissive) EMIT[i] = 1;
 const _c = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]];
 
 const EPS = 0.0016;
-function emitQuad(b, d, dir, px, py, pz, w, h, tile, ao, flag, yDrop, off, lt) {
+function emitQuad(b, d, dir, px, py, pz, w, h, tile, ao, flag, yDrop, off, lt, wet) {
   const u = (d + 1) % 3, v = (d + 2) % 3;
   for (let k = 0; k < 4; k++) { _c[k][0] = px; _c[k][1] = py; _c[k][2] = pz; }
   _c[1][u] += w; _c[2][u] += w; _c[2][v] += h; _c[3][v] += h;
@@ -317,7 +320,7 @@ function emitQuad(b, d, dir, px, py, pz, w, h, tile, ao, flag, yDrop, off, lt) {
     b.pos.push(_c[k][0] + off, _c[k][1] + off - drop, _c[k][2] + off);
     const au = auv[k][0], av = auv[k][1];
     if (d === 2) b.uv.push(au, av); else b.uv.push(av, au);
-    b.data.push(tile, flag === 5 ? 1 : AO_CURVE[ao[k]] + (lt ? 2 * lt[k] : 0), flag);
+    b.data.push(tile, (flag === 5 ? 1 : AO_CURVE[ao[k]] + (lt ? 2 * lt[k] : 0)) + (wet ? 64 : 0), flag);
   }
   const i = b.n;
   const flip = ao[1] + ao[3] > ao[0] + ao[2];
@@ -928,7 +931,8 @@ export class World {
             const flag = blk.emissive ? 5 : liquid ? (d === 1 && dir > 0 ? 4 : 6) : IS_LEAVES(a) ? 1 : (d === 1 && dir > 0 && GRASSY.has(a)) ? 7 : 0;
             mask[n] = (tile + 1) | (a0 << 8) | (a1 << 10) | (a2 << 12) | (a3 << 14) |
               ((liquid || TYPE[a] === TRANSLUCENT ? 1 : 0) << 16) | (flag << 17) |
-              ((liquid && (d !== 1 || dir > 0) && get(pos[0], pos[1] + 1, pos[2]) !== B.WATER ? 1 : 0) << 20);
+              ((liquid && (d !== 1 || dir > 0) && get(pos[0], pos[1] + 1, pos[2]) !== B.WATER ? 1 : 0) << 20) |
+              ((!liquid && nb === B.WATER ? 1 : 0) << 21);   // this face is under water
             any = true;
           }
           if (!any) continue;
@@ -950,7 +954,7 @@ export class World {
                 }
               }
               const p = [0, 0, 0]; p[d] = s + (dir > 0 ? 1 : 0); p[u] = i; p[v] = j;
-              emitQuad((k >> 16) & 1 ? wt : op, d, dir, p[0], p[1], p[2], w, h, (k & 255) - 1, ao, (k >> 17) & 7, (k >> 20) & 1 ? 0.12 : 0, 0, lk ? lt : null);
+              emitQuad((k >> 16) & 1 ? wt : op, d, dir, p[0], p[1], p[2], w, h, (k & 255) - 1, ao, (k >> 17) & 7, (k >> 20) & 1 ? 0.12 : 0, 0, lk ? lt : null, (k >> 21) & 1);
               for (let hh = 0; hh < h; hh++) for (let kk = 0; kk < w; kk++) mask[n + kk + hh * nu] = 0;
               i += w;
             }
