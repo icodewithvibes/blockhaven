@@ -221,6 +221,11 @@ export class Story {
     const fn = this['cs_' + id]; if (!fn) return;
     this.flags()['cine_' + id] = 1; this.ctx.save();
     const c = this.ctx;
+    if (id !== 'intro') { // only the opening (where Rick and Morty show up) is a cutscene; missions just carry on
+      const tell = TELL[id]; if (tell) c.hear(tell);
+      if (id === 'victory') setTimeout(() => this.showBanner('THE END?', 'Blockhaven is free. One last trip: fly to Lumen.', []), 800);
+      return;
+    }
     c.cutscene.run(cs => fn.call(this, cs), {
       begin: () => c.hold(true),
       cleanup: () => this.dropHolo(),

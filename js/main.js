@@ -1307,6 +1307,7 @@ const agents = new Agents({
   view: (from, at, m) => agentView(from, at, m && m.root),
   restore: (x, z, r) => restoreArea(x, z, r),
   playerLook: pid => playerLook(pid),
+  metRM: () => story.seen('intro') || !!localStorage.getItem('blockhaven_cine_rm_' + String(G.seed)) || (journey.done && journey.done.size > 0), // introduced (old saves already know them)
   spawnSoon: () => { mobs.spawnT = Math.min(mobs.spawnT || 0, 0.2); }, // a phone call: they show up right away
   // Doing quests for real: the player's current Journey step, where things are, the bosses, their own moves.
   questStep: pid => {

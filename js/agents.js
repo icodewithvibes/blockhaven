@@ -17,9 +17,9 @@ import { ALIENS } from './space.js';
 import { TERRAINS, FEATURES } from './dims.js';
 
 export const AI_MODELS = [
-  ['claude-opus-5-5', 'Claude Opus 5.5 (smartest)'],
-  ['claude-sonnet-5-5', 'Claude Sonnet 5.5 (fast and smart)'],
-  ['claude-haiku-5-5', 'Claude Haiku 5.5 (cheapest)'],
+  ['claude-haiku-5-5', 'Claude Haiku 5.5 (fast and cheap, recommended)'],
+  ['claude-sonnet-5-5', 'Claude Sonnet 5.5'],
+  ['claude-opus-5-5', 'Claude Opus 5.5 (smartest, priciest)'],
 ];
 const STORE = 'bh_claude', MEM = 'bh_claude_mem', WITH = 'bh_rm_with';
 // The official Anthropic SDK (1.17.0) is kept in the game itself, so networks that block CDNs (like school ones) still work.
@@ -438,9 +438,10 @@ class Agent {
         const mem = this.sys.memory(this.id);
         obs = (mem.length ? 'Your long-term memory notes:\n- ' + mem.join('\n- ') + '\n\n' : '') + (this.sys.recent.length ? 'Recently said around you:\n' + this.sys.recent.slice(-30).join('\n') + '\n\n' : '') + obs;
       }
-      // Big build requests get Opus with more thinking and more steps; everything else runs on Sonnet.
+      // Big build requests get more thinking and more steps.
       const heard = (obs.split('You heard:')[1] || '').split('\n').filter(l => l.includes(' said to you: ')).join(' '), big = BIG_BUILD.test(heard), model = this.sys.modelFor(big);
       this.engaged = !!heard || /talked|called|punched|portaled|waiting/.test(reason); // someone wants something: think it through
+      this.sys.effortNow = big ? 'high' : this.engaged ? 'medium' : 'low'; // Haiku: think properly when someone asked for something
       const m0 = this.mob(); if (this.engaged && m0) { this.ctx.say(m0, '💭 ...'); this.ctx.netSay(m0.id, '💭 ...'); } // show they heard you right away
       if (this.lastModel && model !== this.lastModel) this.messages = stripThinking(this.messages); // thinking only carries within one model
       this.lastModel = model;
@@ -1216,6 +1217,7 @@ export class Agents {
     this.lastInput = performance.now(); // the host's own keyboard/mouse: when nobody touches it, it's just a computer hosting the game
     for (const ev of ['keydown', 'mousedown', 'touchstart', 'wheel']) addEventListener(ev, () => { this.lastInput = performance.now(); }, { passive: true, capture: true });
     this.ctx = ctx; this.cfg = { key: '', model: AI_MODELS[0][0], auto: true, cap: 300, ...this.load() };
+    if (!this.cfg.haiku) { this.cfg.model = 'claude-haiku-5-5'; this.cfg.haiku = 1; this.save(); } // everyone moves to Haiku once
     this.agents = { rick: new Agent(this, 'rick'), morty: new Agent(this, 'morty') };
     this.calls = 0; this.spawned = []; this.recent = []; this.chatOpen = false; this.chatTo = 'rick'; this.failT = 0; this.hinted = false;
     let w = []; try { w = JSON.parse(localStorage.getItem(WITH) || '[]'); } catch { } this.companions = new Set(w.filter(k => k === 'rick' || k === 'morty'));
@@ -1358,6 +1360,7 @@ export class Agents {
       if (!woke && this.live && !a.busy && !a.wake && this.with(k)) { a.wake = `${who} just finished a Journey objective ("${title}"): react in one quick line and help with the next one`; woke = true; }
     }
   }
+  met() { return !this.ctx.metRM || this.ctx.metRM(); } // the intro (or their garage) introduces them; before that they're strangers
   saveWith() { localStorage.setItem(WITH, JSON.stringify([...this.companions])); }
   // Rick and/or Morty travelling with the player: they appear next to them in whatever world they're in.
   // In multiplayer each of them follows whoever talked to them last, into any world. Their brain (and their Claude
@@ -1366,6 +1369,7 @@ export class Agents {
   with(id) { return this.companions.has(id); }
   companionSpots(dim, pl) {
     if (dim === 'rick' || dim === 'space' || !pl.length) return [];
+    if (!this.met()) return [];
     return ['rick', 'morty'].filter(k => this.with(k) && this.runs(k)).map(k => { const f = this.agents[k].fp() || pl[0]; return { type: 'alien', vid: k, woolIdx: ALIENS[k].col, x: Math.floor(f.pos ? f.pos.x : f.x) + (k === 'rick' ? -3 : 3), z: Math.floor(f.pos ? f.pos.z : f.z) + 3 }; });
   }
   // ---- multiplayer: who runs Rick / Morty ----
@@ -1442,7 +1446,7 @@ export class Agents {
     return this._c;
   }
   // The game's shared server: Sonnet 5.5, and Opus 5.5 for big builds. With your own key, the model you picked.
-  modelFor(big) { return this.proxy ? 'claude-sonnet-5-5' : this.cfg.model; } // Sonnet for everything: fast; big builds just think longer
+  modelFor(big) { return this.proxy ? 'claude-haiku-5-5' : this.cfg.model; } // Haiku for everything: fast and cheap; it thinks harder when it matters
   // Multiplayer friends (often on school networks that block Claude) ask the host's game to make the call for them.
   relay() { return this.ctx.online() && !this.ctx.isHost(); }
   async call(id, messages, model = this.modelFor(false), big = false) {
@@ -1477,11 +1481,11 @@ export class Agents {
     const params = {
       model, max_tokens: big ? 8192 : 4096, system: WORLD + '\n\n' + PERSONA[id] + '\n\n' + IDENTITY[id], tools: TOOLS, messages,
       thinking: { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } }, // they think before acting; old pictures get trimmed from history, so stale thinking is dropped instead of failing
-      output_config: { effort: big ? 'medium' : 'low' }, // fast answers; only big builds get longer planning
+      output_config: { effort: big ? 'high' : model.includes('haiku') ? (this.effortNow || 'medium') : big ? 'medium' : 'low' }, // Haiku thinks properly on real requests; idle turns stay quick
       cache_control: { type: 'ephemeral' },     // the system prompt + tools + history are reused every call
     };
     // Opus/Sonnet: if a safety check declines a turn, the API retries it on a fallback model instead of stopping.
-    if (model.includes('haiku')) return c.messages.create({ ...params, thinking: { type: 'adaptive' }, messages: stripThinking(messages) });
+    if (model.includes('haiku')) return c.beta.messages.create({ ...params, betas: ['thinking-binding-controls-2026-08-01'] }); // keeps its thinking between steps; no server-side fallback on Haiku
     return c.beta.messages.create({ ...params, betas: ['server-side-fallback-2026-07-01', 'thinking-binding-controls-2026-08-01'], fallbacks: 'default' });
   }
   fail(e) {
@@ -1508,6 +1512,8 @@ export class Agents {
   // from: { id, name } of the speaker ('me' is the player at this computer). Clients forward to the host, which runs the agents.
   playerSays(text, to, from = { id: 'me', name: this.ctx.playerName() }) {
     if (!['rick', 'morty', 'both'].includes(to)) to = 'rick';
+    if (!this.met()) { this.ctx.toast('You haven\'t met Rick and Morty yet. Keep playing: they\'ll show up.'); return; }
+    for (const k of (to === 'both' ? ['rick', 'morty'] : [to])) this.agents[k].lastTalk = performance.now();
     const who = to === 'both' ? ['rick', 'morty'] : [to], line = (to === 'both' ? '' : `(to ${this.agents[to].name}) `) + text;
     // Online, every game hears every line; whoever runs Rick / Morty (wherever they are) acts on it. Talking to one
     // of them makes them follow you, into your world if you're somewhere else.
@@ -1543,8 +1549,12 @@ export class Agents {
         // Keep up with the player: portal over if they got far away, otherwise walk after them.
         const d = p.pos.distanceTo(m.pos);
         if (!m.arrived) { m.arrived = true; this.ctx.portalIn(m); } // they step out of a portal, not out of thin air
-        if (d > 40) { const x = p.pos.x + (a.id === 'morty' ? 3 : -3), z = p.pos.z + 2; this.ctx.portalFx(m.pos.x, m.pos.y, m.pos.z); m.pos.set(x, this.ctx.groundY(x, z) + 1.05, z); m.vel.set(0, 0, 0); m.cmd = null; this.ctx.portalIn(m, p.pos); }
-        else if ((!m.cmd || m.cmd.done) && d > (a.id === 'rick' ? 9 : 7)) m.cmd = { kind: 'follow', target: () => a.fp(), dur: 6, run: d > 14 }; // they hang back a bit and catch up, not glued to you
+        if (!this.met()) { if (!a.busy) this.ctx.removeMob(m); continue; }
+        if (!a.lastTalk) a.lastTalk = performance.now();
+        // Nobody's asked them anything for 5 minutes (and nothing's going on): they head home instead of shadowing you forever.
+        if (!a.busy && !this.fightJob && !this.hold && performance.now() - a.lastTalk > 300000) { a.lastTalk = performance.now(); a.busy = true; a.speak(a.id === 'rick' ? 'I\'m heading back to the garage. Call me if something explodes.' : 'I-I\'m gonna head home! Press P if you need us!'); setTimeout(() => a.exec('go_home', {}).finally(() => { a.busy = false; }), 1800); continue; }
+        if (d > 72 && performance.now() - (m.hopAt || 0) > 30000) { m.hopAt = performance.now(); const x = p.pos.x + (a.id === 'morty' ? 3 : -3), z = p.pos.z + 2; this.ctx.portalFx(m.pos.x, m.pos.y, m.pos.z); m.pos.set(x, this.ctx.groundY(x, z) + 1.05, z); m.vel.set(0, 0, 0); m.cmd = null; this.ctx.portalIn(m, p.pos); }
+        else if ((!m.cmd || m.cmd.done || (d > 20 && m.cmd.kind === 'follow' && !m.cmd.run)) && d > (a.id === 'rick' ? 9 : 7)) m.cmd = { kind: 'follow', target: () => a.fp(), dur: 6, run: d > 14 }; // they hang back a bit and catch up, not glued to you
       }
       if (this.hold) continue; // a cutscene is directing them
       if (!this.live) { a.offline(dt); continue; }
