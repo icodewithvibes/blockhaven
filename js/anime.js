@@ -7,6 +7,7 @@ import * as THREE from '../vendor/three.module.min.js';
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const rnd = (a = 1) => (Math.random() - 0.5) * 2 * a;
 const pick = a => a[(Math.random() * a.length) | 0];
+const HAKI_C = [0.7, 0.05, 0.15];
 
 // ---------- techniques ----------
 export const ANIME_AB = {
@@ -205,7 +206,7 @@ export function installAnime(P, H) {
   const M = {
     // Current form, its colour and damage multiplier.
     get fm() { return this.kit.forms ? this.kit.forms[this.form || 0] : null; },
-    get mul() { const f = this.fm; return f ? f.mul : 1; },
+    get mul() { const f = this.fm; return (f ? f.mul : 1) * (this.isOn('kaioken') ? 1.5 : 1); },
     fcol() { const f = this.fm; return f ? f.col : this.color; },
     abName(i) { const f = this.fm, n = this.kit.ab[i]; return (f && f.names && f.names[i]) || (n === 'kamehameha' && this.kit.forms && this.form === 0 ? 'Kamehameha' : null); },
 
@@ -218,8 +219,12 @@ export function installAnime(P, H) {
       this.setForm(next, true);
     },
     setForm(i, fxOn) {
-      const K = this.kit, c = this.ctx, p = c.player(), q = p.pos; if (!K.forms) return;
+      const K = this.kitBase || this.kit, c = this.ctx, p = c.player(), q = p.pos; if (!K.forms) return;
       const prev = this.form || 0; this.form = i; const f = K.forms[i];
+      // The form's own techniques swap into their slots (anything left running in a swapped slot is switched off).
+      const nk = this.kitFor(K, f);
+      for (let s = 0; s < 4; s++) if (nk.ab[s] !== this.kit.ab[s]) { if (this.on[s]) { this.toggleOff(s); this.on[s] = false; } this.held[s] = false; this.cds[s] = 0; }
+      this.kitBase = K; this.kit = nk;
       this.formCd = i ? 3 : 1.5; this.formT = f.limit || 0;
       c.setFormSkin && c.setFormSkin(i ? (f.skin === undefined ? null : f.skin) : null, i > 0);
       this.formScale = f.scale || 1; c.setModelScale(this.formScale);
@@ -283,33 +288,42 @@ export function installAnime(P, H) {
     },
 
     // ===== Luffy =====
+    // His real arms stretch (canon.js stretchLimb drives the model); the rubber line is only drawn where you can't see
+    // your own body (first person) and for the other players.
     stretch(from, to, w, col, dur = 0.18) {
-      // The arm: a skin-coloured line from the shoulder to the fist, the fist itself, and the hit.
-      this.vis('beam', [from.x, from.y, from.z, to.x, to.y, to.z, col, w, dur]);
+      this.rubberLine(from, to, w, col, dur);
       this.vis('burst', [to.x, to.y, to.z, [col, [1, 1, 1]], 10, 3, { grav: 0, life: 0.25, glow: false }]);
     },
     luffyArm() { const f = this.form || 0; return f === 3 ? [[1, 1, 1], 0.55] : f === 2 ? [[0.3, 0.06, 0.06], 0.4] : f === 1 ? [[1, 0.6, 0.6], 0.16] : [[0.95, 0.72, 0.55], 0.12]; },
     gumPistol() {
       const c = this.ctx, h = c.handPos(), f = this.form || 0, a = this.aim(f >= 2 ? 30 : 22), [col, w] = this.luffyArm(), P = a.point;
-      this.stretch(h, P, w, col, f === 1 ? 0.1 : 0.2);
-      c.fx.after(f === 1 ? 0.04 : 0.1, () => {
+      const flip = (this.altFlip = !this.altFlip), side = flip ? 'r' : 'l', D = Math.max(1, h.distanceTo(P) - 0.3);
+      // Base: the arm whips back behind you first, then snaps out across the field. Gear 2 (Jet): no wind-up at all.
+      const jet = f === 1, at = jet ? 0.02 : 0.15, hitAt = jet ? 0.06 : 0.21;
+      if (!jet) this.stretchLimb(side, 1.6, 0.1, 0.03, 0.03);
+      this.stretchLimb(side, D, jet ? 0.04 : 0.06, f >= 2 ? 0.12 : 0.06, f >= 2 ? 0.3 : 0.2, at);
+      c.fx.after(at, () => this.stretch(c.handPos(), P, w, col, jet ? 0.1 : 0.16));
+      c.fx.after(hitAt, () => {
         this.vis('ring', [P.x, P.y, P.z, f === 3 ? [1, 1, 1] : [1, 0.9, 0.7], 1.5 + f, 0.3]);
         if (a.mob) { c.hitMob(a.mob, 6 * this.mul, 10 + 4 * f, [h.x, h.y, h.z]); if (f >= 2) c.statusMob(a.mob, 'stun', 1); }
+        if (f >= 1) this.hakiHit(P, f >= 2 ? 1.4 : 0.8);
         this.aoe(P.x, P.y, P.z, 1 + f * 0.8, 3 * this.mul, 8, null);
         if (a.hit) breakSphere(c, P.x, P.y, P.z, 0.8 + f * 0.6, f >= 2 ? id => !OPQ_SAFE.has(id) : SOFT);
         if (f >= 2) { c.shake(0.3); playSound('stone', 'dig'); }
       });
-      if (f === 1) { const q = c.player().pos; this.vis('burst', [q.x, q.y + 1, q.z, [1, 0.8, 0.85], 6, 2, { glow: false, grav: -1, life: 0.6 }]); }
+      if (jet) { const q = c.player().pos; this.vis('burst', [q.x, q.y + 1, q.z, [1, 0.8, 0.85], 6, 2, { glow: false, grav: -1, life: 0.6 }]); }
       playTone(f === 3 ? 160 : 520, 0.08, 'triangle', 0.08); playTone(240, 0.12, 'sine', 0.06);
-      this.castPose = (this.altFlip = !this.altFlip) ? 'smash' : 'smash2'; this.castT = 0.3;
+      this.castPose = jet ? (flip ? 'jab' : 'jab2') : flip ? 'smash' : 'smash2'; this.castT = jet ? 0.25 : 0.4;
     },
     gumGatling() {
       const c = this.ctx, f = this.form || 0, [col, w] = this.luffyArm(), d = c.dir(), N = f === 1 ? 18 : 12, range = f >= 2 ? 18 : 11;
       for (let i = 0; i < N; i++) c.fx.after(i * 0.055, () => {
         const h = c.handPos(), o = c.eye(), dd = d.clone().add(V3(rnd(0.22), rnd(0.18), rnd(0.22))).normalize();
         const hit = c.world().raycast(o, dd, range), t = hit ? hit.t : range, P = o.clone().addScaledVector(dd, t);
-        this.vis('beam', [h.x + rnd(0.2), h.y + rnd(0.2), h.z + rnd(0.2), P.x, P.y, P.z, col, w * 0.9, 0.08]);
-        this.vis('burst', [P.x, P.y, P.z, [1, 1, 1], 3, 2, { grav: 0, life: 0.2, glow: false }]);
+        // Both real arms pump in and out at full length; the extra fists are the blur of a hundred punches.
+        this.stretchLimb(i % 2 ? 'l' : 'r', Math.max(1, t - 0.5), 0.025, 0.01, 0.05);
+        this.vis('beam', [h.x + rnd(0.3), h.y + rnd(0.3), h.z + rnd(0.3), P.x, P.y, P.z, col, w * 0.8, 0.07]);
+        this.vis('burst', [P.x, P.y, P.z, f >= 1 ? [HAKI_C, [1, 1, 1]] : [1, 1, 1], 3, 2, { grav: 0, life: 0.2, glow: false }]);
         if (hit && Math.random() < 0.3) breakSphere(c, P.x, P.y, P.z, 0.6 + f * 0.3, f >= 2 ? CRACK : SOFT);
         if (i % 2 === 0) playTone(300 + Math.random() * 200, 0.04, 'square', 0.04);
       });
@@ -319,32 +333,42 @@ export function installAnime(P, H) {
     gumRocket() {
       const c = this.ctx, p = c.player(), a = this.aim(40), [col, w] = this.luffyArm();
       if (!a.hit && !a.mob) { c.toast('Nothing to grab!'); return false; }
-      const h = c.handPos(), P = a.point;
-      this.stretch(h, P, w * 0.8, col, 0.3); this.stretch(c.handPosBody ? c.handPosBody().add(V3(0, 0.1, 0)) : h, P, w * 0.8, col, 0.3);
-      c.fx.after(0.12, () => {
+      const h = c.handPos(), P = a.point, D = Math.max(1, h.distanceTo(P) - 0.3);
+      // Both arms shoot out and grab hold, then the rubber yanks you after them (they shorten as you fly).
+      this.stretchLimb('r', D, 0.1, 0.06, 0.45); this.stretchLimb('l', D, 0.1, 0.06, 0.45);
+      this.stretch(h, P, w * 0.8, col, 0.3);
+      c.fx.after(0.14, () => {
         const d = P.clone().sub(p.pos).add(V3(0, 1.5, 0)); const L = d.length(); d.normalize();
         p.vel.copy(d.multiplyScalar(Math.min(44, 18 + L))); p.onGround = false; p.ballistic = true; p.keepBallistic = true; p.pos.y += 0.05;
         this.leaping = true; this.leapKind = 'rubber';
+        this.vis('word', [P.x, P.y + 1, P.z, 'BOING!', [1, 0.9, 0.8], 1]);
         playTone(200, 0.3, 'triangle', 0.1);
       });
-      this.castPose = 'stretch'; this.castT = 0.15;
+      this.castPose = 'stretch'; this.castT = 0.25;
     },
     gumBazooka() {
       const c = this.ctx, f = this.form || 0, q = c.player().pos, d = c.dir();
       if (f >= 2) {
-        // King Kong Gun / Bajrang Gun: one gigantic fist.
-        this.castPose = 'smash'; this.castT = 0.5;
+        // King Kong Gun / Bajrang Gun: the arm pumps itself up into a gigantic fist and rides out with it.
+        this.castPose = 'smash'; this.castT = 0.6;
         const big = f === 3;
-        c.fx.after(0.25, () => { this.shoot('fist', { col: big ? [1, 1, 1] : [0.3, 0.06, 0.06], speed: big ? 26 : 30, dmg: (big ? 30 : 22) * (this.mul / (big ? 3 : 2.2)), knock: 30, explode: true, aoe: big ? 8 : 5, blocks: big ? 4.5 : 3.2, blockFilter: id => !OPQ_SAFE.has(id), life: 2.5, scale: big ? 4.5 : 2.6 }); c.shake(0.8); playTone(50, 1, 'sawtooth', 0.2); });
+        this.stretchLimb('r', 1.2, 0.2, 0.05, 0.05);
+        c.fx.after(0.25, () => { this.stretchLimb('r', 16, 0.45, 0.1, 0.35); this.shoot('fist', { col: big ? [1, 1, 1] : [0.3, 0.06, 0.06], speed: big ? 26 : 30, dmg: (big ? 30 : 22) * (this.mul / (big ? 3 : 2.2)), knock: 30, explode: true, aoe: big ? 8 : 5, blocks: big ? 4.5 : 3.2, blockFilter: id => !OPQ_SAFE.has(id), life: 2.5, scale: big ? 4.5 : 2.6 }); this.vis('word', [q.x + d.x * 5, q.y + 3, q.z + d.z * 5, big ? 'BAJRANG GUN!' : 'KING KONG GUN!', big ? [1, 1, 1] : [0.85, 0.15, 0.15], 1.6]); c.shake(0.8); playTone(50, 1, 'sawtooth', 0.2); });
         return;
       }
-      const P = c.eye().addScaledVector(d, 3);
+      const P = c.eye().addScaledVector(d, 3.5);
       const [col, w] = this.luffyArm();
-      for (const s of [-1, 1]) { const h = c.eye().add(V3(-d.z * s * 0.3, -0.4, d.x * s * 0.3)); this.stretch(h, P.clone().add(V3(-d.z * s * 0.25, 0, d.x * s * 0.25)), w * 1.3, col, 0.2); }
-      this.vis('ring', [P.x, P.y, P.z, [1, 0.95, 0.85], 3 + f, 0.35]); this.vis('shell', [P.x, P.y, P.z, [1, 1, 1], 2.5, 0.25, 0.25]);
-      this.cone(7 + f * 2, 0.6, (m, l) => { c.hitMob(m, 9 * this.mul, 26, [q.x, q.y + 1, q.z]); c.statusMob(m, 'stun', 1.5); });
-      breakSphere(c, P.x, P.y, P.z, 1.8 + f * 0.5, SOFT); c.shake(0.5); playTone(80, 0.5, 'sawtooth', 0.15);
-      this.castPose = 'bazooka'; this.castT = 0.45;
+      // Both arms reel far back behind him, then both palms slam forward together.
+      this.stretchLimb('r', 2.4, 0.13, 0.04, 0.03); this.stretchLimb('l', 2.4, 0.13, 0.04, 0.03);
+      this.stretchLimb('r', 3, 0.05, 0.08, 0.2, 0.18); this.stretchLimb('l', 3, 0.05, 0.08, 0.2, 0.18);
+      c.fx.after(0.2, () => {
+        for (const s of [-1, 1]) { const h = c.eye().add(V3(-d.z * s * 0.3, -0.4, d.x * s * 0.3)); this.stretch(h, P.clone().add(V3(-d.z * s * 0.25, 0, d.x * s * 0.25)), w * 1.3, col, 0.2); }
+        this.vis('ring', [P.x, P.y, P.z, [1, 0.95, 0.85], 3 + f, 0.35]); this.vis('shell', [P.x, P.y, P.z, [1, 1, 1], 2.5, 0.25, 0.25]);
+        if (f >= 1) this.hakiHit(P, 1.2);
+        this.cone(7 + f * 2, 0.6, (m, l) => { c.hitMob(m, 9 * this.mul, 26, [q.x, q.y + 1, q.z]); c.statusMob(m, 'stun', 1.5); });
+        breakSphere(c, P.x, P.y, P.z, 1.8 + f * 0.5, SOFT); c.shake(0.5); playTone(80, 0.5, 'sawtooth', 0.15);
+      });
+      this.castPose = 'bazooka'; this.castT = 0.5;
     },
 
     // ===== Naruto =====

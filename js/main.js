@@ -2453,7 +2453,7 @@ function frame(now, bg) {
   localModel.root.visible = G.camMode !== 0 || cutscene.active || !!(pirate.at && pirate.at.piloting);
   localModel.root.position.copy(p.pos);
   if (combat.dodging()) localModel.anim.bodyYaw = p.yaw; // dodges keep facing the way you look
-  localModel.animate(dt, { yaw: p.yaw, pitch: p.pitch, speed: combat.dodging() ? 0 : p.speed, moveYaw: p.moveYaw, sneak: p.sneak, swinging: G.wantSwing, pose: G.riding || junk.aboard ? 'sit' : combat.pose() || emotes.pose() || powers.pose(p), prop: powers.prop(), mask: !!G.mask });
+  localModel.animate(dt, { yaw: p.yaw, pitch: p.pitch, speed: combat.dodging() ? 0 : p.speed, moveYaw: p.moveYaw, sneak: p.sneak, swinging: G.wantSwing, pose: G.riding || junk.aboard ? 'sit' : combat.pose() || emotes.pose() || powers.pose(p), prop: powers.prop(), mask: !!G.mask, stretch: powers.stretchState(), eyes: powers.eyes() });
   maskTick(dt);
   if (G.riding) localModel.anim.bodyYaw = G.riding.yaw + Math.PI;
   localTrail.update(dt, G.state === 'playing' ? powers.trailKind(p) : null, p.pos, p.speed, myColor(), localModel);

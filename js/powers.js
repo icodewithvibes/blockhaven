@@ -26,6 +26,7 @@ import { fallsAsBlock } from './physics.js';
 import { FlightFx } from './flight.js';
 import { HERO_AB, HERO_KITS, HERO_SHAPES, HERO_ORIENT, HERO_SPIN, HERO_BEAMS, HERO_ACT, HERO_HOLD, installHeroes } from './heroes.js';
 import { Clones } from './clones.js';
+import { installCanon, CANON_FLY_POSE } from './canon.js';
 import { ANIME_AB, ANIME_KITS, ANIME_SHAPES, ANIME_ORIENT, ANIME_SPIN, ANIME_TOGGLE, ANIME_HOLD_POSE, ANIME_FLY_POSE, animeTrail, animeAura, installAnime } from './anime.js';
 
 export const KEYS = ['F', 'G', 'C', 'X'];
@@ -552,6 +553,7 @@ Object.assign(HOLD_POSE, HERO_HOLD);
 // [moving, hovering] flight poses per hero.
 const FLY_POSE = {
   ...ANIME_FLY_POSE,
+  ...CANON_FLY_POSE,
   kryptonian: ['fly', 'hover_hips'], amazon: ['fly2', 'hover'], armor: ['fly_jet', 'hover_jet'], thunder: ['fly_hammer', 'hover_hammer'], storm: ['fly_wind', 'hover_wind'],
   pyro: ['fly_flame', 'hover_flame'], cosmic: ['fly_dual', 'hover_glow'], mystic: ['float', 'meditate'], lantern: ['fly_ring', 'hover_ring'],
 };
@@ -602,6 +604,8 @@ export class Powers {
     this.form = 0; this.formCd = 0; this.formScale = 1; this.tfT = 0; this.voidPos = null;
     p.flying = false; p.phase = false; p.climb = false; p.ballistic = false; p.sizeMul = 1; this.ctx.setModelScale(1);
     this.clearXray();
+    if (this.kitBase) { this.kit = this.kitBase; this.kitBase = null; }
+    this.stretches = null; this.carry = null; this.vSeq = null; if (this.toonOn) { p.gravMul = 1; this.toonOn = false; }
     this.gdash = null; this.stormG = null; this.decoys = null; this.stealthCrit = false; if (this.clones) this.clones.clear(this.ctx);
   }
   get color() { return this.ctx.color(); }
@@ -858,7 +862,7 @@ export class Powers {
     this.ropeTick(dt, input);
     if (this.flipT > 0) this.flipT -= dt;
     this.passives(dt);
-    this.heroTick(dt); this.clones.update(dt, c); if (this.cages.length) this.cageTick(dt);
+    this.heroTick(dt); this.canonTick(dt); this.clones.update(dt, c); if (this.cages.length) this.cageTick(dt);
     if (this.kit.anime) { this.animeTick(dt); if (p.onGround) this.airDash = false; if (this.voidPos) this.voidTick(dt); }
     if (this.isOn('iceSlide')) this.iceTick(dt);
     if (this.isOn('thunderstorm')) { this.stormT -= dt; if (this.stormT <= 0) { this.stormT = 0.45 + Math.random() * 0.4; const ms = c.mobsNear(p.pos.x, p.pos.y, p.pos.z, 24); const m = ms[Math.floor(Math.random() * ms.length)]; const t = m ? V3(m.pos.x, m.pos.y + m.h * 0.5, m.pos.z) : V3(p.pos.x + rnd(16), p.pos.y, p.pos.z + rnd(16)); if (!m) { const h = c.world().raycast(V3(t.x, t.y + 20, t.z), V3(0, -1, 0), 40); if (h) t.set(h.x + 0.5, h.y + 1, h.z + 0.5); } this.vis('strike', [t.x, t.y, t.z, this.color]); if (m) { c.hitMob(m, 8, 6, [t.x, t.y + 1, t.z]); c.statusMob(m, 'stun', 1); } if (Math.random() < 0.3) this.fire.igniteArea(t.x, t.y, t.z, 1.6, 0.5); } }
@@ -931,7 +935,7 @@ export class Powers {
     if (this.stealthCrit) { dmg *= 3; knock *= 1.5; this.stealthCrit = false; const q = p.pos; this.vis('burst', [q.x, q.y + 1.2, q.z, [[0.55, 0.3, 0.95], [1, 1, 1]], 30, 5, { life: 0.4 }]); playTone(90, 0.3, 'square', 0.1); }
     if (this.isOn('rage')) { dmg *= 2.5; knock *= 1.5; }
     if (this.kit.anime) { dmg = 4 * this.mul; knock = 8 * Math.min(2.5, this.mul); breakAll = this.mul >= 3; }
-    return { dmg, knock, breakAll, big: dmg >= 6 };
+    return this.styleHit({ dmg, knock, breakAll, big: dmg >= 6 });
   }
   // Damage taken: return the amount after defences.
   takeDamage(n, from) {
@@ -1007,7 +1011,7 @@ export class Powers {
   // sideways (rolled into the turn), straight up, or a head-first dive. Held briefly so it never flickers.
   flyPose(p, free) {
     if (this.id === 'surfer' && !free) return this.surfPose(p);
-    const f = free ? ['fly_free', 'hover_free'] : FLY_POSE[this.id] || ['fly', 'hover'], v = p.vel, sy = Math.sin(p.yaw), cy = Math.cos(p.yaw);
+    const f = free ? ['fly_free', 'hover_free'] : FLY_POSE[this.hero + ':' + (this.form || 0)] || FLY_POSE[this.hero] || FLY_POSE[this.id] || ['fly', 'hover'], v = p.vel, sy = Math.sin(p.yaw), cy = Math.cos(p.yaw);
     const vf = -v.x * sy - v.z * cy, vr = v.x * cy - v.z * sy, hs = Math.hypot(vf, vr);
     const jet = !free && this.id === 'armor', sfx = free ? '_free' : jet ? '_jet' : this.id === 'mystic' ? '_mystic' : this.id === 'thunder' ? '_hammer' : '';
     let want;
@@ -1429,7 +1433,7 @@ export class Powers {
         const t = spot(60);
         for (const sd of [-1, 1]) {
           V.a.copy(e).addScaledVector(right, sd * (fp ? 0.04 : 0.1)).addScaledVector(d, fp ? 0.4 : 0.25); V.a.y += fp ? -0.05 : 0.02;
-          beam(V.a, t, { w: 0.03, r0: fp ? 0.001 : 0.012, taper: fp ? 5 : 0.5, color: [1, 0.12, 0.04], src: fp ? 0 : 0.22, hit: 0.55 });
+          beam(V.a, t, { w: 0.03 * this.hvPower(), r0: fp ? 0.001 : 0.012, taper: fp ? 5 : 0.5, color: [1, 0.12, 0.04], src: fp ? 0 : 0.22, hit: 0.55 });
         }
       } else if (name === 'freezeBreath') {
         // In first person the gale is all particles and screen frost (a cone around the camera just draws rings).
@@ -1468,7 +1472,10 @@ export class Powers {
     const c = this.ctx, a = this.aim(60), e = c.eye(), p = c.player();
     this.vis('burst', [a.point.x, a.point.y, a.point.z, [[1, 0.35, 0.05], [1, 0.9, 0.4], [1, 1, 1]], 9, 3.5, { grav: 5, life: 0.45 }]);
     if (Math.random() < 0.5) this.vis('burst', [a.point.x, a.point.y + 0.3, a.point.z, [0.25, 0.24, 0.23], 2, 0.8, { glow: false, grav: -1.5, life: 1.2 }]);
-    if (a.mob) { c.hitMob(a.mob, 2.2, 1.5, [e.x, e.y, e.z]); c.statusMob(a.mob, 'burn', 3); }
+    const hp = this.hvPower();
+    if (a.mob) { c.hitMob(a.mob, 2.2 * hp, 1.5 * hp, [e.x, e.y, e.z]); c.statusMob(a.mob, 'burn', 3); }
+    // A molten line glows where the beam has swept.
+    for (let i = 0; i < hp; i++) c.fx.emit({ x: a.point.x + rnd(0.15), y: a.point.y + 0.05, z: a.point.z + rnd(0.15), vx: 0, vy: 0.15, vz: 0, life: 2.2, color: Math.random() < 0.5 ? [1, 0.45, 0.08] : [1, 0.75, 0.25], grav: 0, drag: 3, glow: true });
     if (a.hit) {
       this.heatBlock(a.hit.x, a.hit.y, a.hit.z, 1);
       // The beam scorches the spot it sweeps over: things right next to it catch too.
@@ -1485,7 +1492,7 @@ export class Powers {
     const fl = c.fp && c.fp() ? mouth.clone().addScaledVector(d, 1.5) : mouth;
     for (let i = 0; i < 3; i++) { const s = 6 + Math.random() * 5; c.fx.emit({ x: fl.x, y: fl.y, z: fl.z, vx: d.x * s + rnd(2), vy: d.y * s + rnd(2), vz: d.z * s + rnd(2), life: 1.1, color: [0.88, 0.94, 1], grav: 1.5, drag: 1.2, glow: fl !== mouth }); }
     this.visQ.push(['burst', e.x + d.x * 3, e.y + d.y * 3, e.z + d.z * 3, [[0.85, 0.95, 1], [1, 1, 1]], 8, 4, { grav: 0, life: 0.6 }]);
-    this.cone(11, 0.42, m => { c.statusMob(m, 'freeze', 4); c.hitMob(m, 1.3, 3.5, [e.x, e.y, e.z]); });
+    this.cone(11, 0.42, m => { c.statusMob(m, 'freeze', 4); c.hitMob(m, 1.3, 3.5, [e.x, e.y, e.z]); this.frostLock(m, 0.08); });
     // Frost everything the gale touches: a spread of rays through the cone.
     const up = V3(0, 1, 0), side = V3().crossVectors(d, up).normalize(), vup = V3().crossVectors(side, d).normalize();
     for (let i = 0; i < 4; i++) {
@@ -2081,5 +2088,8 @@ export function lightningFx(c, t, col) {
 
 // Anime heroes' techniques and transformations (js/anime.js).
 installAnime(Powers.prototype, { breakSphere, SOFT, CRACK, OPQ_SAFE, playTone, playSound, getFire, B });
+
+// Canon techniques for every form, Haki, Luffy's rubber limbs, the Viltrumites and the Kryptonian upgrades (js/canon.js).
+installCanon(Powers.prototype, { breakSphere, SOFT, CRACK, OPQ_SAFE, KITS });
 
 installHeroes(Powers);

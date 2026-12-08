@@ -13,7 +13,7 @@ const INFO = {
   none: { desc: 'Just you, your fists and whatever you can build. Pick a hero below to get a power set.', stats: [1, 2, 1, 2, 1] },
   speedster: { desc: 'The fastest thing alive. Outrun anything, run up walls and across water, phase through solid rock and slow time to a crawl.', stats: [3, 5, 4, 2, 3] },
   spider: { desc: 'Swing between trees and towers on your webs, stick to any wall, and tie enemies up before they know you are there.', stats: [3, 4, 5, 3, 4] },
-  kryptonian: { desc: 'Faster than a speeding bullet. Fly anywhere, melt rock with heat vision, freeze water with your breath and see through walls.', stats: [5, 4, 5, 5, 4] },
+  kryptonian: { desc: 'Faster than a speeding bullet. Fly anywhere, melt rock with heat vision, lock foes in ice with your breath, ram through anything at full speed and blitz a whole crowd before the thunderclap.', stats: [5, 4, 5, 5, 4] },
   amazon: { desc: 'A warrior princess. Fly into battle, catch foes in the golden lasso, deflect blows with your bracers and shake the ground.', stats: [4, 3, 4, 5, 3] },
   armor: { desc: 'A flying suit of armour packed with tech: jet boots, palm repulsors, a chest beam and a rack of homing missiles.', stats: [4, 4, 5, 4, 5] },
   hulk: { desc: 'The angrier you get, the stronger you get. Leap across valleys, clap out shockwaves and smash any block in one punch.', stats: [5, 2, 3, 5, 2] },

@@ -106,6 +106,26 @@
   ]
  },
  {
+  "hero": "Omni-Man",
+  "kit": "omniman",
+  "skins": [
+   {
+    "file": "omni-man-gen.png",
+    "name": "Classic"
+   }
+  ]
+ },
+ {
+  "hero": "Invincible",
+  "kit": "invincible",
+  "skins": [
+   {
+    "file": "invincible-gen.png",
+    "name": "Classic"
+   }
+  ]
+ },
+ {
   "hero": "Wonder Woman",
   "kit": "amazon",
   "skins": [

@@ -159,6 +159,8 @@ function buildPart(def, mats, limb) {
 const wa = x => Math.abs(x) > Math.PI * 1.5 ? Math.atan2(Math.sin(x), Math.cos(x)) : x;
 const AIR_STRIKE = new Set(['jab', 'hook', 'upper', 'cross', 'kick', 'rush', 'rushhit', 'hammer', 'palms']); // combat moves that get the mid-air tuck
 const isFlyPose = p => !!p && (p.startsWith('fly') || p.startsWith('hover') || p === 'float' || p === 'meditate' || p.startsWith('takeoff') || p === 'glide');
+// Body tilt for the heroes' own flight styles (radians forward; negative leans back).
+const FLY_TILT = { fly_pocket: 0.22, fly_sword: 0.4, fly_regal: 0.55, fly_cloak: 0.5, fly_bound: 0.2, fly_cloud: -1.25, fly_phase: 0.95, fly_hex: 0.7, fly_ninja: 1.05, fly_deku: 1.2, fly_swim: 1.5, fly_wings: 0.9, fly_ki: 1.45, fly_viltrum: 1.4, fly_bolt: 1.35, fly_streak: 1.45, fly_cannon: 1.3, fly_scrappy: 1.3 };
 const STRIKES = new Set(['jab', 'hook', 'upper', 'kick', 'hammer', 'superpunch', 'sknee', 'spinkick', 'flipkick', 'axe', 'palms']);
 function blendTime(from, to) {
   if (to === 'ragdoll' || from === 'ragdoll' || to === 'ko') return 0.12;
@@ -430,6 +432,7 @@ export class PlayerModel {
     }
     if ((st.prop || null) !== (this.propKind || null)) this.setProp(st.prop);
     if (!!st.mask !== !!this.maskOn) this.setMask(st.mask);
+    if ((st.eyes || null) !== (this.eyesKey || null)) this.setEyes(st.eyes);
     this.applyPose(dt, st, ph, m);
     if (st.pose && st.pose.startsWith('emote_')) this.emotePose(st.pose.slice(6), this.anim.pt || 0, st.pitch || 0);
     // Knees and elbows. The swinging leg folds its knee as it comes through, the planted one stays nearly
@@ -449,6 +452,31 @@ export class PlayerModel {
     kb[0] += (kR - kb[0]) * kk; kb[1] += (kL - kb[1]) * kk; kb[2] += (eR - kb[2]) * kk; kb[3] += (eL - kb[3]) * kk;
     const lo = n => P[n].userData.lower;
     if (lo('rightLeg')) { lo('rightLeg').rotation.set(kb[0], 0, 0); lo('leftLeg').rotation.set(kb[1], 0, 0); lo('rightArm').rotation.set(-kb[2], 0, 0); lo('leftArm').rotation.set(-kb[3], 0, 0); }
+    this.applyStretch(st.stretch);
+  }
+  // Rubber limbs (Luffy). stretch = { r, l, rl, ll: extra reach in blocks, fat: arm thickness (Gear 4), fist: [r, g, b] }.
+  // The whole limb pulls out along its length and thins like rubber; a fist stays a fist on the end.
+  applyStretch(S) {
+    const P = this.parts, unit = 12 * PX * (this.root.scale.x || 1);
+    for (const [k, key] of [['rightArm', 'r'], ['leftArm', 'l'], ['rightLeg', 'rl'], ['leftLeg', 'll']]) {
+      const part = P[k], arm = k.endsWith('Arm'), v = S ? Math.max(0, S[key] || 0) : 0, s = 1 + v / unit;
+      const fat = S && S.fat && arm ? S.fat : 1, thin = s > 1 ? Math.max(0.55, Math.pow(s, -0.14)) : 1;
+      part.scale.set(thin * fat, s, thin * fat);
+      const lo = part.userData.lower;
+      if (lo && s > 1.25) lo.rotation.x = 0; // a stretched limb is a straight rubber line
+      // The fist: a solid block on the end of a long arm, so it reads as a punch, not a noodle.
+      let fist = part.userData.fist;
+      const show = arm && s > 1.6;
+      if (show && !fist) {
+        const g = new THREE.BoxGeometry(5, 5, 5), m = new THREE.MeshLambertMaterial({ color: 0xf2c6a0 });
+        fist = new THREE.Mesh(g, m); fist.userData.shared = false; (lo || part).add(fist); part.userData.fist = fist;
+        fist.position.set(k === 'rightArm' ? -1 : 1, lo ? -5 : -9, 0);
+      }
+      if (fist) {
+        fist.visible = show;
+        if (show) { const c = (S && S.fist) || [0.95, 0.78, 0.63]; fist.material.color.setRGB(c[0], c[1], c[2]); const z = fat * (S && S.fistK || 1); fist.scale.set(z / (thin * fat), z / s, z / (thin * fat)); }
+      }
+    }
   }
   // Emotes (J): wave, dance, bow, point, cheer, facepalm, and arms-to-the-sky to call a UFO.
   emotePose(kind, k, pitch) {
@@ -471,6 +499,15 @@ export class PlayerModel {
     } else if (kind === 'facepalm') { R.rotation.x = -2.3 * ease; R.rotation.z = 0.6 * ease; P.head.rotation.x = 0.4 * ease; P.head.rotation.y = 0; P.body.rotation.x = 0.1 * ease; }
   }
 
+  // Glowing eyes (heat vision, Six Eyes, Sage Mode...): two bright slits on the face and a soft halo.
+  setEyes(col) {
+    this.eyesKey = col || null;
+    if (this.eyesG) { this.parts.head.remove(this.eyesG); this.eyesG.traverse(x => { if (x.isMesh) { x.geometry.dispose(); x.material.dispose(); } }); this.eyesG = null; }
+    if (!col) return;
+    const g = new THREE.Group(), core = new THREE.MeshBasicMaterial({ color: col }), halo = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false });
+    for (const x of [-2, 2]) { const e = new THREE.Mesh(new THREE.BoxGeometry(2, 1, 0.3), core); e.position.set(x, 4, 4.35); g.add(e); const h = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.2, 0.6), halo); h.position.set(x, 4, 4.5); g.add(h); }
+    this.eyesG = g; this.parts.head.add(g);
+  }
   // Doom's Mask: steel faceplate with eye slits and a mouth grille, under a green hood. Pixel units on the head.
   setMask(on) {
     this.maskOn = !!on;
@@ -566,6 +603,7 @@ export class PlayerModel {
       else if (pose === 'fly_free') tt = Math.max(0.25, Math.min(1.1, 0.6 - (st.pitch || 0) * 0.35));
       else if (pose.startsWith('fly_back')) tt = -0.32;
       else if (pose.startsWith('fly_side')) tt = 0.4;
+      else if (FLY_TILT[pose] !== undefined) tt = FLY_TILT[pose];
       else tt = pose === 'float' ? 0.3 : Math.max(0.45, Math.min(2.0, (pose === 'fly_flame' || pose === 'fly_super' ? 1.5 : 1.35) - (st.pitch || 0) * 0.65));
     }
     else if (MOVE_TILT[pose] !== undefined) tt = MOVE_TILT[pose];
@@ -703,6 +741,68 @@ export class PlayerModel {
         P.rightArm.rotation.set(-0.4, 0, -0.95 + Math.sin(t * 2) * 0.05); P.leftArm.rotation.set(-0.4, 0, 0.95 - Math.sin(t * 2) * 0.05); P.head.rotation.x -= 0.15; legsDangle(2); bob(2, 0.05); break;
       case 'hover_hips': // hands-on-hips hero hover
         P.rightArm.rotation.set(0.3, 0, -0.6); P.leftArm.rotation.set(0.3, 0, 0.6); P.rightLeg.rotation.set(0.05 + Math.sin(t * 1.5) * 0.04, 0, 0.1); P.leftLeg.rotation.set(-0.03, 0, -0.1); bob(1.5, 0.05); break;
+      // ---------- each hero's own way of flying ----------
+      case 'fly_ki': // Saiyan: rigid as a missile, fists clenched down by the hips, legs locked together
+        lookFwd(); P.rightArm.rotation.set(0.18, 0, -0.12); P.leftArm.rotation.set(0.18, 0, 0.12); P.rightLeg.rotation.set(0.02, 0, 0.02); P.leftLeg.rotation.set(0.02, 0, -0.02); pb(0, 0, 0.5, 0.5); break;
+      case 'hover_ki': // Saiyan: powered-up stance in the air, fists at the sides, legs apart
+        P.rightArm.rotation.set(0.15, 0, -0.35); P.leftArm.rotation.set(0.15, 0, 0.35); P.rightLeg.rotation.set(-0.1, 0, 0.2); P.leftLeg.rotation.set(0.1, 0, -0.2); pb(0.35, 0.2, 1.1, 1.1); bob(2.2, 0.04); break;
+      case 'fly_pocket': case 'hover_pocket': // Gojo: strolling on nothing, hands in his pockets, head tilted
+        P.rightArm.rotation.set(0.12, 0, -0.18); P.leftArm.rotation.set(0.12, 0, 0.18); pb(0, 0.1, 0.75, 0.75); P.head.rotation.z = 0.12;
+        if (pose === 'fly_pocket') { P.rightLeg.rotation.set(0.15 + Math.sin(t * 2) * 0.1, 0, 0); P.leftLeg.rotation.set(0.25 - Math.sin(t * 2) * 0.1, 0, 0); } else { P.rightLeg.rotation.set(0, 0, 0.03); P.leftLeg.rotation.set(0.2, 0, -0.03); bob(1.4, 0.05); } break;
+      case 'fly_ninja': // Naruto run through the sky: arms swept straight back, legs sprinting
+        lookFwd(); P.rightArm.rotation.set(1.25, 0, -0.15); P.leftArm.rotation.set(1.25, 0, 0.15);
+        P.rightLeg.rotation.x = Math.sin(t * 16) * 0.9; P.leftLeg.rotation.x = -Math.sin(t * 16) * 0.9; pb(0.6 + Math.sin(t * 16) * 0.4, 0.6 - Math.sin(t * 16) * 0.4, 0, 0); break;
+      case 'fly_sword': // Ichigo stepping on spirit particles: running on air, the sword arm trailed back
+        lookFwd(); R.rotation.set(0.9, 0, -0.25 * sg); L.rotation.set(-0.4 + Math.sin(t * 9) * 0.5, 0, 0.15 * sg);
+        P.rightLeg.rotation.x = Math.sin(t * 9) * 0.7; P.leftLeg.rotation.x = -Math.sin(t * 9) * 0.7; pb(0.4 + Math.max(0, Math.sin(t * 9)) * 0.6, 0.4 + Math.max(0, -Math.sin(t * 9)) * 0.6, 0.2, 0.3); break;
+      case 'hover_sword': // standing on the air, blade held low and ready
+        R.rotation.set(-0.5, 0, -0.35 * sg); L.rotation.set(0.1, 0, 0.2 * sg); P.rightLeg.rotation.set(-0.25, 0, 0.12); P.leftLeg.rotation.set(0.2, 0, -0.12); pb(0.45, 0.15, 0.3, 0.2); bob(1.8, 0.03); break;
+      case 'fly_bound': case 'hover_bound': { // Gear 4: bouncing on the air like a rubber ball, huge arms up and out
+        const b = Math.abs(Math.sin(t * (pose === 'fly_bound' ? 7 : 5)));
+        this.tilt.position.y = 0.9 + b * 0.35; P.rightArm.rotation.set(-0.6, 0, -0.9 + b * 0.2); P.leftArm.rotation.set(-0.6, 0, 0.9 - b * 0.2);
+        P.rightLeg.rotation.set(-0.6 - (1 - b) * 0.5, 0, 0.25); P.leftLeg.rotation.set(-0.6 - (1 - b) * 0.5, 0, -0.25); pb(1.2 + (1 - b) * 0.8, 1.2 + (1 - b) * 0.8, 0.7, 0.7);
+        P.body.rotation.x = 0.15; break; }
+      case 'fly_cloud': // Gear 5: lounging on his back across the sky, hands behind the head, legs crossed
+        P.rightArm.rotation.set(-2.6, 0, 0.9); P.leftArm.rotation.set(-2.6, 0, -0.9); pb(0, 0.15, 2.2, 2.2);
+        P.rightLeg.rotation.set(-0.1, 0, -0.18); P.leftLeg.rotation.set(-0.25, 0, 0.12); P.head.rotation.x = 0.55; bob(3, 0.08); break;
+      case 'hover_cloud': // Gear 5: cross-legged in mid-air, rocking with laughter
+        P.rightLeg.rotation.set(-1.4, 0, -0.7); P.leftLeg.rotation.set(-1.4, 0, 0.7); pb(2, 2, 2.2, 2.2);
+        P.rightArm.rotation.set(-2.6, 0, 0.85); P.leftArm.rotation.set(-2.6, 0, -0.85); P.head.rotation.x = -0.3 + Math.sin(t * 9) * 0.08; this.tilt.rotation.x += Math.sin(t * 9) * 0.08; this.tilt.position.y += 0.3; break;
+      case 'fly_deku': // Deku floating: arms spread out behind like wings, legs together, green sparks
+        lookFwd(); P.rightArm.rotation.set(0.5, 0, -1.0); P.leftArm.rotation.set(0.5, 0, 1.0); legsTrail(3, 0.05, 0.1, 0.18); break;
+      case 'hover_deku': // ready stance in the air, fists up
+        P.rightArm.rotation.set(-1.2, 0, -0.2); P.leftArm.rotation.set(-1.0, 0, 0.25); pb(0.3, 0.5, 1.4, 1.5); P.rightLeg.rotation.set(-0.3, 0, 0.08); P.leftLeg.rotation.set(0.15, 0, -0.08); bob(2.5, 0.04); break;
+      case 'fly_viltrum': case 'hover_viltrum': // Viltrumite: arms folded across the chest, utterly unbothered
+        P.rightArm.rotation.set(-1.25, 0.1, 0.75); P.leftArm.rotation.set(-1.15, -0.1, -0.75); pb(0, 0, 1.4, 1.4);
+        if (pose === 'fly_viltrum') { lookFwd(); P.rightLeg.rotation.set(0.03, 0, 0.02); P.leftLeg.rotation.set(0.03, 0, -0.02); } else { P.rightLeg.rotation.set(0.02, 0, 0.05); P.leftLeg.rotation.set(0.12, 0, -0.03); bob(1.2, 0.03); } break;
+      case 'fly_scrappy': // Invincible: one fist up front, the other arm pumping, knees bent, still learning
+        lookFwd(); R.rotation.set(-PI + 0.15, 0, -0.1 * sg); L.rotation.set(0.5 + Math.sin(t * 5) * 0.2, 0, 0.3 * sg); P.rightLeg.rotation.set(0.2, 0, 0.05); P.leftLeg.rotation.set(0.45, 0, -0.05); pb(0.5, 0.9, 0, 0.6); break;
+      case 'fly_bolt': // Shazam: one fist forward, the other on the hip, cape snapping
+        lookFwd(); R.rotation.set(-PI + 0.08, 0, -0.08 * sg); L.rotation.set(0.35, 0, 0.65 * sg); legsTrail(3, 0.05, 0.05, 0.12); pb(0.05, 0.12, 0, 1.6); break;
+      case 'fly_streak': // Supergirl: arms swept back along the body, chin up, like a streak of light
+        lookFwd(); P.rightArm.rotation.set(0.4, 0, -0.08); P.leftArm.rotation.set(0.4, 0, 0.08); legsTrail(5, 0.04, 0.04, 0.12); P.head.rotation.x -= 0.15; break;
+      case 'fly_cannon': // Cyborg: sonic cannon arm aimed ahead, the other trailing, boot jets
+        lookFwd(); { const j = Math.sin(t * 37) * 0.025; R.rotation.set(-PI + 0.12 + j, 0, -0.06 * sg); L.rotation.set(0.45 - j, 0, 0.2 * sg); P.rightLeg.rotation.set(0.04 + j, 0, 0.02); P.leftLeg.rotation.set(0.04 - j, 0, -0.02); } break;
+      case 'hover_gun': // War Machine: hovering on the boot jets, the gun levelled in both hands
+        { const j = Math.sin(t * 31) * 0.03; aim(R, 0.1 * sg + j); L.rotation.set(-PI / 2 + hx + 0.2, 0, -0.45 * sg); P.rightLeg.rotation.set(0.05, 0, 0.08); P.leftLeg.rotation.set(0.05, 0, -0.08); bob(2.6, 0.04); } break;
+      case 'fly_regal': case 'hover_regal': // Doom: upright, hands open at the sides, gliding like a monarch
+        P.rightArm.rotation.set(0.1, 0, -0.32); P.leftArm.rotation.set(0.1, 0, 0.32); pb(0, 0, 0.25, 0.25); P.rightLeg.rotation.set(0.05, 0, 0.02); P.leftLeg.rotation.set(0.1, 0, -0.02); bob(1.3, 0.03); break;
+      case 'fly_phase': case 'hover_phase': // Vision: weightless and still, arms loose at the sides, no effort at all
+        P.rightArm.rotation.set(0.08, 0, -0.1); P.leftArm.rotation.set(0.08, 0, 0.1); P.rightLeg.rotation.set(0.02, 0, 0.01); P.leftLeg.rotation.set(0.04, 0, -0.01); P.head.rotation.x *= 0.5; bob(1, 0.04); break;
+      case 'fly_hex': // Scarlet Witch: arms flung back and out, fingers crackling, legs trailing
+        lookFwd(); P.rightArm.rotation.set(0.6, 0, -0.75 + Math.sin(t * 3) * 0.08); P.leftArm.rotation.set(0.6, 0, 0.75 - Math.sin(t * 3) * 0.08); legsTrail(2, 0.06, 0.1, 0.2); break;
+      case 'hover_hex': // hands at the waist, palms out, weaving chaos
+        P.rightArm.rotation.set(-0.7 + Math.sin(t * 3) * 0.15, Math.sin(t * 2) * 0.3, -0.55); P.leftArm.rotation.set(-0.7 + Math.sin(t * 3 + 1.5) * 0.15, -Math.sin(t * 2) * 0.3, 0.55); legsDangle(1.6); bob(1.6, 0.05); break;
+      case 'fly_cloak': // Raven: wrapped in her cloak, arms folded in tight, legs together
+        P.rightArm.rotation.set(-0.5, 0, 0.35); P.leftArm.rotation.set(-0.5, 0, -0.35); pb(0, 0, 1.3, 1.3); P.rightLeg.rotation.set(0.05, 0, 0.01); P.leftLeg.rotation.set(0.08, 0, -0.01); bob(1.4, 0.04); break;
+      case 'fly_swim': case 'hover_swim': { // Namor: swims through the sky, breaststroke arms and a frog kick
+        const sw = Math.sin(t * (pose === 'fly_swim' ? 4 : 2.5));
+        if (pose === 'fly_swim') lookFwd();
+        P.rightArm.rotation.set(-2.6 + (sw + 1) * 0.9, 0, -0.3 - (sw + 1) * 0.5); P.leftArm.rotation.set(-2.6 + (sw + 1) * 0.9, 0, 0.3 + (sw + 1) * 0.5);
+        P.rightLeg.rotation.set(0.1 - sw * 0.2, 0, 0.15 + sw * 0.15); P.leftLeg.rotation.set(0.1 - sw * 0.2, 0, -0.15 - sw * 0.15); pb(0.6 + sw * 0.5, 0.6 + sw * 0.5, 0.2, 0.2); break; }
+      case 'fly_wings': case 'hover_wings': // Wasp: darting on buzzing wings, knees tucked, fists ready to sting
+        if (pose === 'fly_wings') lookFwd(); P.rightArm.rotation.set(-1.1, 0, -0.25); P.leftArm.rotation.set(-0.9, 0, 0.25); pb(0.9, 1.1, 1.2, 1.3);
+        P.rightLeg.rotation.set(0.3, 0, 0.06); P.leftLeg.rotation.set(0.45, 0, -0.06); bob(14, 0.02); break;
       case 'hover':
         P.rightArm.rotation.z = -0.35 + Math.sin(t * 2) * 0.05; P.leftArm.rotation.z = 0.35 - Math.sin(t * 2) * 0.05; legsDangle(2); bob(2, 0.05); break;
       case 'float': // mystic drifting: upright, palms forward, legs flowing behind

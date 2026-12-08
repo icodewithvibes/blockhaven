@@ -239,7 +239,7 @@ Object.assign(SHOW, {
 function heroAct(n, i, K) {
   const d = HERO_AB[n];
   if (!d) { const bi = KITS[K.base].ab.indexOf(n), act = (SHOW[K.base] || []).find(a => a.ab === bi); return act ? { ...act, ab: i } : null; }
-  const g = d.g, col = g.col || K.col, pose = Array.isArray(g.pose) ? g.pose[0] : (g.pose || 'cast'), V = (x, y, z) => new THREE.Vector3(x, y, z);
+  const g = d.g, col = g.col || K.col, pose = g.sp || (Array.isArray(g.pose) ? g.pose[0] : (g.pose || 'cast')), V = (x, y, z) => new THREE.Vector3(x, y, z);
   switch (g.k) {
     case 'shot': case 'summon': return { p: pose, ab: i, every: 0.55, fire: (fx, s) => toss(fx, s, s.rh, col, { speed: 10, pop: col, n: 4, size: 0.1 * (g.scale || 1) }) };
     case 'zap': return { p: pose, ab: i, every: 0.22, fire: (fx, s) => { const b = ahead(s.rh, s, 3.5).add(rv(0.3)); if (g.bolt) fx.bolt(s.rh.clone(), b, col, 0.12, 0.3, 1, 0.05); else beam2(fx, s, s.rh, b, col, 0.06); } };
