@@ -23,6 +23,7 @@ import { Powers, PowerTrail, POWERS, KITS, ABILITIES, KEYS, kitId, skinColor, po
 import { Sky } from './sky.js';
 import { SunShadow, Post } from './post.js';
 import { BossManager, BOSS_INFO } from './bosses.js';
+import { installWorldBosses } from './worldbosses.js';
 import { DomainRift } from './domain.js';
 import { FlightSmash } from './smash.js';
 import { Watchers } from './watchers.js';
@@ -2693,6 +2694,8 @@ const friends = new Friends({
 window.__friends = friends;
 const minimap = new Minimap({ world: () => G.world, player: () => G.player, remotes: () => G.remotes, playing: () => G.state === 'playing' && !!G.world, dim: () => G.dim, color: id => friends.color(id) });
 window.__minimap = minimap;
+// Roaming world bosses: real heroes who own a territory each (js/worldbosses.js).
+const worldBosses = installWorldBosses(bosses, minimap, { toast: m => toast(m) }); window.__bh.worldBosses = worldBosses;
 function talkTo(m) { if (talk.open || G.state !== 'playing') return; if (m.rm) { G.mouseL = G.mouseR = false; agents.openChat(m.rm); return; } G.mouseL = G.mouseR = false; talk.talk(m); }
 function npcHurt(m) {
   if (m.rm) { agents.hurt(m); return; }
@@ -2873,7 +2876,7 @@ window.__bh.cutscene = cutscene;
 const story = new Story({
   journey, talk, cutscene, scene, flags: () => talk.state.flags, player: () => G.player, pos: () => G.player.pos, dim: () => G.dim, world: () => G.world, seed: () => G.seed,
   playing: () => G.state === 'playing' && !!G.world && isNoScreen() && !talk.open && !agents.chatOpen,
-  busy: () => !!(ufos.aboard || junk.aboard || G.riding || voyage.seq || bosses.list.size && [...bosses.list.values()].some(b => b.deadT < 0 && b.type !== 'doom')),
+  busy: () => !!(ufos.aboard || junk.aboard || G.riding || voyage.seq || bosses.list.size && [...bosses.list.values()].some(b => b.deadT < 0 && b.type !== 'doom' && !b.calm)),
   bossUp: type => [...bosses.list.values()].some(b => b.deadT < 0 && b.type === type),
   rmNear: r => [...mobs.mobs.values()].some(m => m.rm && m.deadT < 0 && m.pos.distanceTo(G.player.pos) < r),
   survival: () => G.mode === 'survival', count: id => G.inv.count(id), take: (id, n) => G.inv.remove(id, n), give: (id, n) => giveOrDrop({ id, count: n }),

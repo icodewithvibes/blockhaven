@@ -125,6 +125,7 @@ export class Minimap {
       const dy = r.pos.y - p.pos.y;
       mark(r.pos.x, r.pos.z, c.color(r.id), r.name || 'Friend', dy > 6 ? ' ▲' : dy < -6 ? ' ▼' : '');
     }
+    if (c.marks) for (const k of c.marks()) mark(k.x, k.z, k.col, k.name, ''); // world bosses (worldbosses.js)
     g.restore();
     // You: an arrow in the middle, always pointing up.
     g.save(); g.translate(half, half);

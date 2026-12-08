@@ -46,7 +46,9 @@ export const BOSS_INFO = {
   pylon: { name: 'Doom Pylon', hp: 22, w: 1.5, h: 2.6, speed: 0, fly: true, still: true },
   wyrm: { name: 'NYXHAL, THE VOID WYRM', hp: 900, w: 3.2, h: 2.6, speed: 14, boss: true, fly: true, ghost: true, drop: 230 },
 };
-const TYPES = Object.keys(BOSS_INFO);
+// World bosses (worldbosses.js) append their own types to BOSS_INFO and run through these hooks.
+export const BOSS_HOOKS = {};
+const TYPES = { indexOf: t => Object.keys(BOSS_INFO).indexOf(t), at: i => Object.keys(BOSS_INFO)[i] };
 const ANIM = { slam: 1, boulder: 2, charge: 3, spit: 4, pounce: 5, brood: 6, bolts: 7, beam: 8, rain: 9, teleport: 10, bots: 7, quake: 11, stomp3: 12, leap: 13, burrow: 14, acid: 15, screech: 16, orbs: 17, vortex: 18, meteor: 19, roar: 20 };
 
 // ---------- Box models ----------
@@ -167,7 +169,7 @@ let NEXT = 1;
 class Boss {
   constructor(type, x, y, z, id) {
     this.id = id ?? ('b' + NEXT++); this.type = type; this.info = BOSS_INFO[type]; this.boss = !!this.info.boss; this.isBoss = true;
-    Object.assign(this, models(type));
+    Object.assign(this, this.info.hero ? BOSS_HOOKS.model(type, this) : models(type));
     this.pos = V3(x, y, z); this.vel = V3(); this.target = this.pos.clone(); this.yaw = 0;
     this.hp = this.info.hp; this.maxHp = this.info.hp; this.deadT = -1; this.hurtT = 0;
     this.state = 'intro'; this.t = this.boss ? 2.5 : 0.2; this.atk = null; this.atkT = 0; this.cd = 2; this.age = 0; this.anim = 0;
@@ -185,6 +187,7 @@ export class BossManager {
   get fx() { return this.ctx.fx(); }
   clear() { for (const b of [...this.list.values()]) this.remove(b); }
   remove(b) {
+    if (b.info.hero && BOSS_HOOKS.remove) BOSS_HOOKS.remove(this, b);
     this.scene.remove(b.root); b.mat.dispose(); b.glow.dispose();
     if (b.beam) { this.scene.remove(b.beam); b.beam.geometry.dispose(); b.beam.material.dispose(); }
     if (b.shield) { b.shield.geometry.dispose(); b.shield.material.dispose(); }
@@ -193,7 +196,7 @@ export class BossManager {
     this.list.delete(b.id);
   }
   all() { return [...this.list.values()]; }
-  active() { let best = null, bd = 1e9; const me = this.ctx.localPos(); if (!me) return null; for (const b of this.list.values()) if (b.boss && b.deadT < 0) { const d = b.pos.distanceTo(me); if (d < 80 && d < bd) { bd = d; best = b; } } if (best && best.type === 'doom') { best.pylons = this.count('pylon'); best.shielded = best.pylons > 0; } return best; }
+  active() { let best = null, bd = 1e9; const me = this.ctx.localPos(); if (!me) return null; for (const b of this.list.values()) if (b.boss && b.deadT < 0 && !b.calm) { const d = b.pos.distanceTo(me); if (d < 80 && d < bd) { bd = d; best = b; } } if (best && best.type === 'doom') { best.pylons = this.count('pylon'); best.shielded = best.pylons > 0; } return best; }
   vis(kind, args) { this.ctx.vis([kind, ...args]); }
   say(text) { this.ctx.say(text); }
 
@@ -257,16 +260,17 @@ export class BossManager {
   update(dt) {
     const world = this.ctx.world(); if (!world) return;
     const players = this.ctx.players();
+    if (BOSS_HOOKS.tick) BOSS_HOOKS.tick(this, dt, world, players);
     for (const b of [...this.list.values()]) {
       b.age += dt; b.hurtT = Math.max(0, b.hurtT - dt);
       for (const k in b.status) { b.status[k] -= dt; if (b.status[k] <= 0) delete b.status[k]; }
-      if (b.deadT >= 0) { b.deadT += dt; this.dying(b, dt); if (b.deadT > (b.type === 'wyrm' ? 4.2 : b.type === 'doom' && b.domain ? 3.2 : 2.2)) this.remove(b); continue; }
+      if (b.deadT >= 0) { b.deadT += dt; this.dying(b, dt); if (b.deadT > (b.type === 'wyrm' ? 4.2 : b.type === 'doom' && b.domain ? 3.2 : b.info.hero ? 3.4 : 2.2)) this.remove(b); continue; }
       if (this.authority) {
         if (b.status.burn && Math.random() < dt) this.hurt(b, 1, null, 0);
         this.think(b, dt, world, players);
         if (!b.info.still && !b.info.ghost) this.physics(b, dt, world);
         let far = true; for (const p of players) if (p.pos.distanceTo(b.pos) < 110) far = false;
-        if (far) { this.remove(b); continue; }
+        if (far && !b.info.hero) { this.remove(b); continue; }
       } else { b.pos.lerp(b.target, Math.min(1, dt * 10)); }
       this.animate(b, dt);
     }
@@ -282,7 +286,7 @@ export class BossManager {
   physics(b, dt, world) {
     const p = b.pos, v = b.vel, frozen = b.status.freeze || b.status.web || b.status.stun;
     if (frozen) { v.x *= 0.8; v.z *= 0.8; }
-    if (b.info.fly) { v.multiplyScalar(Math.max(0, 1 - dt * 2)); }
+    if (b.info.fly || b.flying) { v.multiplyScalar(Math.max(0, 1 - dt * 2)); }
     else v.y -= 28 * dt;
     let blocked = false;
     const move = (ax, amt) => { const o = p[ax]; p[ax] += amt; if (this.collides(b, world, p.x, p.y, p.z)) { p[ax] = o; return true; } return false; };
@@ -311,6 +315,7 @@ export class BossManager {
   // ---------- AI ----------
   think(b, dt, world, players) {
     if (b.type === 'pylon') return; // they just float there and feed DOOM
+    if (b.info.hero) return BOSS_HOOKS.think(this, b, dt, world, players);
     let near = null, nd = 1e9;
     for (const p of players) { const d = p.pos.distanceTo(b.pos); if (d < nd) { nd = d; near = p; } }
     if (b.type === 'wyrm') {
@@ -655,6 +660,7 @@ export class BossManager {
   // ---------- damage ----------
   hurt(b, dmg, from, knock = 4) {
     if (b.deadT >= 0 || b.state === 'intro' || b.state === 'burrow') return;
+    if (b.info.hero) { dmg = BOSS_HOOKS.hurt(this, b, dmg, from); if (!(dmg > 0)) return; }
     if (b.type === 'doom' && b.domain && this.count('pylon') > 0) {
       dmg *= 0.12; // his pylons shield him
       const q = b.pos; this.vis('shell', [q.x, q.y + 1.5, q.z, GREEN, 1.9, 0.25, 0.5]); playTone(1200, 0.06, 'square', 0.04);
@@ -669,6 +675,7 @@ export class BossManager {
   setStatus(b, s, t) { if (b.info.still) return; b.status[s] = Math.max(b.status[s] || 0, t * (b.boss ? 0.35 : 1)); }
   kill(b) {
     b.deadT = 0; b.atk = null;
+    if (b.info.hero) { BOSS_HOOKS.kill(this, b); return; }
     const q = b.pos;
     if (b.type === 'pylon') {
       this.vis('explode', [q.x, q.y + 1, q.z, GREEN]); this.vis('shell', [q.x, q.y + 1, q.z, [0.8, 1, 0.85], 5, 0.6, 0.6]);
@@ -707,6 +714,7 @@ export class BossManager {
     } else this.vis('burst', [q.x, q.y + 0.5, q.z, b.type === 'doombot' ? [[0.6, 0.65, 0.7], GREEN] : [[0.3, 0.2, 0.35], [0.5, 0.1, 0.1]], 20, 4, { glow: false, grav: 9 }]);
   }
   dying(b, dt) {
+    if (b.info.hero) { BOSS_HOOKS.dying(this, b, dt); return; }
     if (b.type === 'wyrm') { wyrmDying(this, b, dt); return; }
     if (b.type === 'pylon') { b.root.scale.setScalar(Math.max(0.01, 1 - b.deadT * 3)); if (b.beam) b.beam.visible = false; return; }
     if (b.type === 'doom') {
@@ -728,6 +736,7 @@ export class BossManager {
 
   // ---------- animation ----------
   animate(b, dt) {
+    if (b.info.hero) { BOSS_HOOKS.animate(this, b, dt); return; }
     const P = b.P; b.root.position.copy(b.pos); b.root.rotation.set(0, b.yaw, 0); b.inner.position.set(0, 0, 0);
     const spd = Math.hypot(b.vel.x, b.vel.z); b.anim += dt * (2 + spd * 1.2);
     for (const p of Object.values(P)) { p.rotation.set(0, 0, 0); p.position.copy(p.userData.rest); p.scale.setScalar(1); }
@@ -869,18 +878,18 @@ export class BossManager {
   // ---------- network ----------
   snapshot() {
     const pyl = this.count('pylon');
-    return [...this.list.values()].map(b => [b.id, TYPES.indexOf(b.type), +b.pos.x.toFixed(2), +b.pos.y.toFixed(2), +b.pos.z.toFixed(2), +b.yaw.toFixed(2), Math.max(0, Math.round(b.hp)), b.atk || b.state === 'intro' ? b.netAnim : 0, b.deadT >= 0 ? 1 : 0,
-      (b.status.freeze ? 1 : 0) | (b.status.web ? 2 : 0) | (b.status.burn ? 4 : 0) | (b.hurtT > 0 ? 8 : 0) | (b.state === 'burrow' ? 16 : 0) | (b.type === 'doom' && b.domain && pyl ? 32 : 0), b.phase, b.maxHp]);
+    return [...this.list.values()].map(b => [b.id, TYPES.indexOf(b.type), +b.pos.x.toFixed(2), +b.pos.y.toFixed(2), +b.pos.z.toFixed(2), +b.yaw.toFixed(2), Math.max(0, Math.round(b.hp)), b.info.hero || b.atk || b.state === 'intro' ? b.netAnim : 0, b.deadT >= 0 ? 1 : 0,
+      (b.status.freeze ? 1 : 0) | (b.status.web ? 2 : 0) | (b.status.burn ? 4 : 0) | (b.hurtT > 0 ? 8 : 0) | (b.state === 'burrow' ? 16 : 0) | (b.type === 'doom' && b.domain && pyl ? 32 : 0) | (b.calm ? 64 : 0), b.phase, b.maxHp]);
   }
   applySnapshot(list) {
     const seen = new Set();
     for (const [id, ti, x, y, z, yaw, hp, anim, dead, fl, phase, maxHp] of list) {
       seen.add(id);
       let b = this.list.get(id);
-      if (!b) { b = this.spawn(TYPES[ti], x, y, z, id); b.state = 'fight'; }
+      if (!b) { if (!TYPES.at(ti)) continue; b = this.spawn(TYPES.at(ti), x, y, z, id); b.state = 'fight'; }
       b.target.set(x, y, z); b.yaw = yaw; b.hp = hp; b.netAnim = anim; if (phase) b.phase = phase; if (maxHp) b.maxHp = maxHp;
       b.status = {}; if (fl & 1) b.status.freeze = 1; if (fl & 2) b.status.web = 1; if (fl & 4) b.status.burn = 1; if (fl & 8) b.hurtT = 0.2;
-      b.flags = (fl & 16 ? 1 : 0) | (fl & 32 ? 2 : 0);
+      b.flags = (fl & 16 ? 1 : 0) | (fl & 32 ? 2 : 0); b.calm = !!(fl & 64);
       if (dead && b.deadT < 0) b.deadT = 0;
     }
     for (const b of [...this.list.values()]) if (!seen.has(b.id) && b.deadT < 0) this.remove(b);
