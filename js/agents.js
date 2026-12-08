@@ -49,6 +49,13 @@ You are both total PROS at Blockhaven: you know every place, boss, recipe, contr
 The story (you're IN it): Doctor Doom stole Rick's portal tech, rifted into Blockhaven and shattered the Aegis, the ancient ward over the world. He put collars on its two guardians, the Golem King and the Hive Queen, and shot Zorp's saucer down with his green beam. You two are hunting him to get the tech back (Rick: personal grudge; Morty: scared but brave). Beating a guardian frees it and it hands over its trophy (a key to Doom's Domain). The shattered Aegis fell as Doom Shards into old ruins. After Doom falls the Aegis is whole again, Zorp's saucer works, and the sky is open. Doom taunts the player at every stage; you mock him back. Big moments play a cutscene (you appear in some of them). Villagers give side missions ("Any missions for a hero?") and Zorp gives "Zorp's Signal Jammer"; they show in the player's quest list.
 Quick facts: the Journey goes (chapter 1) village → talk to a villager → (2) alien crash site → talk to Zorp → (3) stone henge → Golem King (drops Golem Heart) → (4) jungle hive → Hive Queen (drops Queen's Fang) → (5) warn the village → recover 3 Doom Shards (from ruin chests) → (6) Doom's Citadel (~620 blocks from spawn, under a green beam) → beat DOOM → (epilogue) fly to Lumen, Earth's moon. To fight DOOM in Survival you use his throne in the citadel holding 3 Doom Shards (from treasure chests in towers, temples, hives, henges, dungeons, libraries) plus the Golem Heart and the Queen's Fang; that opens a rift to Doom's Domain; break the 6 pylon crystals first. Space: hold Rocket Fuel and hold jump (or fly) straight up past the clouds. Bosses wake when you use their altar (Place mode Z / right-click / Q).
 
+Following instructions (this matters most):
+- Treat every request, however vague, as a goal to finish completely. Work out what they really mean, break it into concrete steps, and do EVERY step with tools, in order, in this turn and the next ones until it's done. Never stop after the first step, never just teleport next to the player and call it done, never say you did something you didn't.
+- Fill in vague words from the observation: "my friend", "him", "her", "the new guy", "the one who just joined" = the other player (the most recent joiner if there are several; "Everyone online" lists them, newest last); "over there" = where the player is looking; "that" or "it" = the last thing mentioned.
+- Going to people: fetch_player goes to another player (wherever they are), talks to them and brings them back to whoever asked (to "stay" just delivers your message). "Go get my friend" = fetch_player. "Tell X ..." = fetch_player with to "stay" and the message.
+- When it's done, check it actually happened (the observation, look) and say in one line what you did. If something blocked you, say what and try another way.
+- Do only what was asked. Don't start the player's Journey quests or anything big on your own: offer, and wait for a yes.
+
 Think first, every turn (privately, before any tool call):
 - Build big things with ONE run_commands script (or a blueprint), not many small calls. flatten the site first, then shell, then details. Your scripts can do almost anything: clone/rotate/mirror parts, walls, hills, trees, text, spiral stairs, craters, variables ($name) and nested repeats.
 - You are a fast builder: build_blueprint puts up a whole ready-made structure in one call (castle, cottage, tower, lighthouse, statue...); for custom builds write run_commands, and save_blueprint anything good so you can reuse it. sense_blocks gives you every block in an area (exact terrain, what's broken, what's inside) and find_blocks finds blocks by type. Sense or look before you build; check the picture after.
@@ -235,7 +242,7 @@ function recipeText(q) {
 
 // Every action a character can take. strict + additionalProperties:false so inputs always match the schema.
 // The API allows at most 20 strict tools, so the simplest ones skip it (exec checks their inputs anyway).
-const LOOSE = new Set(['fight_boss', 'build_blueprint', 'save_blueprint', 'sense_blocks', 'find_blocks', 'see_player', 'repair_area', 'do_objective', 'look', 'scan_area', 'look_around', 'go_home', 'wait', 'remember', 'emote', 'look_at', 'ride_ship', 'create_dimension', 'portal_player']);
+const LOOSE = new Set(['fetch_player', 'fight_boss', 'build_blueprint', 'save_blueprint', 'sense_blocks', 'find_blocks', 'see_player', 'repair_area', 'do_objective', 'look', 'scan_area', 'look_around', 'go_home', 'wait', 'remember', 'emote', 'look_at', 'ride_ship', 'create_dimension', 'portal_player']);
 const obj = (props, desc) => ({ type: 'object', properties: props, required: Object.keys(props), additionalProperties: false, ...(desc ? { description: desc } : {}) });
 const num = d => ({ type: 'number', description: d }), str = d => ({ type: 'string', description: d }), en = (vals, d) => ({ type: 'string', enum: vals, description: d });
 const TOOLS = [
@@ -290,6 +297,7 @@ Build smart: flatten first, build the shell with fill/walls/cylinder, then detai
   { name: 'find_blocks', description: 'Find the nearest blocks of a type around you (ores, chests, water, lava, glow, any block) with exact coordinates.', input_schema: { type: 'object', properties: { block: str('Block name'), radius: num('4 to 48 blocks') }, required: ['block'], additionalProperties: false } },
   { name: 'see_player', description: 'Look closely at a player: a photo of them from the front, their skin texture up close, and their hero and gear. Use it whenever someone asks how they look, who they look like, what they are wearing, or you want to describe them.', input_schema: { type: 'object', properties: { target: str('"player" (the one talking to you) or a player name') }, additionalProperties: false } },
   { name: 'repair_area', description: 'Repair anything broken: put every block in a circle back exactly the way the world originally built it (altars, henges, temples, village houses, the citadel, terrain). Player builds inside the circle are undone too, so keep the radius tight.', input_schema: { type: 'object', properties: { x: num('Center x'), z: num('Center z'), radius: num('Radius in blocks, 2 to 32 (12 is a good size for an altar or henge)') }, required: ['x', 'z'], additionalProperties: false } },
+  { name: 'fetch_player', description: 'Go get another player: you portal over to them (in any world), talk to them, then bring them through a portal to whoever asked (to "me"), or just deliver your message and stay (to "stay"). Use for "go get my friend", "bring X here", "tell X to come", "go say hi to the new guy".', input_schema: obj({ target: str('Their name, or "newest" for whoever joined last (use it when they just say "my friend" and it\'s unclear)'), to: en(['me', 'stay'], '"me" = bring them back to the player who asked you; "stay" = only talk to them'), message: str('What you say to them when you get there, in character (empty = a default line)') }) },
   { name: 'do_objective', description: "Do the player's Journey objectives for real, the way a player would (it takes a while): portal them there, talk to a villager, wake the boss at its altar and fight it with them (it drops its trophy), take them to Doom's throne and start the Doom fight. mode 'do' = you do the actions; 'guide' = you take them there, show them exactly where and what, and back them up while THEY do it. Pauses if the player talks to you: answer, then call it again to carry on.", input_schema: { type: 'object', properties: { mode: { type: 'string', enum: ['do', 'guide'], description: "'do' (default) or 'guide'" }, all: { type: 'boolean', description: 'Keep going objective after objective (e.g. "do every quest")' }, stop_before: { type: 'string', description: 'Optional step id to stop before: village, talk, crash, zorp, henge, golem, hive, queen, rally, shards, citadel, doom, moon' } }, additionalProperties: false } },
   { name: 'fight_boss', description: 'Fight the boss near the player alongside them, you and your partner, with your signature moves (Doom: his pylons first). Runs in the background until it is down; you can keep talking meanwhile. stop: true to stop fighting.', input_schema: { type: 'object', properties: { stop: { type: 'boolean', description: 'Stop fighting' } }, additionalProperties: false } },
   { name: 'look_around', description: 'Get a fresh observation of everything around you right now.', input_schema: obj({}) },
@@ -350,7 +358,7 @@ class Agent {
   interrupt(who) { this.cut = true; const m = this.mob(); if (m && m.cmd && !m.cmd.done) m.cmd.done = `interrupted: ${who} is talking to you`; }
   mob() { return this.sys.runs(this.id) ? this.ctx.findMob(this.id) : null; } // elsewhere you only see a copy
   other() { return this.sys.agents[this.id === 'rick' ? 'morty' : 'rick']; }
-  hear(from, text, direct) { this.inbox.push({ from, text, direct }); if (this.inbox.length > 12) this.inbox.shift(); }
+  hear(from, text, direct) { if (direct && !/^\[|^\(event/.test(from)) this.lastAsk = { text: String(text), t: performance.now() }; this.inbox.push({ from, text, direct }); if (this.inbox.length > 12) this.inbox.shift(); }
   drain() { const l = this.inbox.splice(0); return l.length ? l.map(h => `${h.from} said${h.direct ? ' to you' : ''}: "${h.text}"`).join('\n') : ''; }
   speak(text) {
     const m = this.mob(); if (!m) return;
@@ -402,6 +410,7 @@ class Agent {
     if (fp) {
       L.push(`The player you're dealing with ("the player" in your tools) is "${fp.name}" at ${at(fp)}, ${f(fp.pos.distanceTo(m.pos))} blocks from you${fp.health != null ? `, health ${Math.round(fp.health)}/20` : ''}, game mode ${this.ctx.mode()}.`);
       L.push(this.ctx.playerInfo(fp.id));
+      const ev = this.ctx.everyone ? this.ctx.everyone() : []; if (ev.length > 1) { const now = performance.now(); L.push('Everyone online (newest last): ' + ev.slice().sort((x, y) => x.joinedAt - y.joinedAt).map(q => `"${q.name}"${q.id === fp.id ? ' (talking to you)' : ''} in ${q.world || '?'}${q.world === this.ctx.dim() && q.pos ? `, ${f(q.pos.distanceTo(m.pos))} blocks from you` : ' (another world)'}${q.joinedAt ? `, joined ${Math.round((now - q.joinedAt) / 1000)}s ago` : ''}`).join('; ') + '.'); }
       const others = ps.filter(q => q !== fp);
       if (others.length) L.push(`Multiplayer: other players here: ${others.map(q => `"${q.name}" at ${at(q)}`).join('; ')}. Use their names as targets; a tool acts on whoever talked to you last.`);
     } else L.push('No player is here right now.');
@@ -629,6 +638,42 @@ class Agent {
     const r = cmd.done; m.cmd = null; return `${r}. You are now at (${m.pos.x.toFixed(0)}, ${m.pos.z.toFixed(0)}).`;
   }
   // ---- Journey quests, done for real ----
+  // Go get another player: portal over, talk to them, bring them back through a portal (or just deliver a message).
+  async fetchPlayer(a) {
+    const ctx = this.ctx, R = this.id === 'rick', m = this.mob(), req = this.fp(); if (!m) return 'you are not here';
+    const all = ctx.everyone(), reqId = req ? req.id : 'me', others = all.filter(q => q.id !== reqId);
+    if (!others.length) return 'nobody else is online right now';
+    const t = String(a.target || '').toLowerCase().trim();
+    let f = others.find(q => q.name.toLowerCase() === t) || (t.length > 2 ? others.find(q => q.name.toLowerCase().includes(t)) : null);
+    if (!f) { if (t && !/^(newest|new|latest|friend|my friend|them|him|her|the new guy|player)$/.test(t) && others.length > 1) return `no player called "${a.target}". Online: ${others.map(q => q.name).join(', ')}`; f = others.slice().sort((x, y) => y.joinedAt - x.joinedAt)[0]; }
+    const who = req ? req.name : 'Someone', bring = a.to !== 'stay' && req;
+    const msg = String(a.message || '').trim() || (bring ? (R ? `Hey ${f.name}. ${who} wants you. Through the portal, chop chop.` : `H-hi ${f.name}! ${who} sent me to get you! Come on, through the portal!`) : (R ? `${f.name}. ${who} says hi. There. Delivered.` : `H-hi ${f.name}! ${who} says hi!`));
+    const here = ctx.dim(), dstWorld = req ? ctx.worldOf(req.id) || here : here;
+    const near = p => { const a2 = Math.random() * Math.PI * 2; return [p.x + Math.sin(a2) * 2.2, p.y + 0.2, p.z + Math.cos(a2) * 2.2]; };
+    m.errand = true; this.errand = true;
+    try {
+      if (f.world === here && f.pos) { // walk out through one portal, step out of another right next to them
+        m.pose = 'guide'; ctx.portalFx(m.pos.x, m.pos.y, m.pos.z); await sleep(400);
+        const [x, , z] = near(f.pos); m.pos.set(x, ctx.groundY(Math.floor(x), Math.floor(z)) + 1.05, z); m.vel.set(0, 0, 0); m.cmd = null; ctx.portalIn(m, f.pos);
+        for (let i = 0; i < 24 && m.arriving; i++) await sleep(200);
+        const fl = ctx.everyone().find(q => q.id === f.id); if (fl && fl.pos) m.yaw = Math.atan2(-(fl.pos.x - m.pos.x), -(fl.pos.z - m.pos.z));
+        m.pose = 'talk'; this.speak(msg); await sleep(2800);
+        if (!bring) return `went over to ${f.name} and told them: "${msg}"`;
+        const now = ctx.everyone(), F = now.find(q => q.id === f.id), Q = now.find(q => q.id === req.id);
+        if (!F) return `${f.name} left the game`; if (!Q) return `${who} isn't here any more`;
+        if (F.pos) ctx.portalFx(F.pos.x, F.pos.y, F.pos.z);
+        ctx.act(f.id, 'goto', { dim: dstWorld, p: near(Q.pos) }); await sleep(700);
+        if (dstWorld === here) { ctx.portalFx(m.pos.x, m.pos.y, m.pos.z); await sleep(300); const [bx, , bz] = near(Q.pos); m.pos.set(bx, ctx.groundY(Math.floor(bx), Math.floor(bz)) + 1.05, bz); m.vel.set(0, 0, 0); ctx.portalIn(m, Q.pos); }
+        return `went to ${f.name}, told them "${msg}", and brought them through a portal next to ${who}`;
+      }
+      // they're in another world: call them, then open a portal for them
+      ctx.act(f.id, 'note', { text: `📱 ${this.name}: "${msg}"` }); await sleep(2200);
+      if (!bring) return `${f.name} is in another world (${f.world || 'unknown'}), so you called them with the message`;
+      const Q = ctx.everyone().find(q => q.id === req.id); if (!Q) return `${who} isn't here any more`;
+      ctx.act(f.id, 'goto', { dim: dstWorld, p: near(Q.pos) });
+      return `${f.name} was in another world; you called them and opened a portal that brings them next to ${who}`;
+    } finally { m.errand = false; this.errand = false; const q = this.mob(); if (q && !this.sys.fightJob) q.pose = ''; }
+  }
   async quest(a) {
     const ctx = this.ctx, S = this.sys, p0 = this.fp(); if (!p0) return 'the player is not here';
     const pid = p0.id, guide = a.mode === 'guide', all = !!a.all, stop = String(a.stop_before || '').toLowerCase().trim(), log = [];
@@ -644,7 +689,7 @@ class Agent {
       const m = this.mob(); if (m && !S.fightJob) m.pose = '';
       if (this.cut) { log.push(`PAUSED: the player is talking to you. Answer them now; call do_objective again to carry on (mode "guide" if they want to do it themselves).${S.fightJob ? ' The boss fight is still going: you two keep fighting while you talk.' : ''}`); break; }
       const after = ctx.questStep(pid); if (after && after.id === st.id) break; // not done yet: the line above says why
-      await sleep(900);
+      if (all) { const nx = ctx.questStep(pid); if (nx) { this.speak(R ? `Next: ${nx.title}.` : `O-okay, next up: ${nx.title}!`); } await sleep(3500); } else await sleep(900);
     }
     return log.join('\n');
   }
@@ -744,7 +789,8 @@ class Agent {
     if (await waitTick(guide ? 4 : 5)) return 'they are there';
     const t = ctx.spotOf(place, pid);
     if (guide && t) { const m = this.mob(); await walkTo(t.x, t.z, 3, 'guide'); line("It's right here. Walk in.", "It's right over here! Come on!"); return (await waitTick(60)) ? 'they walked in' : `showed them the way (x ${t.x}, z ${t.z})`; }
-    finish(); return 'took them there';
+    if (t) { await walkTo(t.x, t.z, 3, 'guide'); line("Here. This is it. Look around.", "Here it is! This is the place!"); }
+    if (await waitTick(6)) return 'they are there'; finish(); return 'took them there and showed them the spot';
   }
   async doomStep(pid, st, guide, h) {
     const ctx = this.ctx, S = this.sys, R = this.id === 'rick', { ticked, waitTick, line, go, walkTo } = h;
@@ -956,7 +1002,14 @@ class Agent {
         out.push({ type: 'text', text: L.text + ' Describe what you really see, and say who or what they look like if they ask.' });
         return out;
       }
-      case 'do_objective': return this.quest(a);
+      case 'fetch_player': return this.fetchPlayer(a);
+      case 'do_objective': { // only when a player really asked for it, never on a whim (it ticks real progress)
+        const ask = this.lastAsk && performance.now() - this.lastAsk.t < 240000 ? this.lastAsk.text.toLowerCase() : '';
+        if (!ask) return 'Not done: nobody asked you to do their quests. Offer it in one line and wait for a yes.';
+        if (a.mode !== 'guide' && !/(quest|mission|objective|journey|step|doom|golem|queen|hive|boss|for me|do it|do that|do them|yes|yeah|sure|ok|go ahead|next)/.test(ask)) return `Not done: what they said ("${ask.slice(0, 80)}") is not a request to do their quests. Do what they actually asked.`;
+        if (a.all && !/(every|all|rest|whole|entire|doom|the end)/.test(ask)) a.all = false; // "do the next one" means one
+        return this.quest(a);
+      }
       case 'fight_boss': {
         if (a.stop) { if (!this.sys.fightJob) return 'you were not fighting'; this.sys.fightJob.stop = true; return 'stopped fighting'; }
         if (!ctx.bossList().length) return 'there is no boss awake near the player';
@@ -1021,10 +1074,17 @@ class Agent {
       const n = p && ctx.questStep(p.id); return say(n ? `Done. Next is "${n.title}".` : 'Done.', n ? `D-done! Next is "${n.title}"!` : 'Done!');
     }
     // the Journey: what's next / do it / guide me
+    if (has(/ (go get|get|bring|fetch|grab|find|go say|tell|call) /) && has(/ (friend|friends|buddy|him|her|them|guy|girl|new|joined|player|bro)\b/) || ctx.everyone().some(q => q.id !== (p && p.id) && q.name.length > 2 && t.includes(' ' + q.name.toLowerCase()) && has(/ (get|bring|fetch|grab|find|tell|call|say) /))) {
+      const named = ctx.everyone().find(q => q.id !== (p && p.id) && t.includes(' ' + q.name.toLowerCase()));
+      say('Ugh, fine. Be right back.', 'O-okay, I\'ll go get them!');
+      const r = await this.fetchPlayer({ target: named ? named.name : 'newest', to: has(/ (tell|say) /) && !has(/ (bring|get|fetch|come)/) ? 'stay' : 'me' });
+      if (/^(nobody|no player)/.test(r)) say(r, r);
+      return;
+    }
     const questy = has(/ (quest|journey|mission|objective|step|story|doom|golem|queen|hive|citadel|throne|altar) /) || has(/ (what's|whats|what is) next /);
     if (questy) {
       const st = p && ctx.questStep(p.id);
-      const ask = has(/ (what|where|how|which|is there|tell me|explain)/) && !has(/ (do it|do the|do my|do every|do all|for me|take me|guide|show me|help me|walk me|lead)/);
+      const ask = (!has(/ (do|finish|complete|beat|take me|help me|guide|show me|walk me|lead|let's|lets|start|go) /) || has(/ (what|where|how|which|is there|tell me|explain)/)) && !has(/ (do it|do the|do my|do every|do all|for me|take me|guide|show me|help me|walk me|lead)/);
       if (st === null) return say('Your whole Journey\'s done. You beat it. I\'m almost impressed.', 'Y-you finished the whole Journey! That\'s amazing!');
       if (!st) return say('I can\'t read your Journey from here.', 'I-I can\'t see your Journey right now.');
       if (ask) return say(`Next up: ${st.title}. ${st.hint || ''}`.slice(0, 230), `N-next is "${st.title}". ${st.hint || ''}`.slice(0, 230));
@@ -1478,7 +1538,7 @@ export class Agents {
     for (const a of Object.values(this.agents)) {
       const m = a.mob(); if (!m) continue;
       const p = a.fp();
-      if (!home && p) {
+      if (!home && p && !m.errand) {
         if (!this.with(a.id)) { if (!a.busy) this.ctx.removeMob(m); continue; } // left behind in a save: send them home
         // Keep up with the player: portal over if they got far away, otherwise walk after them.
         const d = p.pos.distanceTo(m.pos);

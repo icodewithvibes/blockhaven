@@ -519,8 +519,9 @@ function addRemote(id, name, skin, slim) {
   if (G.remotes.has(id)) removeRemote(id);
   const model = new PlayerModel(defaultSkinCanvas(), false, name);
   scene.add(model.root);
-  const r = { id, name, model, pos: new THREE.Vector3(0, -100, 0), t: new THREE.Vector3(0, -100, 0), yaw: 0, pitch: 0, sneak: false, sw: 0, swingNow: false, seen: false, speed: 0, moveYaw: 0 };
+  const r = { id, name, model, pos: new THREE.Vector3(0, -100, 0), t: new THREE.Vector3(0, -100, 0), yaw: 0, pitch: 0, sneak: false, sw: 0, swingNow: false, seen: false, speed: 0, moveYaw: 0, joinedAt: performance.now() };
   G.remotes.set(id, r);
+  if (G.world && G.state === 'playing') setTimeout(() => agents.gameEvent(`${name} just joined the game`), 0); // Rick and Morty notice newcomers
   if (skin) applyRemoteSkin(r, skin, slim);
 }
 function hideRemote(r) { r.seen = false; r.t.set(0, -100, 0); r.pos.copy(r.t); r.tv = null; r.lastT = 0; r.ar = null; r.model.root.visible = false; r.model.root.position.copy(r.pos); }
@@ -1221,6 +1222,12 @@ function agentDo(act, o) {
     for (const [id, n, name] of need) { const have = G.inv.count(id); if (have < n) { G.inv.add(id, n - have); got.push(name); } }
     return got.length ? 'gave them ' + got.join(', ') : 'ok';
   }
+  if (act === 'goto' && Array.isArray(o.p)) { // Rick or Morty fetched you to a friend: into their world if needed, right next to them
+    const v = new THREE.Vector3(+o.p[0], +o.p[1], +o.p[2]);
+    if (o.dim && o.dim !== G.dim) return switchDim(o.dim, v, { ground: true, msg: 'Through the portal…' }) ? 'ok' : 'error: the portal fizzled';
+    G.player.pos.copy(v); G.player.vel.set(0, 0, 0); G.player.maxFallY = null; agentFx(v.x, v.y, v.z, 'portal'); return 'ok';
+  }
+  if (act === 'note' && o.text) { toast(String(o.text).slice(0, 200)); return 'ok'; } // a line from Rick or Morty when they aren't in your world
   if (act === 'tp' && Array.isArray(o.p)) { G.player.pos.set(+o.p[0], +o.p[1], +o.p[2]); G.player.vel.set(0, 0, 0); return 'ok'; } // Rick or Morty's run_commands
   return 'error: unknown';
 }
@@ -1272,7 +1279,7 @@ const agents = new Agents({
   findMob: id => { for (const m of mobs.mobs.values()) if (m.vid === id && m.deadT < 0 && !m.local && !m.leaving) return m; return null; },
   // Arriving and leaving through a real portal they step in and out of (timing keyframed in Blender).
   portalIn: (m, toward) => {
-    if (m.rm && G.state === 'playing' && G.player.pos.distanceTo(m.pos) < 48) { const q = arrivalSpot(m); if (q) { m.pos.set(q.x + 0.5, q.y, q.z + 0.5); toward = null; } } // somewhere you'll see them come through
+    if (m.rm && !m.errand && G.state === 'playing' && G.player.pos.distanceTo(m.pos) < 48) { const q = arrivalSpot(m); if (q) { m.pos.set(q.x + 0.5, q.y, q.z + 0.5); toward = null; } } // somewhere you'll see them come through
     const v = pgun.portalIn(m, toward); if (!v && net.online) net.sendCustom({ t: 'rmfx', a: [+m.pos.x.toFixed(2), +m.pos.y.toFixed(2), +m.pos.z.toFixed(2)], k: 'portal' });
   },
   mobById: n => mobs.mobs.get(n) || null,
@@ -1322,6 +1329,11 @@ const agents = new Agents({
   netSend: m => { if (net.online) net.sendCustom(m); },
   netTo: (id, m) => { if (net.online) net.sendTo(id, m); },
   isHost: () => net.role === 'host', isLead: () => !!G.lead && !!G.world && G.state !== 'title', myId: () => net.myId,
+  everyone: () => { // every player online, in any world, newest join last
+    const l = G.world && G.state !== 'title' ? [{ id: 'me', name: settings.name || 'Player', world: G.dim, pos: G.player.pos, joinedAt: 0 }] : [];
+    for (const r of G.remotes.values()) l.push({ id: r.id, name: r.name, world: r.dim || null, pos: r.seen ? r.pos : null, joinedAt: r.joinedAt || 0 });
+    return l;
+  },
   worldOf: id => (id === 'me' ? G.dim : (G.remotes.get(id) || {}).dim || null),
   worldHasPlayers: w => G.dim === w || [...G.remotes.values()].some(r => r.dim === w),
   sendTalk: (text, to) => net.sendCustom({ t: 'rmtalk', text, to }),
