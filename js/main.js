@@ -1307,7 +1307,8 @@ const agents = new Agents({
   view: (from, at, m) => agentView(from, at, m && m.root),
   restore: (x, z, r) => restoreArea(x, z, r),
   playerLook: pid => playerLook(pid),
-  metRM: () => story.seen('intro') || !!localStorage.getItem('blockhaven_cine_rm_' + String(G.seed)) || (journey.done && journey.done.size > 0), // introduced (old saves already know them)
+  metRM: () => story.seen('intro') || !!localStorage.getItem('blockhaven_cine_rm_' + String(G.seed)), // introduced: the meeting scene, or their garage scene
+  introduce: () => story.introduce(),
   spawnSoon: () => { mobs.spawnT = Math.min(mobs.spawnT || 0, 0.2); }, // a phone call: they show up right away
   // Doing quests for real: the player's current Journey step, where things are, the bosses, their own moves.
   questStep: pid => {
@@ -2867,6 +2868,7 @@ const story = new Story({
   playing: () => G.state === 'playing' && !!G.world && isNoScreen() && !talk.open && !agents.chatOpen,
   busy: () => !!(ufos.aboard || junk.aboard || G.riding || voyage.seq || bosses.list.size && [...bosses.list.values()].some(b => b.deadT < 0 && b.type !== 'doom')),
   bossUp: type => [...bosses.list.values()].some(b => b.deadT < 0 && b.type === type),
+  rmNear: r => [...mobs.mobs.values()].some(m => m.rm && m.deadT < 0 && m.pos.distanceTo(G.player.pos) < r),
   survival: () => G.mode === 'survival', count: id => G.inv.count(id), take: (id, n) => G.inv.remove(id, n), give: (id, n) => giveOrDrop({ id, count: n }),
   toast, chat: t => addChat(null, t), questSound: big => questSound(big), sound: () => questSound(), tone: playTone, save: () => saveSoon(),
   alienPos: () => (G.dim === 'earth' ? alienPos(G.seed, G.world) : null),

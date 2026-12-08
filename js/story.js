@@ -205,7 +205,8 @@ export class Story {
     this.wait += 0.5;
     const dim = c.dim(), p = c.pos(), J = c.journey, cur = J.current;
     // the intro: a brand-new world, once the ground is there
-    if (dim === 'earth' && J.done.size === 0 && !this.seen('intro') && this.wait > 2.5) return this.play('intro');
+    // meeting Rick and Morty: walking up to them (the phone call asks for it too)
+    if (!this.seen('intro') && (this.wantIntro || (c.rmNear && c.rmNear(9)))) { this.wantIntro = false; return this.play('intro'); }
     // queued scenes (after a boss, a villager, Zorp...)
     const now = performance.now(), qi = this.queue.findIndex(q => q.at <= now);
     if (qi >= 0) { const q = this.queue.splice(qi, 1)[0]; if (!this.seen(q.id)) return this.play(q.id); }
@@ -217,6 +218,7 @@ export class Story {
     }
     if ((cur.id === 'citadel' || cur.id === 'doom') && !this.seen('citadel')) { const d = doomPos(c.seed()); if (Math.hypot(d.x - p.x, d.z - p.z) < 120) return this.play('citadel'); }
   }
+  introduce() { if (!this.seen('intro')) this.wantIntro = true; }
   play(id) {
     const fn = this['cs_' + id]; if (!fn) return;
     this.flags()['cine_' + id] = 1; this.ctx.save();
@@ -277,32 +279,19 @@ export class Story {
   headOf(m) { return () => m.pos.clone().add(V(0, 1.5, 0)); }
 
   // ---------- the scenes ----------
+  // Meeting Rick and Morty: the first time you phone them or walk up to them, they portal in and introduce themselves.
   async cs_intro(cs) {
-    const me = this.me(), p = me.pos.clone(), f = this.fwd();
-    cs.cut(V(p.x + 34, p.y + 30, p.z + 34), p.clone().add(V(0, 2, 0)));
-    cs.title('BLOCKHAVEN', 'a world in blocks'); this.ctx.tone(147, 1.6, 'triangle', 0.04); setTimeout(() => this.ctx.tone(196, 1.4, 'triangle', 0.04), 600);
-    await this.orbit(cs, p, 30, 20, 0.8, -0.2, 3.6); cs.title(null);
-    await this.say(cs, '', 'For a thousand years the Aegis kept Blockhaven safe: a ward in the sky, watched over by the Golem King and the Hive Queen.');
-    const hp = p.clone().addScaledVector(f, 26); hp.y = p.y + 4;
-    await cs.move(p.clone().addScaledVector(f, -3).add(V(0, 3.2, 0)), hp.clone().add(V(0, 9, 0)), 1.2);
-    this.showHolo(hp, 3.2);
-    cs.card('DOCTOR DOOM', 'Tyrant. Genius. Thief of portals.', '#7dff4a');
-    await this.say(cs, 'DOOM', 'Citizens of Blockhaven! Your precious Aegis is SHATTERED. Your guardians kneel to DOOM.');
-    cs.card(null);
-    await this.say(cs, 'DOOM', 'From my Citadel I will drain this world, block by block. Resist me, and be erased.');
-    this.dropHolo(); this.ctx.flash(0.4);
     const { R, M } = this.duo(cs); this.ctx.tone(70, 0.5, 'sawtooth', 0.04);
     await cs.move(this.front(R, 3.4, 1.4), this.headOf(R), 1.0);
-    await this.say(cs, 'RICK', '*burp* Okay, that guy? He stole MY portal tech. Nobody steals from Rick Sanchez.', R, 'shrug');
+    await this.say(cs, 'RICK', '*burp* Rick Sanchez. Smartest man in the universe. You can clap later.', R, 'shrug');
     await cs.move(this.front(M, 3, -1.2), this.headOf(M), 0.8);
-    await this.say(cs, 'MORTY', 'Aw geez, h-he\'s gonna wreck the whole world, Rick!', M, 'wave');
+    await this.say(cs, 'MORTY', 'A-and I\'m Morty! Hi! We\'re, uh, from another dimension.', M, 'wave');
     const mid = () => R.pos.clone().lerp(M.pos, 0.5).add(V(0, 1.4, 0));
     await cs.move(() => mid().addScaledVector(this.fwd(), -5.5).add(V(0, 0.6, 0)), mid, 1.0);
-    await this.say(cs, 'RICK', 'So we wreck him first. You, cube kid. Locals always know stuff. Find a village.', R, 'point');
-    await this.say(cs, 'MORTY', 'W-we\'ll be close by! Press P to phone us!', M, 'wave');
+    await this.say(cs, 'RICK', 'Some tin-can dictator called Doom stole my portal tech and is wrecking this place. We\'re getting it back.', R, 'point');
+    await this.say(cs, 'MORTY', 'If you ever need us, press P to phone us! W-we\'ll come help!', M, 'wave');
     for (const a of [R, M]) this.ctx.portalFx(a.pos.x, a.pos.y, a.pos.z);
     for (const a of cs.actors.splice(0)) this.ctx.dropActor(a); this.ctx.hideReal(false); cs.facing = null;
-    await this.chapter(cs, 1, 'Find a village');
     await this.home(cs);
   }
   async cs_villager(cs) {
@@ -446,7 +435,7 @@ export class Story {
 }
 // What Rick and Morty are told after each scene, so they're in on the story.
 const TELL = {
-  intro: 'Story: you just appeared to the player in their new world (in a cutscene): Doom stole your portal tech and shattered the Aegis; you told them to find a village and phone you with P.',
+  intro: 'Story: you just met the player for the first time (in a cutscene): you introduced yourselves, told them Doom stole your portal tech, and that they can phone you with P. You went back to your garage.',
   golem_pre: 'Story: the player is at the henge about to wake the Golem King (Doom collared him). You told them to hit him after his slams.',
   queen_pre: 'Story: the player is at the jungle hive about to wake the Hive Queen. Morty hates spiders.',
   queen_post: 'Story: both guardians are free. Doom challenged the player to come to his Citadel. You told them to warn the village first.',

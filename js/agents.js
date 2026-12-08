@@ -1220,7 +1220,7 @@ export class Agents {
     if (!this.cfg.haiku) { this.cfg.model = 'claude-haiku-5-5'; this.cfg.haiku = 1; this.save(); } // everyone moves to Haiku once
     this.agents = { rick: new Agent(this, 'rick'), morty: new Agent(this, 'morty') };
     this.calls = 0; this.spawned = []; this.recent = []; this.chatOpen = false; this.chatTo = 'rick'; this.failT = 0; this.hinted = false;
-    let w = []; try { w = JSON.parse(localStorage.getItem(WITH) || '[]'); } catch { } this.companions = new Set(w.filter(k => k === 'rick' || k === 'morty'));
+    this.companions = new Set(); localStorage.removeItem(WITH); // they start at their garage; phone them (P) when you want them
     this.buildSettings(); this.buildChat();
   }
   load() { try { return JSON.parse(localStorage.getItem(STORE) || '{}'); } catch { return {}; } }
@@ -1512,7 +1512,7 @@ export class Agents {
   // from: { id, name } of the speaker ('me' is the player at this computer). Clients forward to the host, which runs the agents.
   playerSays(text, to, from = { id: 'me', name: this.ctx.playerName() }) {
     if (!['rick', 'morty', 'both'].includes(to)) to = 'rick';
-    if (!this.met()) { this.ctx.toast('You haven\'t met Rick and Morty yet. Keep playing: they\'ll show up.'); return; }
+    if (!this.met()) { if (this.ctx.introduce) this.ctx.introduce(); return; } // first call: they portal in and introduce themselves
     for (const k of (to === 'both' ? ['rick', 'morty'] : [to])) this.agents[k].lastTalk = performance.now();
     const who = to === 'both' ? ['rick', 'morty'] : [to], line = (to === 'both' ? '' : `(to ${this.agents[to].name}) `) + text;
     // Online, every game hears every line; whoever runs Rick / Morty (wherever they are) acts on it. Talking to one
