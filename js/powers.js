@@ -27,6 +27,7 @@ import { FlightFx } from './flight.js';
 import { HERO_AB, HERO_KITS, HERO_SHAPES, HERO_ORIENT, HERO_SPIN, HERO_BEAMS, HERO_ACT, HERO_HOLD, installHeroes } from './heroes.js';
 import { Clones } from './clones.js';
 import { installCanon, CANON_FLY_POSE } from './canon.js';
+import { installSurfer, SurfStreak, flyBoard } from './surfkit.js';
 import { ANIME_AB, ANIME_KITS, ANIME_SHAPES, ANIME_ORIENT, ANIME_SPIN, ANIME_TOGGLE, ANIME_HOLD_POSE, ANIME_FLY_POSE, animeTrail, animeAura, installAnime } from './anime.js';
 
 export const KEYS = ['F', 'G', 'C', 'X'];
@@ -108,9 +109,9 @@ const A = {
   photon: { name: 'Photon Blast', type: 'tap', cd: 0.4, icon: '✶', desc: 'Photon blast from your fists.' },
   absorb: { name: 'Absorb', type: 'hold', cd: 0.3, icon: '⛨', desc: 'Absorb energy: blocks damage and charges Binary Nova.' },
   surfBoard: { name: 'Surfboard', type: 'toggle', cd: 0.3, icon: '🏄', desc: 'Ride the board: the fastest flier there is, and far faster still out in space. Hold Shift to boost.' },
-  cosmicBlast: { name: 'Power Cosmic', type: 'tap', cd: 0.35, icon: '✦', desc: 'A bolt of cosmic energy from your hand.' },
-  boardRam: { name: 'Board Ram', type: 'tap', cd: 2.5, icon: '➶', desc: 'Rocket ahead on the board and plough through everything in the way.' },
-  cosmicStorm: { name: 'Cosmic Storm', type: 'tap', cd: 12, icon: '☄', desc: 'Raise a fist: the Power Cosmic rains down on every enemy around you.' },
+  cosmicBlast: { name: 'Power Cosmic', type: 'tap', cd: 0.35, icon: '✦', desc: 'A silver lance that pierces everything in line, then arcs on to the foes around them. Two-handed on the board.' },
+  boardRam: { name: 'Board Strike', type: 'tap', cd: 2.5, icon: '➶', desc: 'On the board: ram through everything, leave a cutting wake and end in a sonic boom. On foot: hurl the board like a boomerang and it comes back.' },
+  cosmicStorm: { name: 'Cosmic Storm', type: 'tap', cd: 12, icon: '☄', desc: 'Rise and call down the Power Cosmic on every foe around you. Whatever it strikes turns to living silver, then shatters.' },
   binaryNova: { name: 'Binary Nova', type: 'tap', cd: 12, icon: '✺', desc: 'Release everything you absorbed.' },
   // Mystic
   levitate: { name: 'Levitation', type: 'toggle', cd: 0.3, icon: '☯', desc: 'Float on mystic energy.' },
@@ -260,7 +261,7 @@ export class PowerTrail {
     }
     if (stage < (this.surfStage || 0) && s < [0, 30, 120, 500][this.surfStage]) this.surfStage = stage; else this.surfStage = Math.max(stage, this.surfStage || 0);
   }
-  dispose() { this.scene.remove(this.ribbon); this.ribbon.geometry.dispose(); this.ribbon.material.dispose(); if (this.flight) this.flight.dispose(); }
+  dispose() { if (this.streak) this.streak.dispose(); this.scene.remove(this.ribbon); this.ribbon.geometry.dispose(); this.ribbon.material.dispose(); if (this.flight) this.flight.dispose(); }
 
   update(dt, kind, pos, speed, color, model, height = 1.8) {
     // Flight at speed: Goku's ki ('ki#rrggbb'), Superman's sound barrier ('super'), everyone else's air wake.
@@ -294,6 +295,8 @@ export class PowerTrail {
       }
       this.ribbon.geometry.attributes.position.needsUpdate = this.ribbon.geometry.attributes.color.needsUpdate = true;
     }
+    // The Silver Surfer's board leaves a long white-silver streak hanging in the sky, like in the comics.
+    if (kind === 'surf' || this.streak) { if (!this.streak) this.streak = new SurfStreak(this.scene); this.streak.update(dt, pos, kind === 'surf', speed); }
     if (!kind) return;
     const fx = this.fx;
     if (kind === 'surf') return this.surfFx(dt, pos, color);
@@ -510,6 +513,7 @@ export function playVis(c, list) {
       case 'web': fx.web(V3(a[1], a[2], a[3]), V3(a[4], a[5], a[6]), { dur: a[7] || 0.3, shoot: a[8] || 0 }); break;
       case 'fire': getFire(c).show(a[1] | 0, a[2] | 0, a[3] | 0, Math.min(30, +a[4] || 2), a[5] | 0); break;
       case 'douse': getFire(c).douseLocal(+a[1], +a[2], +a[3], Math.min(12, +a[4] || 1)); break;
+      case 'sboard': flyBoard(fx, c.scene, V3(a[1], a[2], a[3]), V3(a[4], a[5], a[6]), a[7], a[8]); break;
       case 'construct': spawnConstruct(fx, c.scene, a[1], V3(a[2], a[3], a[4]), V3(a[5], a[6], a[7]), a[8], a[9]); break;
       case 'splat': fx.webSplat(V3(a[1], a[2], a[3]), V3(a[4], a[5], a[6]), a[7] || 6, a[8] || 0.5); break;
     }
@@ -1856,45 +1860,6 @@ export class Powers {
     }));
     this.castT = ms.length * 0.2 + 0.2; this.castPose = 'bamf';
   }
-  // ---------- Silver Surfer ----------
-  cosmicBlast() {
-    const c = this.ctx, h = c.handPos(), a = this.aim(80), col = [0.85, 0.93, 1];
-    this.shoot('orb', { speed: 75, dmg: 9, knock: 9, blocks: 1, blockFilter: SOFT, col, scale: 0.85, o: h });
-    this.vis('beam', [h.x, h.y, h.z, a.point.x, a.point.y, a.point.z, col, 0.06, 0.12]);
-    this.vis('ring', [h.x, h.y, h.z, [1, 1, 1], 0.7, 0.18]);
-    playTone(1900, 0.09, 'sine', 0.05); playTone(950, 0.16, 'triangle', 0.04); this.castT = 0.28;
-  }
-  boardRam() {
-    const c = this.ctx, p = c.player(), d = c.dir();
-    if (!this.isOn('surfBoard')) { const i = this.kit.ab.indexOf('surfBoard'); if (i >= 0 && !this.on[i]) { this.on[i] = true; this.toggleOn(i, 'surfBoard'); this.applyToPlayer(); } }
-    this.ramDir = d.clone().normalize(); this.ramT = 0.42; this.ramHit = new Set(); this.ramBreak = 0;
-    c.fovKick(16); c.shake(0.3); this.vis('ring', [p.pos.x, p.pos.y + 0.5, p.pos.z, [0.85, 0.93, 1], 3, 0.3]);
-    playTone(220, 0.45, 'sawtooth', 0.07); playTone(1320, 0.3, 'sine', 0.04);
-  }
-  ramTick(dt) {
-    const c = this.ctx, p = c.player(), d = this.ramDir; this.ramT -= dt;
-    p.vel.copy(d).multiplyScalar(58);
-    for (const m of c.mobsNear(p.pos.x, p.pos.y + 0.8, p.pos.z, 2.4)) if (!this.ramHit.has(m)) { this.ramHit.add(m); c.hitMob(m, 13, 24, [p.pos.x - d.x, p.pos.y, p.pos.z - d.z]); c.statusMob(m, 'stun', 1.5); this.vis('burst', [m.pos.x, m.pos.y + 1, m.pos.z, [[1, 1, 1], [0.8, 0.9, 1]], 24, 6, { grav: 0, life: 0.4 }]); c.shake(0.35); }
-    this.ramBreak -= dt; if (this.ramBreak <= 0) { this.ramBreak = 0.07; breakSphere(c, p.pos.x + d.x * 1.5, p.pos.y + 0.8 + d.y * 1.5, p.pos.z + d.z * 1.5, 1.5, SOFT); }
-    for (let i = 0; i < 3; i++) c.fx.emit({ x: p.pos.x + rnd(0.6), y: p.pos.y + Math.random() * 1.6, z: p.pos.z + rnd(0.6), vx: -d.x * 30, vy: -d.y * 30, vz: -d.z * 30, life: 0.25, color: [0.85, 0.93, 1], grav: 0, drag: 0, glow: true });
-    if (this.ramT <= 0) p.vel.multiplyScalar(0.35);
-  }
-  cosmicStorm() {
-    const c = this.ctx, p = c.player(), q = p.pos, col = [0.85, 0.93, 1];
-    const ms = c.mobsNear(q.x, q.y + 1, q.z, 22).filter(m => !(m.info && m.info.npc)).slice(0, 10);
-    this.vis('ring', [q.x, q.y + 0.2, q.z, col, 12, 0.7]); this.vis('shell', [q.x, q.y + 1, q.z, col, 5, 0.5, 0.45]);
-    this.vis('beam', [q.x, q.y + 2, q.z, q.x, q.y + 40, q.z, [1, 1, 1], 0.25, 0.5]);
-    ms.forEach((m, i) => c.fx.after(0.25 + i * 0.09, () => {
-      if (m.deadT >= 0) return;
-      const t = V3(m.pos.x, m.pos.y + (m.h || 1.6) * 0.5, m.pos.z);
-      this.vis('beam', [t.x + rnd(3), t.y + 30, t.z + rnd(3), t.x, t.y, t.z, col, 0.18, 0.3]);
-      this.vis('burst', [t.x, t.y, t.z, [[1, 1, 1], col], 36, 7, { grav: 0, life: 0.5 }]); this.vis('ring', [t.x, m.pos.y + 0.1, t.z, col, 3, 0.35]);
-      c.hitMob(m, 15, 12, [t.x, t.y + 2, t.z]); c.statusMob(m, 'stun', 2); playTone(600 + i * 70, 0.12, 'sine', 0.05);
-    }));
-    if (!ms.length) for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2, x = q.x + Math.cos(a) * 7, z = q.z + Math.sin(a) * 7; c.fx.after(0.25 + i * 0.07, () => this.vis('beam', [x, q.y + 30, z, x, q.y, z, col, 0.15, 0.3])); }
-    c.fx.flash = 0.6; c.shake(0.6); c.fovKick(8); playTone(90, 1, 'sine', 0.12); playTone(1800, 0.6, 'sine', 0.04);
-    this.castT = 0.7;
-  }
   binaryNova() {
     const c = this.ctx, q = c.player().pos, k = 0.6 + this.absorbed;
     this.vis('shell', [q.x, q.y + 1, q.z, [1, 0.8, 0.3], 10 * k, 0.6, 0.6]); this.vis('ring', [q.x, q.y + 0.3, q.z, [1, 0.7, 0.2], 14 * k, 0.8]);
@@ -2091,5 +2056,6 @@ installAnime(Powers.prototype, { breakSphere, SOFT, CRACK, OPQ_SAFE, playTone, p
 
 // Canon techniques for every form, Haki, Luffy's rubber limbs, the Viltrumites and the Kryptonian upgrades (js/canon.js).
 installCanon(Powers.prototype, { breakSphere, SOFT, CRACK, OPQ_SAFE, KITS });
+installSurfer(Powers.prototype, { breakSphere, SOFT });
 
 installHeroes(Powers);

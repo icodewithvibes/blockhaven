@@ -26,7 +26,7 @@ const INFO = {
   cryo: { desc: 'Make ice out of thin air. Slide on ice ramps, freeze enemies solid, raise ice walls and blast out a frost nova.', stats: [3, 4, 4, 3, 4] },
   teleporter: { desc: 'Bamf! Blink from place to place, strike from behind, crawl on walls and vanish in a puff of smoke.', stats: [3, 5, 5, 2, 2] },
   gadgets: { desc: 'No powers, just the best gear. Grapple up buildings, throw batarangs, drop smoke bombs and glide on your cape.', stats: [2, 3, 4, 3, 4] },
-  surfer: { desc: 'Herald of the cosmos on a board of living silver. The fastest flier there is, and four times faster in space: cosmic bolts, a board ram and a storm of light.', stats: [4, 5, 5, 4, 5] },
+  surfer: { desc: 'Herald of the cosmos on a board of living silver. The fastest flier there is, and four times faster in space: a piercing silver lance that arcs between foes, a board he rams with or throws like a boomerang, and a storm that turns enemies to silver.', stats: [4, 5, 5, 4, 5] },
   cosmic: { desc: 'Powered by a star. Fly on photon blasts, soak up energy and unleash it in a binary nova.', stats: [5, 4, 5, 4, 5] },
   mystic: { desc: 'Master of the mystic arts. Levitate, cast eldritch bolts, open portals and raise glowing shields of runes.', stats: [4, 3, 5, 3, 5] },
   claws: { desc: 'Claws out and healing fast. Pounce, slash, spin through crowds and go berserk when the fight gets close.', stats: [4, 3, 3, 5, 1] },
