@@ -2640,7 +2640,7 @@ function npcSpots(pl) {
   return out;
 }
 // Online, Rick and Morty's home-planet bodies only appear when they're actually at home (they may be out following someone).
-const extraNpcSpots = pl => [...alienSpots(G.dim, G.world, pl).filter(sp => !agents.agents[sp.vid] || agents.runs(sp.vid)), ...agents.companionSpots(G.dim, pl)];
+const extraNpcSpots = pl => [...alienSpots(G.dim, G.world, pl).filter(sp => !agents.agents[sp.vid] || (agents.runs(sp.vid) && !agents.with(sp.vid))), ...agents.companionSpots(G.dim, pl)];
 const itemMats = new Map(), itemQuad = new THREE.PlaneGeometry(0.42, 0.42);
 function itemMesh(id) {
   let m = itemMats.get(id);

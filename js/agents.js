@@ -1190,7 +1190,7 @@ class Agent {
       const r = await this.exec('take_player_to', { place, bring: 'both' }); if (!r.startsWith('portal')) say(r, r); return;
     }
     if (has(/ (go home|leave|go away|bye|get lost|scram) /)) { const r = await this.exec('go_home', {}); return say(r.startsWith('you portaled') ? '' : 'I AM home.', ''); }
-    if (has(/ (follow|come here|come with|come on|over here|with me|join me) /)) {
+    if (has(/ (follow|come here|come with|come on|over here|with me|join me|wya|where you at|where are you|where r u|portal to me|pull up|come to me|get over here) /)) {
       for (const k of ['rick', 'morty']) this.sys.companions.add(k); this.sys.saveWith(); ctx.spawnSoon && ctx.spawnSoon();
       if (p) m.cmd = { kind: 'follow', target: () => this.fp(), dur: 10, run: true };
       return say('Fine, I\'ll tag along. Don\'t make it weird.', 'C-coming! Wait up!');
@@ -1440,7 +1440,7 @@ export class Agents {
   // They live on their own island (Junkhalo) and only come along when asked (take_player_to with bring), in multiplayer too.
   with(id) { return this.companions.has(id); }
   companionSpots(dim, pl) {
-    if (dim === 'rick' || dim === 'space' || !pl.length) return [];
+    if (dim === 'space' || !pl.length) return []; // on Junkhalo too: phoned from across their own planet, they still come to you
     if (!this.met()) return [];
     return ['rick', 'morty'].filter(k => this.with(k) && this.runs(k)).map(k => { const f = this.agents[k].fp() || pl[0]; return { type: 'alien', vid: k, woolIdx: ALIENS[k].col, x: Math.floor(f.pos ? f.pos.x : f.x) + (k === 'rick' ? -3 : 3), z: Math.floor(f.pos ? f.pos.z : f.z) + 3 }; });
   }
@@ -1616,7 +1616,7 @@ export class Agents {
     for (const a of Object.values(this.agents)) {
       const m = a.mob(); if (!m) continue;
       const p = a.fp();
-      if (!home && p && !m.errand) {
+      if (p && !m.errand && (!home || this.with(a.id))) { // at home they mind the garage, unless you called them
         if (!this.with(a.id)) { if (!a.busy) this.ctx.removeMob(m); continue; } // left behind in a save: send them home
         // Keep up with the player: portal over if they got far away, otherwise walk after them.
         const d = p.pos.distanceTo(m.pos);
