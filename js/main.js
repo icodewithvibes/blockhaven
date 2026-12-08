@@ -319,10 +319,11 @@ function onBossDown(type) {
 }
 // Damage from bosses (and other players' bosses) with knockback; powers can block or soften it.
 function hurtLocal(n, from, knock) {
-  const p = G.player; if (G.state !== 'playing') return;
+  const p = G.player; if (G.state !== 'playing' || G.ko) return;
   if (combat.absorb(n, from)) return; // mid-dodge: it misses
   n = powers.takeDamage(n, from);
   if (G.mask && n > 0) { n *= 0.6; maskZap(from); }
+  G.lastHit = { from: from ? from.clone ? from.clone() : from : null, knock: knock || 0, t: performance.now() };
   if (from && knock) combat.hit(from, knock); // flinch, stagger or (heavy blows) a tumble
   if (n <= 0) return;
   powerCtx.shake(Math.min(0.6, n * 0.08));
@@ -1029,13 +1030,23 @@ function updateInteraction(dt) {
 
 // ---------------- Health ----------------
 function damage(n) {
-  if (G.mode !== 'survival' || G.state !== 'playing') return;
+  if (G.mode !== 'survival' || G.state !== 'playing' || G.ko) return;
   const p = G.player; p.health = Math.max(0, p.health - Math.max(1, Math.round(n)));
   sfx('hurt');
   const h = $('hurt'); h.style.opacity = 1; setTimeout(() => (h.style.opacity = 0), 150);
   if (p.health <= 0) die();
 }
 function die() {
+  // Knocked out: the last blow throws you limp (third person so you see it), you lie there, then the death screen.
+  if (!G.ko && G.state === 'playing') {
+    const h = G.lastHit && performance.now() - G.lastHit.t < 1500 ? G.lastHit : null;
+    G.ko = { cam: G.camMode }; G.camMode = 1; G.mouseL = G.mouseR = false;
+    combat.knockout(h && h.from, Math.max(8, h ? h.knock : 0));
+    const k = $('koTag') || Object.assign(document.createElement('div'), { id: 'koTag' }); k.textContent = 'KNOCKED OUT'; k.className = 'ko show'; document.body.appendChild(k);
+    setTimeout(() => { if (G.ko) die(); }, 2800);
+    return;
+  }
+  if (G.ko) { G.camMode = G.ko.cam; G.ko = null; const k = $('koTag'); if (k) k.className = 'ko'; }
   reportEvent(`${settings.name || 'The player'} just died (${G.deathWhy || 'killed'}) and is respawning`, true);
   G.state = 'dead'; G.expectUnlock = true; document.exitPointerLock(); sfx('death');
   if (G.mode === 'survival') {
@@ -1050,7 +1061,7 @@ function die() {
 }
 function respawn() {
   const b = G.dim === 'earth' && G.bed, s = b ? { x: b.x + 0.5, y: b.y, z: b.z + 0.5 } : G.world.findSpawn(); const p = G.player;
-  G.toBed = !!b;
+  G.toBed = !!b; combat.wake();
   p.pos.set(s.x, s.y + 1, s.z); p.vel.set(0, 0, 0); p.health = 20; p.maxFallY = null; surv.reset();
   G.needSpawn = true; G.state = 'loading'; showScreen('scrLoading'); $('loadingText').textContent = 'Respawning…';
 }

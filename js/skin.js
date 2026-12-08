@@ -161,7 +161,7 @@ const AIR_STRIKE = new Set(['jab', 'hook', 'upper', 'cross', 'kick', 'rush', 'ru
 const isFlyPose = p => !!p && (p.startsWith('fly') || p.startsWith('hover') || p === 'float' || p === 'meditate' || p.startsWith('takeoff') || p === 'glide');
 const STRIKES = new Set(['jab', 'hook', 'upper', 'kick', 'hammer', 'superpunch', 'sknee', 'spinkick', 'flipkick', 'axe', 'palms']);
 function blendTime(from, to) {
-  if (to === 'ragdoll' || from === 'ragdoll') return 0.12;
+  if (to === 'ragdoll' || from === 'ragdoll' || to === 'ko') return 0.12;
   if (to === 'flinch' || to === 'stagger') return 0.05; // getting hit lands at once
   if (to === 'tech') return 0.1;                          // the recovery flip eases in from however you landed
   if (from === 'flinch' || from === 'stagger') return 0.2;
@@ -1236,6 +1236,12 @@ export class PlayerModel {
         this.tilt.rotation.set(-PI / 2 * sg, 0, 0.12); this.tilt.position.y = 0.2 + b * 0.25;
         P.rightArm.rotation.set(-2.6 + b, 0, -0.9); P.leftArm.rotation.set(-2.2 - b, 0, 0.7);
         P.rightLeg.rotation.set(-0.15 + b * 0.4, 0, 0.35); P.leftLeg.rotation.set(0.1, 0, -0.25); P.head.rotation.set(-0.3 * sg + b * 0.5, 0.4, 0); break; }
+      case 'ko': { // knocked out cold: thrown flat, bounces once or twice, then lies limp with the head lolled over
+        const b = Math.exp(-k * 6) * Math.abs(Math.sin(k * 16)), still = 1 - Math.exp(-k * 3), br = Math.sin(t * 1.6) * 0.02 * still;
+        this.tilt.rotation.set(-PI / 2 * sg, 0, 0.18 + b * 0.3); this.tilt.position.y = 0.16 + b * 0.35;
+        P.rightArm.rotation.set(-1.9 + b * 0.8, 0.2, -1.2 - b * 0.4); P.leftArm.rotation.set(-0.5 - b * 0.6, -0.2, 1.3 + b * 0.3);
+        P.rightLeg.rotation.set(-0.35 + b * 0.5, 0, 0.45); P.leftLeg.rotation.set(0.15 - b * 0.3, 0, -0.3);
+        P.head.rotation.set(-0.2 * sg + b * 0.4 + br, 0.95 * still, 0.25 * still); P.body.rotation.x = br; break; }
       case 'getup': { // kip-up: legs swing, push off the hands, land in a crouch, stand
         const f = ease(Math.min(1, k / 0.36)), arc = Math.sin(f * PI);
         a.poseBend = [1.6 * arc, 1.6 * arc, 0.5 * arc, 0.5 * arc];

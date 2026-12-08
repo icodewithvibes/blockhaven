@@ -175,7 +175,7 @@ export class Combat {
   }
   dodging() { return this.dodgeT > 0 || this.rushT > 0; }
   pose() {
-    if (this.rag) return (this.rag.phase === 'air' ? 'ragdoll' : this.rag.phase === 'down' ? 'downed' : this.rag.tech ? 'tech' : 'getup') + (this.rag.sg < 0 ? '2' : '');
+    if (this.rag) return (this.rag.phase === 'air' ? 'ragdoll' : this.rag.phase === 'down' ? (this.rag.ko ? 'ko' : 'downed') : this.rag.tech ? 'tech' : 'getup') + (this.rag.sg < 0 ? '2' : '');
     if (this.reactT > 0 && this.dodgeT <= 0 && this.rushT <= 0) return this.reactKind + (this.reactSg < 0 ? '2' : '');
     if (this.rushT > 0) return 'rush';
     if (this.rushHitT > 0) return 'rushhit';
@@ -185,7 +185,7 @@ export class Combat {
   // Recover: tap jump or dash while tumbling or lying there to flip back onto your feet. True = it was used.
   tech() {
     const r = this.rag, c = this.ctx, p = c.player();
-    if (!r || r.phase === 'up' || r.t < (r.phase === 'air' ? 0.16 : 0.06)) return false;
+    if (!r || r.ko || r.phase === 'up' || r.t < (r.phase === 'air' ? 0.16 : 0.06)) return false; // knocked out cold: no getting up
     r.phase = 'up'; r.t = 0; r.tech = true;
     if (!p.onGround) { p.vel.x *= 0.3; p.vel.z *= 0.3; p.vel.y = Math.max(p.vel.y * 0.3, 4.5); }
     p.ballistic = false;
@@ -392,10 +392,25 @@ export class Combat {
       // In the air (or floating in space) you tumble; touching down drops you flat.
       if (c.space()) p.vel.multiplyScalar(Math.exp(-dt * 0.8));
       if (r.t > 0.15 && p.onGround) { r.phase = 'down'; r.t = 0; c.shake(0.25); playTone(90, 0.18, 'square', 0.06); if (c.fx) c.fx.burst(p.pos.x, p.pos.y + 0.1, p.pos.z, [0.6, 0.56, 0.5], 14, 3, { glow: false, grav: 6, life: 0.6 }); }
-      else if (r.t > (p.flying || c.space() ? 0.7 : 1.3)) { r.phase = 'up'; r.t = 0; r.tech = true; } // too long in the air: right yourself
-    } else if (r.phase === 'down') { if (r.t > 0.4) { r.phase = 'up'; r.t = 0; } }
+      else if (r.t > (p.flying || c.space() ? 0.7 : 1.3) && !r.ko) { r.phase = 'up'; r.t = 0; r.tech = true; } // too long in the air: right yourself
+      else if (r.ko && r.t > 3) { r.phase = 'down'; r.t = 0; } // knocked out and still floating (space, flying): go limp anyway
+    } else if (r.phase === 'down') { if (r.t > 0.4 && !r.ko) { r.phase = 'up'; r.t = 0; } }
     else if (r.t > (r.tech ? 0.3 : 0.38)) this.rag = null;
   }
+  // Knocked out (health hit zero): the blow throws you limp, you hit the ground and stay down. No tech, no getting up.
+  knockout(from, knock = 10) {
+    const c = this.ctx, p = c.player();
+    if (this.rushT > 0) this.endRush(p, false);
+    this.dodgeT = 0; p.dodgeT = 0; this.reactT = 0; p.flying = false;
+    let sg = 1, dx = 0, dz = 0;
+    if (from) { const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw); sg = (from.x - p.pos.x) * fx + (from.z - p.pos.z) * fz >= 0 ? 1 : -1; dx = p.pos.x - from.x; dz = p.pos.z - from.z; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l; }
+    this.rag = { phase: 'air', t: 0, sg, ko: true };
+    const h = from ? Math.min(11, 4 + knock * 0.5) : 0;
+    p.vel.x = dx * h; p.vel.z = dz * h; p.vel.y = Math.max(p.vel.y, from ? 6.5 : 2.5); p.ballistic = true;
+    c.shake(0.6); this.hitstop(0.14);
+    playTone(70, 0.5, 'sawtooth', 0.1); playTone(140, 0.25, 'square', 0.06);
+  }
+  wake() { this.rag = null; } // respawned
   // Called with every hit you take. True = it missed (you were mid-dodge).
   absorb(n, from) {
     if (this.rushT > 0) return this.rushT > RUSH_MAX_T - 0.25; // the burst out of a rush shrugs off the first hit
