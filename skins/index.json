@@ -57,9 +57,9 @@
   "kit": "venom",
   "skins": [
    {
-    "file": "venom-gen.png",
+    "file": "venom-24423797.png",
     "name": "Symbiote",
-    "source": "drawn for Blockhaven"
+    "source": "https://www.minecraftskins.com/skin/24423797/"
    }
   ]
  },
@@ -110,8 +110,9 @@
   "kit": "omniman",
   "skins": [
    {
-    "file": "omni-man-gen.png",
-    "name": "Classic"
+    "file": "omni-man-24270988.png",
+    "name": "Classic",
+    "source": "https://www.minecraftskins.com/skin/24270988/"
    }
   ]
  },
@@ -120,8 +121,9 @@
   "kit": "invincible",
   "skins": [
    {
-    "file": "invincible-gen.png",
-    "name": "Classic"
+    "file": "invincible-24212262.png",
+    "name": "Classic",
+    "source": "https://www.minecraftskins.com/skin/24212262/"
    }
   ]
  },
@@ -130,8 +132,9 @@
   "kit": "conquest",
   "skins": [
    {
-    "file": "conquest-gen.png",
-    "name": "Classic"
+    "file": "conquest-24182144.png",
+    "name": "Classic",
+    "source": "https://www.minecraftskins.com/skin/24182144/"
    }
   ]
  },
@@ -140,8 +143,9 @@
   "kit": "thragg",
   "skins": [
    {
-    "file": "thragg-gen.png",
-    "name": "Grand Regent"
+    "file": "thragg-24084761.png",
+    "name": "Grand Regent",
+    "source": "https://www.minecraftskins.com/skin/24084761/"
    }
   ]
  },
@@ -203,9 +207,9 @@
   "kit": "cyborg",
   "skins": [
    {
-    "file": "cyborg-gen.png",
+    "file": "cyborg-23365535.png",
     "name": "Titan",
-    "source": "drawn for Blockhaven"
+    "source": "https://www.minecraftskins.com/skin/23365535/"
    }
   ]
  },
@@ -314,9 +318,9 @@
   "kit": "shazam",
   "skins": [
    {
-    "file": "shazam-gen.png",
+    "file": "shazam-23357423.png",
     "name": "Champion",
-    "source": "drawn for Blockhaven"
+    "source": "https://www.minecraftskins.com/skin/23357423/"
    }
   ]
  },
@@ -410,9 +414,9 @@
   "kit": "killerfrost",
   "skins": [
    {
-    "file": "killer-frost-gen.png",
+    "file": "killer-frost-20871761.png",
     "name": "Ice Queen",
-    "source": "drawn for Blockhaven"
+    "source": "https://www.minecraftskins.com/skin/20871761/"
    }
   ]
  },
@@ -480,9 +484,9 @@
   "kit": "nightwing",
   "skins": [
    {
-    "file": "nightwing-gen.png",
+    "file": "nightwing-24274251.png",
     "name": "Blüdhaven",
-    "source": "drawn for Blockhaven"
+    "source": "https://www.minecraftskins.com/skin/24274251/"
    }
   ]
  },
@@ -491,9 +495,9 @@
   "kit": "robin",
   "skins": [
    {
-    "file": "robin-gen.png",
+    "file": "robin-24450656.png",
     "name": "Boy Wonder",
-    "source": "drawn for Blockhaven"
+    "source": "https://www.minecraftskins.com/skin/24450656/"
    }
   ]
  },
@@ -518,9 +522,9 @@
   "kit": "vision",
   "skins": [
    {
-    "file": "vision-gen.png",
+    "file": "vision-23389803.png",
     "name": "Synthezoid",
-    "source": "drawn for Blockhaven"
+    "source": "https://www.minecraftskins.com/skin/23389803/"
    }
   ]
  },
@@ -529,9 +533,9 @@
   "kit": "surfer",
   "skins": [
    {
-    "file": "silver-surfer-gen.png",
+    "file": "silver-surfer-24444578.png",
     "name": "Herald",
-    "source": "drawn for Blockhaven"
+    "source": "https://www.minecraftskins.com/skin/24444578/"
    }
   ]
  },
@@ -583,9 +587,9 @@
   "kit": "loki",
   "skins": [
    {
-    "file": "loki-gen.png",
+    "file": "loki-24438609.png",
     "name": "God of Mischief",
-    "source": "drawn for Blockhaven"
+    "source": "https://www.minecraftskins.com/skin/24438609/"
    }
   ]
  },
@@ -594,9 +598,9 @@
   "kit": "raven",
   "skins": [
    {
-    "file": "raven-gen.png",
+    "file": "raven-23553231.png",
     "name": "Hooded Cloak",
-    "source": "drawn for Blockhaven"
+    "source": "https://www.minecraftskins.com/skin/23553231/"
    }
   ]
  },
@@ -674,9 +678,9 @@
   "kit": "wasp",
   "skins": [
    {
-    "file": "wasp-gen.png",
+    "file": "wasp-20218380.png",
     "name": "Classic",
-    "source": "drawn for Blockhaven"
+    "source": "https://www.minecraftskins.com/skin/20218380/"
    }
   ]
  },
@@ -701,9 +705,9 @@
   "kit": "namor",
   "skins": [
    {
-    "file": "namor-gen.png",
+    "file": "namor-23415975.png",
     "name": "King of Atlantis",
-    "source": "drawn for Blockhaven"
+    "source": "https://www.minecraftskins.com/skin/23415975/"
    }
   ]
  },
@@ -950,16 +954,16 @@
   "anime": "One Punch Man",
   "skins": [
    {
-    "file": "saitama-gen.png",
+    "file": "saitama-23796456.png",
     "name": "Hero Suit",
-    "source": "drawn for Blockhaven"
+    "source": "https://www.minecraftskins.com/skin/23796456/"
    }
   ],
   "forms": [
    {
-    "file": "saitama-serious-gen.png",
+    "file": "saitama-serious-24086502.png",
     "name": "Serious Mode",
-    "source": "drawn for Blockhaven"
+    "source": "https://www.minecraftskins.com/skin/24086502/"
    }
   ]
  }

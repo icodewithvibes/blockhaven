@@ -120,7 +120,7 @@ export const ANIME_KITS = {
     passive: 'Hero for fun: barely feels a hit. No fall damage.',
     forms: [
       { name: 'Hero for Fun', col: [1, 0.85, 0.2], mul: 1 },
-      { name: 'Serious Mode', skin: 'saitama-serious-gen.png', col: [1, 0.3, 0.15], mul: 3, spd: [10, 19], aura: 'serious', names: { 0: 'Serious Punch (light)', 1: 'Serious Series: Consecutive Normal Punches', 2: 'Serious Side Hops', 3: 'Serious Series: Serious Punch' }, line: 'Okay. Now I\'m serious.' },
+      { name: 'Serious Mode', skin: 'saitama-serious-24086502.png', col: [1, 0.3, 0.15], mul: 3, spd: [10, 19], aura: 'serious', names: { 0: 'Serious Punch (light)', 1: 'Serious Series: Consecutive Normal Punches', 2: 'Serious Side Hops', 3: 'Serious Series: Serious Punch' }, line: 'Okay. Now I\'m serious.' },
     ],
   },
   ofa: {
