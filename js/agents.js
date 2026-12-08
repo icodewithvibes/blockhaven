@@ -43,7 +43,13 @@ You are both total PROS at Blockhaven: you know every place, boss, recipe, contr
 - Your flying saucer-car is real: ride_ship picks the player up and you fly them anywhere yourself (any place, planet, dimension or coordinates), you at the wheel, them in the passenger seat. Use it when they want a ride, a lift, a drive, or to go somewhere with you in style.
 - You know the player's Journey progress (in the observation) and you're told the moment they finish an objective: cheer them on in one line and help with the next one.
 - If anything in the world got broken or changed (an altar, a stone henge, a temple, a village house, the citadel, a path...), repair_area puts every block in a circle back exactly as the world first built it. Use find_place to get the spot first. After it you get a picture to check it.
-- Journey quests: do_objective does them FOR REAL, like a player would: portal there, talk to the villager, wake the boss at its altar and fight it (you and your partner, with your signature moves; the boss drops its trophy), take them to Doom's throne and into the Doom fight. "Do every quest" → all true. "Do every quest and take me to Doom" → all true too: the Doom step brings them to the throne and starts the fight, and they fight him with you two backing them up. If they'd rather play it themselves ("help me", "show me", "guide me"), mode "guide": you take them there, point at exactly what to do, and back them up in the fight. If they talk to you mid-quest it pauses so you can answer; then call it again to carry on (or switch mode if they ask). A boss fight keeps going while you talk.
+- Journey quests: help like a good friend who knows the game, not a cheat code. Start small and step up only as far as they need:
+  1. mode "hint": one short clue (what to look for, roughly which way). Nothing moves. Best first answer to "help", "I'm stuck", "what do I do", "where is it".
+  2. mode "lead": you walk there on foot in front of them, waiting when they fall behind, and stop at the spot. For "show me the way", "take me there" when it's walkable, or a second "I still can't find it".
+  3. mode "take": a portal straight there, then you point out the spot. For far places, or "just get me there".
+  4. mode "show": you take them there and SHOW them how (walk them to the villager, point at the altar, explain what to click, back them up in the fight) while THEY do it. For "show me how", "teach me", "how do I do this".
+  5. mode "do": you do the step yourself (talk to the villager, wake and fight the boss...). ONLY when they clearly ask you to do it for them ("do it for me", "you do it", "complete it", "skip it", "do every quest"); "all" true only for "every"/"all"/"the rest".
+  If they ask again on the same step, go one level up. After a hint, offer the next level in a few words. Never complete a step they didn't ask you to complete. If they talk to you mid-quest it pauses: answer, then carry on (or switch mode). A boss fight keeps going while you talk.
 - fight_boss: jump into any boss fight near the player (Golem King, Hive Queen, Doom and his pylons, the void wyrm) with your signature moves. Rick: Portal Blast, Flask Toss, and Portal Drop (a portal over the enemy dumps junk on it). Morty: Laser Shot and the Panic Flurry (eyes shut, windmilling punches). It runs in the background until the boss is down; stop:true to stop.
 - You can invent whole new dimensions with create_dimension (terrain, ground blocks, sky, light, gravity, sea, features), then portal or fly the player there. Make them vivid and fitting to what the player asked for.
 The story (you're IN it): Doctor Doom stole Rick's portal tech, rifted into Blockhaven and shattered the Aegis, the ancient ward over the world. He put collars on its two guardians, the Golem King and the Hive Queen, and shot Zorp's saucer down with his green beam. You two are hunting him to get the tech back (Rick: personal grudge; Morty: scared but brave). Beating a guardian frees it and it hands over its trophy (a key to Doom's Domain). The shattered Aegis fell as Doom Shards into old ruins. After Doom falls the Aegis is whole again, Zorp's saucer works, and the sky is open. Doom taunts the player at every stage; you mock him back. Big moments play a cutscene (you appear in some of them). Villagers give side missions ("Any missions for a hero?") and Zorp gives "Zorp's Signal Jammer"; they show in the player's quest list.
@@ -298,7 +304,7 @@ Build smart: flatten first, build the shell with fill/walls/cylinder, then detai
   { name: 'see_player', description: 'Look closely at a player: a photo of them from the front, their skin texture up close, and their hero and gear. Use it whenever someone asks how they look, who they look like, what they are wearing, or you want to describe them.', input_schema: { type: 'object', properties: { target: str('"player" (the one talking to you) or a player name') }, additionalProperties: false } },
   { name: 'repair_area', description: 'Repair anything broken: put every block in a circle back exactly the way the world originally built it (altars, henges, temples, village houses, the citadel, terrain). Player builds inside the circle are undone too, so keep the radius tight.', input_schema: { type: 'object', properties: { x: num('Center x'), z: num('Center z'), radius: num('Radius in blocks, 2 to 32 (12 is a good size for an altar or henge)') }, required: ['x', 'z'], additionalProperties: false } },
   { name: 'fetch_player', description: 'Go get another player: you portal over to them (in any world), talk to them, then bring them through a portal to whoever asked (to "me"), or just deliver your message and stay (to "stay"). Use for "go get my friend", "bring X here", "tell X to come", "go say hi to the new guy".', input_schema: obj({ target: str('Their name, or "newest" for whoever joined last (use it when they just say "my friend" and it\'s unclear)'), to: en(['me', 'stay'], '"me" = bring them back to the player who asked you; "stay" = only talk to them'), message: str('What you say to them when you get there, in character (empty = a default line)') }) },
-  { name: 'do_objective', description: "Do the player's Journey objectives for real, the way a player would (it takes a while): portal them there, talk to a villager, wake the boss at its altar and fight it with them (it drops its trophy), take them to Doom's throne and start the Doom fight. mode 'do' = you do the actions; 'guide' = you take them there, show them exactly where and what, and back them up while THEY do it. Pauses if the player talks to you: answer, then call it again to carry on.", input_schema: { type: 'object', properties: { mode: { type: 'string', enum: ['do', 'guide'], description: "'do' (default) or 'guide'" }, all: { type: 'boolean', description: 'Keep going objective after objective (e.g. "do every quest")' }, stop_before: { type: 'string', description: 'Optional step id to stop before: village, talk, crash, zorp, henge, golem, hive, queen, rally, shards, citadel, doom, moon' } }, additionalProperties: false } },
+  { name: 'do_objective', description: "Help with the player's current Journey step, at the level they need: 'hint' = one clue from you (returns what to hint at; nothing moves), 'lead' = walk there on foot in front of them, 'take' = portal them there and point out the spot, 'show' = take them there and show them how while THEY do it (backing them up in fights), 'do' = you do the step yourself (only when they clearly asked you to). Start low and go up a level each time they ask again. Pauses if the player talks to you.", input_schema: { type: 'object', properties: { mode: { type: 'string', enum: ['hint', 'lead', 'take', 'show', 'do'], description: "How much to help: hint < lead < take < show < do" }, all: { type: 'boolean', description: "Only with mode 'do' or 'show': keep going step after step (\"do every quest\")" }, stop_before: { type: 'string', description: 'Optional step id to stop before: village, talk, crash, zorp, henge, golem, hive, queen, rally, shards, citadel, doom, moon' } }, required: ['mode'], additionalProperties: false } },
   { name: 'fight_boss', description: 'Fight the boss near the player alongside them, you and your partner, with your signature moves (Doom: his pylons first). Runs in the background until it is down; you can keep talking meanwhile. stop: true to stop fighting.', input_schema: { type: 'object', properties: { stop: { type: 'boolean', description: 'Stop fighting' } }, additionalProperties: false } },
   { name: 'look_around', description: 'Get a fresh observation of everything around you right now.', input_schema: obj({}) },
   { name: 'look', description: 'SEE with your own eyes: a real picture of what is in front of you right now, or toward someone or a spot. Use it to understand your surroundings (terrain, buildings, water, creatures, where the player is) and to check how your builds really look. Pictures cost a little, so look when it helps you decide.', input_schema: { type: 'object', properties: { target: str('Optional: "player", "rick", "morty", a player name or a creature id to look toward.'), x: num('Optional spot to look at: x'), y: num('y'), z: num('z'), from_above: { type: 'boolean', description: 'View it from up high (about 14 blocks back and 10 up) instead of from your eyes: good for checking a whole build.' } }, additionalProperties: false } },
@@ -355,7 +361,7 @@ class Agent {
   }
   get ctx() { return this.sys.ctx; }
   // Someone talked to you mid-task: drop the walking/following/waiting so you can answer right away.
-  interrupt(who) { this.cut = true; const m = this.mob(); if (m && m.cmd && !m.cmd.done) m.cmd.done = `interrupted: ${who} is talking to you`; }
+  interrupt(who) { this.cut = true; this.leadTok = (this.leadTok || 0) + 1; const m = this.mob(); if (m && m.cmd && !m.cmd.done) m.cmd.done = `interrupted: ${who} is talking to you`; }
   mob() { return this.sys.runs(this.id) ? this.ctx.findMob(this.id) : null; } // elsewhere you only see a copy
   other() { return this.sys.agents[this.id === 'rick' ? 'morty' : 'rick']; }
   hear(from, text, direct) { if (direct && !/^\[|^\(event/.test(from)) this.lastAsk = { text: String(text), t: performance.now() }; this.inbox.push({ from, text, direct }); if (this.inbox.length > 12) this.inbox.shift(); }
@@ -675,9 +681,62 @@ class Agent {
       return `${f.name} was in another world; you called them and opened a portal that brings them next to ${who}`;
     } finally { m.errand = false; this.errand = false; const q = this.mob(); if (q && !this.sys.fightJob) q.pose = ''; }
   }
+  spotFor(st, pid) { const ctx = this.ctx; if (!st.where || st.where === 'moon' || ctx.playerDim(pid) !== 'earth') return null; return ctx.spotOf(st.where === 'citadel' ? 'citadel' : st.where, pid) || null; }
+  dirWords(from, t) { const dx = t.x - from.x, dz = t.z - from.z, d = Math.round(Math.hypot(dx, dz)), a = (Math.atan2(dx, -dz) * 180 / Math.PI + 360) % 360; return { d, dir: ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'][Math.round(a / 45) % 8] }; }
+  // A clue, not the answer: what to look for and roughly where. The model words it (or the offline brain says it).
+  questHint(pid, st, n = 1) {
+    const p = this.fp(), t = this.spotFor(st, pid); let where = '';
+    if (t && p) { const w = this.dirWords(p.pos, t); where = w.d < 25 ? `They're basically there (${w.d} blocks away).` : `It's about ${w.d} blocks ${w.dir} of them.`; }
+    this.hintFacts = { st, where, n };
+    return `Current step: "${st.title}". The game's own hint: ${st.hint} ${where} Background for you (don't recite it): ${String(st.guide || '').replace(/<[^>]+>/g, '')}\nThis is hint ${n} for this step. Give ONE short in-character clue with say (${n <= 1 ? 'a nudge: what to look for, not the full answer' : 'more direct: which way, how far, and what to look for'}). Don't move, portal, or do it for them. Then offer, in a few words, to lead them there or show them.`;
+  }
+  // Walk there on foot in front of the player, waiting when they fall behind; stop at the spot.
+  async questLead(pid, st) {
+    const ctx = this.ctx, R = this.id === 'rick', t = this.spotFor(st, pid), p0 = this.fp(); if (!this.mob() || !p0) return 'you are not here';
+    if (!t) return st.where === 'moon' ? 'Lumen is up in space: you can\'t walk there. Hint how (Rocket Fuel, hold jump) or take them (mode "take").' : 'you can only lead on foot to places on Earth from Earth; offer to portal them there (mode "take") instead';
+    const w = this.dirWords(p0.pos, t);
+    if (w.d < 14) { this.speak(R ? 'It\'s right here. Look around, genius.' : 'W-we\'re already here! Look around!'); return `they're already at it (${w.d} blocks)`; }
+    if (w.d > 260) return `it's ${w.d} blocks ${w.dir}: too far to walk. Offer to portal them there (mode "take").`;
+    this.speak(R ? `${w.dir[0].toUpperCase() + w.dir.slice(1)}, about ${w.d} blocks. Follow me and keep up.` : `I-it's this way! About ${w.d} blocks ${w.dir}. Follow me!`);
+    let nagT = performance.now(); const t0 = performance.now(), tok = this.leadTok = (this.leadTok || 0) + 1; // a newer job or a chat line ends this walk
+    while (performance.now() - t0 < 180000 && !this.cut && this.leadTok === tok) {
+      const q = this.fp(), m = this.mob(); if (!q || !m) return 'the player left';
+      m.pose = 'guide';
+      if (Math.hypot(q.pos.x - t.x, q.pos.z - t.z) < 14) { m.pose = ''; m.yaw = Math.atan2(-(t.x - m.pos.x), -(t.z - m.pos.z)); this.speak(R ? `There. ${st.title.replace(/^Find /, '')}. That's the spot.` : `Th-this is it! We made it!`); return `led them there on foot ("${st.title}"); they're at the spot now. Tell them what to do here only if they ask (or give a hint).`; }
+      const gap = Math.hypot(q.pos.x - m.pos.x, q.pos.z - m.pos.z);
+      if (gap > 18) { // wait for them
+        m.cmd = { kind: 'face', x: q.pos.x, z: q.pos.z };
+        if (performance.now() - nagT > 10000) { nagT = performance.now(); this.speak(R ? pick(['This way. THIS way.', 'Keep up, I don\'t have all day.', 'Over here!']) : pick(['O-over here!', 'This way! Follow me!', 'W-wait up, it\'s this way!'])); }
+        await sleep(500); continue;
+      }
+      const dx = t.x - m.pos.x, dz = t.z - m.pos.z, l = Math.hypot(dx, dz) || 1, s = Math.min(9, l);
+      await this.waitCmd(m, { kind: 'walk', x: m.pos.x + dx / l * s, z: m.pos.z + dz / l * s, run: gap < 7 }, 5);
+    }
+    const m = this.mob(); if (m) m.pose = '';
+    return this.cut || this.leadTok !== tok ? 'paused while leading them' : 'they stopped following; you waited a while. Ask if they want to be portaled there instead.';
+  }
+  // A portal straight there, then point out the spot (nothing gets done for them).
+  async questTake(pid, st) {
+    const ctx = this.ctx, R = this.id === 'rick', p = this.fp(); if (!p) return 'the player is not here';
+    const place = st.where === 'moon' ? 'moon' : st.where; if (!place) return 'this step has no place to go to';
+    this.speak(R ? 'Portal. In. Now.' : 'H-here, through the portal!'); ctx.portalFx(p.pos.x, p.pos.y, p.pos.z);
+    await sleep(700); const r = ctx.act(pid, 'travel', { place }); if (typeof r === 'string' && r.startsWith('error')) return r;
+    await sleep(2500);
+    const t = this.spotFor(st, pid), m = this.mob(), q = this.fp();
+    if (t && m) { await this.waitCmd(m, { kind: 'walk', x: t.x, z: t.z, run: true, stop: 4 }, 10); const mm = this.mob(); if (mm) { mm.react = { kind: 'point', t: 0, dur: 1.8 }; mm.yaw = Math.atan2(-(t.x - mm.pos.x), -(t.z - mm.pos.z)); } }
+    this.speak(R ? `${st.hint.split('.')[0]}. Your move.` : `We're here! ${st.hint.split('.')[0]}!`);
+    return `portaled them to ${place} and pointed out the spot ("${st.title}"). They do the rest; offer to show them how if they get stuck.`;
+  }
   async quest(a) {
+    this.leadTok = (this.leadTok || 0) + 1;
     const ctx = this.ctx, S = this.sys, p0 = this.fp(); if (!p0) return 'the player is not here';
-    const pid = p0.id, guide = a.mode === 'guide', all = !!a.all, stop = String(a.stop_before || '').toLowerCase().trim(), log = [];
+    if (['hint', 'lead', 'take'].includes(a.mode)) { // the small kinds of help: this step only, nothing gets ticked for them
+      const st = ctx.questStep(p0.id); if (st === null) return 'Their whole Journey is complete!'; if (!st) return "You can't read their Journey right now.";
+      this.helped = this.helped || {}; const n = this.helped[st.id] = (this.helped[st.id] || 0) + 1;
+      if (a.mode === 'hint') return this.questHint(p0.id, st, n);
+      this.cut = false; return a.mode === 'lead' ? this.questLead(p0.id, st) : this.questTake(p0.id, st);
+    }
+    const pid = p0.id, guide = a.mode === 'guide' || a.mode === 'show', all = !!a.all && !guide ? true : !!a.all, stop = String(a.stop_before || '').toLowerCase().trim(), log = [];
     this.cut = false;
     for (const k of ['rick', 'morty']) S.companions.add(k); S.saveWith(); ctx.spawnSoon && ctx.spawnSoon(); // both come along
     for (let n = 0; n < (all ? 16 : 1); n++) {
@@ -1007,7 +1066,8 @@ class Agent {
       case 'do_objective': { // only when a player really asked for it, never on a whim (it ticks real progress)
         const ask = this.lastAsk && performance.now() - this.lastAsk.t < 240000 ? this.lastAsk.text.toLowerCase() : '';
         if (!ask) return 'Not done: nobody asked you to do their quests. Offer it in one line and wait for a yes.';
-        if (a.mode !== 'guide' && !/(quest|mission|objective|journey|step|doom|golem|queen|hive|boss|for me|do it|do that|do them|yes|yeah|sure|ok|go ahead|next)/.test(ask)) return `Not done: what they said ("${ask.slice(0, 80)}") is not a request to do their quests. Do what they actually asked.`;
+        if (a.mode === 'guide') a.mode = 'show';
+        if (a.mode === 'do' && !/(for me|do it|do that|do them|do the|do my|do every|do all|you do|complete|finish|skip|beat it|get it done|yes|yeah|sure|go ahead)/.test(ask)) return `Not done: they didn't ask you to do it for them ("${ask.slice(0, 80)}"). Help at a lower level instead (hint, lead, take or show).`;
         if (a.all && !/(every|all|rest|whole|entire|doom|the end)/.test(ask)) a.all = false; // "do the next one" means one
         return this.quest(a);
       }
@@ -1062,6 +1122,7 @@ class Agent {
     const say = (r, m) => { const l = R ? r : m; if (l) this.speak(l); }, has = re => re.test(t), m = this.mob(), p = this.fp();
     const pose = k => { const q = this.mob(); if (q && !this.sys.fightJob) q.pose = k; };
     if (!m) return;
+    this.leadTok = (this.leadTok || 0) + 1; // a new ask ends any walk we were leading
     if (p) m.yaw = Math.atan2(-(p.pos.x - m.pos.x), -(p.pos.z - m.pos.z));
     // stop what we're doing
     if (has(/ (stop|cancel|never ?mind|forget it|chill|enough) /)) {
@@ -1082,14 +1143,25 @@ class Agent {
       if (/^(nobody|no player)/.test(r)) say(r, r);
       return;
     }
-    const questy = has(/ (quest|journey|mission|objective|step|story|doom|golem|queen|hive|citadel|throne|altar) /) || has(/ (what's|whats|what is) next /);
+    const questy = has(/ (quest|journey|mission|objective|step|story|doom|golem|queen|hive|citadel|throne|altar|stuck|hint|clue|lost) /) || has(/ (what's|whats|what is) next /)
+      || (this.hintAt && performance.now() - this.hintAt < 300000 && has(/ (take me|lead|walk me|show me|bring me|portal me|get me) /) && has(/ (there|it|the way|that way) /) && !this.placeIn(t)); // "take me there" right after a hint
     if (questy) {
       const st = p && ctx.questStep(p.id);
-      const ask = (!has(/ (do|finish|complete|beat|take me|help me|guide|show me|walk me|lead|let's|lets|start|go) /) || has(/ (what|where|how|which|is there|tell me|explain)/)) && !has(/ (do it|do the|do my|do every|do all|for me|take me|guide|show me|help me|walk me|lead)/);
+      const lvl = has(/ (for me|you do|do it|complete|finish|skip|do every|do all|do the rest)/) ? 'do' : has(/ (show me how|how do i|teach|guide me|guide)/) ? 'show' : has(/ (portal me|take me|teleport|get me there|bring me)/) ? 'take' : has(/ (show me|lead|walk me|which way|where is|where's|wheres|can't find|cant find|lost)/) ? 'lead' : has(/ (help|stuck|hint|clue|what do i)/) ? 'hint' : null;
+      const ask = !lvl && (!has(/ (do|finish|complete|beat|take me|help me|guide|show me|walk me|lead|let's|lets|start|go) /) || has(/ (what|where|how|which|is there|tell me|explain)/)) && !has(/ (do it|do the|do my|do every|do all|for me|take me|guide|show me|help me|walk me|lead)/);
       if (st === null) return say('Your whole Journey\'s done. You beat it. I\'m almost impressed.', 'Y-you finished the whole Journey! That\'s amazing!');
       if (!st) return say('I can\'t read your Journey from here.', 'I-I can\'t see your Journey right now.');
       if (ask) return say(`Next up: ${st.title}. ${st.hint || ''}`.slice(0, 230), `N-next is "${st.title}". ${st.hint || ''}`.slice(0, 230));
-      const guide = has(/ (guide|show me|walk me|lead|myself|i ll do|i will do|i want to do|help me do|with me|teach)/);
+      // the help ladder: a clue, walk them there, portal them there, show them how, or (only when asked) do it
+      if (lvl && lvl !== 'do' && lvl !== 'show') {
+        this.helped = this.helped || {}; const n = this.helped[st.id] = (this.helped[st.id] || 0) + 1;
+        this.hintAt = performance.now();
+        if (lvl === 'hint') { this.questHint(p.id, st, n); const h = { ...this.hintFacts, where: String(this.hintFacts.where || '').replace(' of them', ' from you').replace("They're", "You're") }; return say(n <= 1 ? `${st.hint.split('.')[0]}. That's all you get. For now.` : `${st.hint} ${h.where} Want me to walk you there?`, n <= 1 ? `H-here's a hint: ${st.hint}` : `${st.hint} ${h.where} I-I can walk you there if you want!`); }
+        const r = lvl === 'lead' ? await this.questLead(p.id, st) : await this.questTake(p.id, st);
+        if (/too far|can only|can't walk/.test(r)) say('Too far to walk. Want a portal? Say "take me there".', 'It\'s really far! Say "take me there" and we\'ll portal!');
+        return;
+      }
+      const guide = lvl === 'show' || has(/ (guide|show me|walk me|lead|myself|i ll do|i will do|i want to do|help me do|with me|teach)/);
       const all = has(/ (every|all|rest|whole|entire|everything|the end) /) || (has(/ doom /) && !has(/ next /));
       say(guide ? (all ? 'Alright, tour mode. I\'ll show you every step, you do the work.' : `Fine, I'll walk you through "${st.title}". You do it.`) : (all ? 'Every quest? Ugh. Fine. Strap in, we\'re speedrunning your life.' : `"${st.title}"? I'll knock it out. Watch a genius work.`),
         guide ? 'O-okay! I\'ll show you where to go, you got this!' : (all ? 'W-we\'re doing ALL of them? Okay, okay, let\'s go!' : 'Okay! I-I\'ll help do that one!'));
@@ -1152,7 +1224,7 @@ class Agent {
     if (has(/ (night|day) /) && has(/ (make it|set|turn|skip) /)) { const w = has(/ night /) ? 'night' : 'day'; await this.runScript([`time ${w}`]); return say(`Boom. ${w === 'day' ? 'Sunshine' : 'Spooky time'}.`, 'Whoa, I-I changed the time!'); }
     if (has(/ (hi|hello|hey|yo|sup) /)) return say('What. I\'m busy being a genius. Ask me for a quest, a portal, a fight...', 'H-hi! I can help with quests, fights, portals, stuff like that!');
     say(pick(REPLY[this.id]), pick(REPLY[this.id]));
-    if (!this.sys.hintedOff) { this.sys.hintedOff = true; await sleep(2400); say('Try: "do the next quest", "guide me", "take me to the moon", "heal me", "build a castle", "help me fight".', 'Y-you can ask us stuff like "do every quest", "take me to the citadel", or "heal me"!'); }
+    if (!this.sys.hintedOff) { this.sys.hintedOff = true; await sleep(2400); say('Try: "give me a hint", "take me there", "guide me", "take me to the moon", "heal me", "build a castle", "help me fight".', 'Y-you can ask us stuff like "do every quest", "take me to the citadel", or "heal me"!'); }
   }
   placeIn(t) {
     const words = [['moon', 'moon'], ['lumen', 'moon'], ['cindral', 'rubra'], ['red planet', 'rubra'], ['amoretta', 'amora'], ['pink', 'amora'], ['frostmere', 'glacia'], ['ice planet', 'glacia'], ['mossvane', 'verdant'], ['mushroom', 'verdant'],
