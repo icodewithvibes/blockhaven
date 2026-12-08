@@ -18,6 +18,7 @@ import { MobManager, MOB_INFO, CREATURES, civOf, Mob } from './mobs.js';
 import { High } from './high.js';
 import { Journey, STEPS as JOURNEY_STEPS } from './journey.js';
 import { FX, AfterImages } from './fx.js';
+import { Impact } from './impact.js';
 import { Powers, PowerTrail, POWERS, KITS, ABILITIES, KEYS, kitId, skinColor, powerColor, playVis, RemoteBeams } from './powers.js';
 import { Sky } from './sky.js';
 import { SunShadow, Post } from './post.js';
@@ -144,6 +145,7 @@ const SAVE_KEY = 'bh_world';
 // ---------------- Effects, powers, animals ----------------
 const fx = new FX(scene, () => G.world);
 const afterImages = new AfterImages(scene, 8);
+const impact = new Impact({ fx, camera, hitstop: t => combat.hitstop(t), shake: a => powerCtx.shake(a), fovKick: a => { G.fovKick = Math.max(G.fovKick, a); }, color: () => myColor() }); // fighting-game hit feel
 const localTrail = new PowerTrail(scene, fx, afterImages, { local: true, shake: a => powerCtx.shake(a), fovKick: a => { G.fovKick = Math.max(G.fovKick, a); } });
 const trailOpts = { camPos: () => camera.position };
 // Physical debris from smashed blocks (thrown out of the blast, bouncing, settling, crumbling).
@@ -191,6 +193,7 @@ const powerCtx = {
   shake: a => { shakeAmt = Math.min(0.8, Math.max(shakeAmt, a)); },
   toast: m => toast(m),
   ghost: () => afterImages.spawn(localModel, myColor()),
+  get model() { return localModel; }, // hero clones copy your model and skin
   scene,
   mobRay: (o, d, max) => { let best = null; for (const h of [mobs.raycast(o, d, max), bosses.raycast(o, d, max), arena.ray(o, d, max), ufos.raycast(o, d, max), xenos.raycast(o, d, max), pirate.raycast(o, d, max)]) if (h && (!best || h.dist < best.dist)) best = h; return best; },
   mobsNear: (x, y, z, r) => {
@@ -198,7 +201,8 @@ const powerCtx = {
     for (const m of mobs.mobs.values()) if (m.deadT < 0 && Math.hypot(m.pos.x - x, m.pos.y + (m.h || 1) / 2 - y, m.pos.z - z) < r + 0.4) out.push(m);
     return out.concat(bosses.near(x, y, z, r), arena.near(x, y, z, r), ufos.near(x, y, z, r), xenos.near(x, y, z, r), pirate.near(x, y, z, r));
   },
-  hitMob: (m, dmg, knock, from) => (dmg >= 10 && combat.hitstop(Math.min(0.1, 0.03 + dmg * 0.004)), combat.noteHit(m), m.ufoCrew) ? ufos.hit(m, dmg, from) : m.opFoe ? pirate.hit(m, dmg, knock, from) : m.xeno ? xenos.hit(m, dmg, from, knock) : m.isPlayer ? arena.hit(m, dmg, knock, from) : (m.isBoss ? bossAct : mobAct)(m, 'hit', { dmg, knock, from }),
+  hitMob: (m, dmg, knock, from) => { const r = powerCtx.hitMobRaw(m, dmg, knock, from); impact.hit(m, dmg, knock, from); return r; },
+  hitMobRaw: (m, dmg, knock, from) => (combat.noteHit(m), m.ufoCrew) ? ufos.hit(m, dmg, from) : m.opFoe ? pirate.hit(m, dmg, knock, from) : m.xeno ? xenos.hit(m, dmg, from, knock) : m.isPlayer ? arena.hit(m, dmg, knock, from) : (m.isBoss ? bossAct : mobAct)(m, 'hit', { dmg, knock, from }),
   statusMob: (m, st, t) => m.ufoCrew || m.xeno || m.opFoe ? null : m.isPlayer ? arena.status(m, st, t) : (m.isBoss ? bossAct : mobAct)(m, 'status', { s: st, t }),
   pullMob: (m, to) => { if (m.isPlayer) arena.pull(m, to); else if (!m.isBoss && !m.ufoCrew && !m.xeno && !m.opFoe) mobAct(m, 'pull', { to: [to.x, to.y, to.z] }); },
   canAct: () => arena.canAct(),
@@ -1313,7 +1317,7 @@ const agents = new Agents({
   // Doing quests for real: the player's current Journey step, where things are, the bosses, their own moves.
   questStep: pid => {
     const s = pid === 'me' ? journey.current : (() => { const r = G.remotes.get(pid); if (!r) return undefined; if (!r.jc) return r.jd >= JOURNEY_STEPS.length ? null : undefined; return JOURNEY_STEPS.find(q => q.id === r.jc); })();
-    return s ? { id: s.id, title: s.title, where: s.where, boss: s.boss || '', hint: s.hint } : s;
+    return s ? { id: s.id, title: s.title, where: s.where, boss: s.boss || '', hint: s.hint, guide: s.guide || '' } : s;
   },
   spotOf: (kind, pid) => earthSpot(kind, earthOrigin(pid || 'me')),
   playerDim: pid => (pid === 'me' ? G.dim : (G.remotes.get(pid) || {}).dim || G.dim),
@@ -2423,7 +2427,7 @@ function frame(now, bg) {
     const dts = dt * (G.timeScale || 1) * combat.scale; // hit-stop and perfect-dodge slow motion slow the world, not you
     mobs.update(dts, camera.position); xenos.update(dts); pgun.lateUpdate(dts);
     agents.update(dt);
-    bosses.update(dts); rift.update(dt);
+    bosses.update(dts); rift.update(dt); impact.update(dt);
     watchers.update(dt, camera, dayAmount() < 0.2 && G.state === 'playing' && G.dim === 'earth');
     nightLife.update(dt, camera, dayAmount(), G.state === 'playing' && G.dim === 'earth' && !G.player.headInWater);
     soundscape.update(dt);

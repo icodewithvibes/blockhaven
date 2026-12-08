@@ -248,7 +248,7 @@ export class HeroSelect {
   async select(g, v) {
     const cur = this.ctx.current();
     this.sel = { g, v };
-    const kit = g ? g.kit : kitId(cur.kit), K = KITS[kit] || KITS.none, info = INFO[kit] || INFO.none;
+    const kit = g ? g.kit : kitId(cur.kit), K = KITS[kit] || KITS.none, info = INFO[kit] || (K.desc ? { desc: K.desc, stats: K.stats || [3, 3, 3, 3, 3] } : INFO[K.base] || INFO.none);
     const E = this.el;
     E.name.textContent = g ? g.hero : 'Custom skin';
     E.sub.textContent = g ? `${v.name} · ${K.name}` : (kit === 'none' ? 'Upload any player skin below' : `Your skin · ${K.name}`);

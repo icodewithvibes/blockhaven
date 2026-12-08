@@ -22,7 +22,7 @@
  },
  {
   "hero": "Miles Morales",
-  "kit": "spider",
+  "kit": "miles",
   "skins": [
    {
     "file": "miles-morales-24181603.png",
@@ -38,7 +38,7 @@
  },
  {
   "hero": "Spider-Gwen",
-  "kit": "spider",
+  "kit": "gwen",
   "skins": [
    {
     "file": "spider-gwen-23389606.png",
@@ -54,7 +54,7 @@
  },
  {
   "hero": "Venom",
-  "kit": "spider",
+  "kit": "venom",
   "skins": [
    {
     "file": "venom-gen.png",
@@ -91,7 +91,7 @@
  },
  {
   "hero": "Supergirl",
-  "kit": "kryptonian",
+  "kit": "supergirl",
   "skins": [
    {
     "file": "supergirl-24207950.png",
@@ -149,7 +149,7 @@
  },
  {
   "hero": "War Machine",
-  "kit": "armor",
+  "kit": "warmachine",
   "skins": [
    {
     "file": "war-machine-24091631.png",
@@ -160,7 +160,7 @@
  },
  {
   "hero": "Cyborg",
-  "kit": "armor",
+  "kit": "cyborg",
   "skins": [
    {
     "file": "cyborg-gen.png",
@@ -192,7 +192,7 @@
  },
  {
   "hero": "She-Hulk",
-  "kit": "hulk",
+  "kit": "shehulk",
   "skins": [
    {
     "file": "she-hulk-24067277.png",
@@ -271,7 +271,7 @@
  },
  {
   "hero": "Shazam",
-  "kit": "thunder",
+  "kit": "shazam",
   "skins": [
    {
     "file": "shazam-gen.png",
@@ -356,7 +356,7 @@
  },
  {
   "hero": "Frozone",
-  "kit": "cryo",
+  "kit": "frozone",
   "skins": [
    {
     "file": "frozone.png",
@@ -367,7 +367,7 @@
  },
  {
   "hero": "Killer Frost",
-  "kit": "cryo",
+  "kit": "killerfrost",
   "skins": [
    {
     "file": "killer-frost-gen.png",
@@ -394,7 +394,7 @@
  },
  {
   "hero": "Rick Sanchez",
-  "kit": "teleporter",
+  "kit": "rick",
   "skins": [
    {
     "file": "rick-sanchez-15728560.png",
@@ -437,7 +437,7 @@
  },
  {
   "hero": "Nightwing",
-  "kit": "gadgets",
+  "kit": "nightwing",
   "skins": [
    {
     "file": "nightwing-gen.png",
@@ -448,7 +448,7 @@
  },
  {
   "hero": "Robin",
-  "kit": "gadgets",
+  "kit": "robin",
   "skins": [
    {
     "file": "robin-gen.png",
@@ -475,7 +475,7 @@
  },
  {
   "hero": "Vision",
-  "kit": "cosmic",
+  "kit": "vision",
   "skins": [
    {
     "file": "vision-gen.png",
@@ -513,7 +513,7 @@
  },
  {
   "hero": "Scarlet Witch",
-  "kit": "mystic",
+  "kit": "scarletwitch",
   "skins": [
    {
     "file": "scarlet-witch-21837595.png",
@@ -529,7 +529,7 @@
  },
  {
   "hero": "Doctor Doom",
-  "kit": "mystic",
+  "kit": "doom",
   "skins": [
    {
     "file": "doctor-doom-24239962.png",
@@ -540,7 +540,7 @@
  },
  {
   "hero": "Loki",
-  "kit": "mystic",
+  "kit": "loki",
   "skins": [
    {
     "file": "loki-gen.png",
@@ -551,7 +551,7 @@
  },
  {
   "hero": "Raven",
-  "kit": "mystic",
+  "kit": "raven",
   "skins": [
    {
     "file": "raven-gen.png",
@@ -578,7 +578,7 @@
  },
  {
   "hero": "Deadpool",
-  "kit": "claws",
+  "kit": "deadpool",
   "skins": [
    {
     "file": "deadpool-24415328.png",
@@ -631,7 +631,7 @@
  },
  {
   "hero": "The Wasp",
-  "kit": "sizeshift",
+  "kit": "wasp",
   "skins": [
    {
     "file": "wasp-gen.png",
@@ -658,7 +658,7 @@
  },
  {
   "hero": "Namor",
-  "kit": "ocean",
+  "kit": "namor",
   "skins": [
    {
     "file": "namor-gen.png",
@@ -690,7 +690,7 @@
  },
  {
   "hero": "Kid Flash",
-  "kit": "speedster",
+  "kit": "kidflash",
   "skins": [
    {
     "file": "kid-flash-13551076.png",
@@ -701,7 +701,7 @@
  },
  {
   "hero": "Reverse-Flash",
-  "kit": "speedster",
+  "kit": "reverseflash",
   "skins": [
    {
     "file": "reverse-flash.png",
@@ -712,7 +712,7 @@
  },
  {
   "hero": "Quicksilver",
-  "kit": "speedster",
+  "kit": "quicksilver",
   "skins": [
    {
     "file": "quicksilver.png",

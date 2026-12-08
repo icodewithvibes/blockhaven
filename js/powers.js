@@ -24,6 +24,8 @@ import { getFire, flammable } from './fire.js';
 import { HeldBeam } from './fx.js';
 import { fallsAsBlock } from './physics.js';
 import { FlightFx } from './flight.js';
+import { HERO_AB, HERO_KITS, HERO_SHAPES, HERO_ORIENT, HERO_SPIN, HERO_BEAMS, HERO_ACT, HERO_HOLD, installHeroes } from './heroes.js';
+import { Clones } from './clones.js';
 import { ANIME_AB, ANIME_KITS, ANIME_SHAPES, ANIME_ORIENT, ANIME_SPIN, ANIME_TOGGLE, ANIME_HOLD_POSE, ANIME_FLY_POSE, animeTrail, animeAura, installAnime } from './anime.js';
 
 export const KEYS = ['F', 'G', 'C', 'X'];
@@ -146,7 +148,7 @@ const A = {
   cutlass: { name: 'Cutlass', type: 'tap', cd: 0.6, icon: '⚔', desc: 'Swashbuckling twin-sword cuts.' },
   bamfBarrage: { name: 'Bamf Barrage', type: 'tap', cd: 6, icon: '✺', desc: 'Teleport from foe to foe, striking each one, in a chain of sulphur puffs.' },
 };
-Object.assign(A, ANIME_AB);
+Object.assign(A, ANIME_AB, HERO_AB);
 export const ABILITIES = A;
 
 export const KITS = {
@@ -174,7 +176,7 @@ export const KITS = {
   sizeshift: { name: 'Size Shifter', ab: ['shrink', 'grow', 'antSwarm', 'pymDisc'], passive: 'Shrunk punches hit full-size.' },
   ocean: { name: 'Ocean King', ab: ['trident', 'tidalWave', 'waterJet', 'seaLeap'], passive: 'Swims like a fish and breathes underwater.' },
 };
-Object.assign(KITS, ANIME_KITS);
+Object.assign(KITS, ANIME_KITS, HERO_KITS);
 // Old single-power ids from saved settings.
 const LEGACY = { speed: 'speedster', flight: 'kryptonian', strength: 'hulk', blink: 'teleporter' };
 export const kitId = id => KITS[id] ? id : (LEGACY[id] || 'none');
@@ -210,7 +212,7 @@ export function skinColor(canvas) {
 // Every hero's effects come in their own colours, whatever skin they wear: Flash gold, Thor electric blue,
 // Storm white-violet, Panther vibranium purple, Nightcrawler indigo, Wolverine steel... Anime forms keep the skin tint.
 const HERO_COLOR = { speedster: [1, 0.82, 0.15], spider: [1, 0.22, 0.2], kryptonian: [0.4, 0.7, 1], amazon: [1, 0.8, 0.28], armor: [0.55, 0.92, 1], hulk: [0.4, 1, 0.3], panther: [0.62, 0.35, 1], captain: [0.35, 0.55, 1], thunder: [0.5, 0.75, 1], storm: [0.82, 0.78, 1], teleporter: [0.5, 0.3, 0.95], gadgets: [1, 0.8, 0.25], claws: [0.86, 0.9, 0.97], sizeshift: [1, 0.25, 0.2] };
-export function powerColor(kit, skinCol) { kit = kitId(kit); return FIXED_COLOR[kit] || HERO_COLOR[kit] || skinCol || DEFAULT_COLOR[kit] || [1, 1, 1]; }
+export function powerColor(kit, skinCol) { kit = kitId(kit); const K = KITS[kit]; return (K && K.base && K.col) || FIXED_COLOR[kit] || HERO_COLOR[kit] || skinCol || DEFAULT_COLOR[kit] || [1, 1, 1]; }
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const rnd = (a = 1) => (Math.random() - 0.5) * 2 * a;
@@ -353,11 +355,12 @@ function shapeMesh(shape, col) {
     case 'skull': { const g = new THREE.Group(); g.add(new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.3, 0.34), lam('#e8e0cc'))); for (const x of [-0.08, 0.08]) { const e = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.02), basic('#ff6a10')); e.position.set(x, 0.03, 0.175); g.add(e); } const j = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 0.3), lam('#d8d0bc')); j.position.set(0, -0.17, 0.02); g.add(j); return g; } // Ghost Rider: a burning skull
     case 'rope': return new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.05, 6, 14), basic('#ffd24a'));
     case 'big': return new THREE.Mesh(new THREE.IcosahedronGeometry(0.5, 1), basic(C.clone().lerp(new THREE.Color(1, 1, 1), 0.4)));
-    default: if (ANIME_SHAPES[shape]) return ANIME_SHAPES[shape](C);
+    default: if (HERO_SHAPES[shape]) return HERO_SHAPES[shape](C);
+      if (ANIME_SHAPES[shape]) return ANIME_SHAPES[shape](C);
       return new THREE.Mesh(new THREE.IcosahedronGeometry(0.24, 0), basic(C.clone().lerp(new THREE.Color(1, 1, 1), 0.45)));
   }
 }
-const SPIN = { rune: 'z', shield: 'y', hammer: 'x', bat: 'y', disc: 'y', rock: 'x', rope: 'z', ...ANIME_SPIN };
+const SPIN = { rune: 'z', shield: 'y', hammer: 'x', bat: 'y', disc: 'y', rock: 'x', rope: 'z', ...ANIME_SPIN, ...HERO_SPIN };
 
 // Launch a projectile (owner: deals damage; otherwise visual only).
 export function launchProj(c, s) {
@@ -369,7 +372,7 @@ export function launchProj(c, s) {
     trail: (fx, pr, dt) => {
       const ax = SPIN[s.shape];
       if (ax) { mesh.rotation.set(0, 0, 0); if (ax === 'y') mesh.rotation.y = pr.life * 20; else if (ax === 'x') { mesh.lookAt(pr.pos.clone().add(pr.vel)); mesh.rotateX(pr.life * 18); } else mesh.rotation.z = pr.life * 15; }
-      else if (s.shape === 'missile' || s.shape === 'trident' || s.shape === 'repulse' || s.shape === 'photon' || s.shape === 'skull' || ANIME_ORIENT.has(s.shape)) mesh.lookAt(pr.pos.clone().add(pr.vel));
+      else if (s.shape === 'missile' || s.shape === 'trident' || s.shape === 'repulse' || s.shape === 'photon' || s.shape === 'skull' || ANIME_ORIENT.has(s.shape) || HERO_ORIENT.has(s.shape)) mesh.lookAt(pr.pos.clone().add(pr.vel));
       if (s.homing && s.owner) { const t = s.target && !(s.target.deadT >= 0) && !s.target.dead ? s.target : null; if (t) { const want = V3(t.pos.x, t.pos.y + (t.h || 1.6) * 0.5, t.pos.z).sub(pr.pos).normalize().multiplyScalar(pr.vel.length()); pr.vel.lerp(want, Math.min(1, dt * (s.homeK || 4))); } }
       if (s.returnTo && pr.t === undefined) pr.t = 0;
       if (s.returnTo) { pr.t += dt; const home = s.returnTo(); const dir = home.clone().sub(pr.pos); if (dir.length() < 1.2) { pr.life = 0; pr.caught = true; } else pr.vel.copy(dir.normalize().multiplyScalar(Math.max(20, pr.vel.length()))); }
@@ -525,6 +528,7 @@ const ACT_POSE = {
   eldritch: ['eldritch', 0.35, true], portal: ['slingring', 0.5], flameNova: ['nova', 0.5], supernova: ['supernova', 1.2], binaryNova: ['binarynova', 0.6], frostNova: ['frostnova', 0.5],
   fireball: ['fireball', 0.3, true], hellfire: ['hellfire', 0.3, true], cosmicStorm: ['raise', 0.7],
 };
+Object.assign(ACT_POSE, HERO_ACT);
 // What gathers in a hero's hand while they use a power.
 const HAND_AURA = {
   thunder: (fx, h, col) => { if (Math.random() < 0.5) fx.bolt(h, h.clone().add(V3(rnd(0.5), rnd(0.5), rnd(0.5))), col, 0.06, 0.3, 0, 0.03); },
@@ -544,6 +548,7 @@ const HAND_AURA = {
 // Where two heroes share a power, each still does it their own way.
 const KIT_ACT = { storm: { lightning: ['stormcall', 0.5] } };
 const HOLD_POSE = { ...ANIME_HOLD_POSE, heatVision: 'stare', freezeBreath: 'breath', freezeBeam: 'icebeam', lanternBeam: 'construct', waterJet: 'waterjet', unibeam: 'unibeam', bracers: 'bracers', shieldBlock: 'block', absorb: 'ward', mysticShield: 'ward' };
+Object.assign(HOLD_POSE, HERO_HOLD);
 // [moving, hovering] flight poses per hero.
 const FLY_POSE = {
   ...ANIME_FLY_POSE,
@@ -555,10 +560,11 @@ const CONSTRUCTS = ['fist', 'hammer', 'saw', 'sword'], CONSTRUCT_NAMES = ['Fist'
 const RING = [0.2, 1, 0.35];
 // Beams held from the hand: [colour, width, range].
 const HAND_BEAMS = { freezeBeam: [[0.6, 0.9, 1], 0.045, 30], lanternBeam: [[0.2, 1, 0.35], 0.065, 50], waterJet: [[0.35, 0.65, 1], 0.06, 18] };
+Object.assign(HAND_BEAMS, HERO_BEAMS);
 
 export class Powers {
   constructor(ctx) {
-    this.ctx = ctx; this.id = 'none'; this.kit = KITS.none;
+    this.ctx = ctx; this.id = 'none'; this.hero = 'none'; this.kit = KITS.none; this.clones = new Clones(); this.cages = [];
     this.cds = [0, 0, 0, 0]; this.on = [false, false, false, false]; this.held = [false, false, false, false]; this.timedT = [0, 0, 0, 0];
     this.castT = 0; this.beamHeld = false; this.blocking = false; this.visQ = []; this.tickT = 0;
     this.hbeams = []; this.bv = { e: new THREE.Vector3(), d: new THREE.Vector3(), r: new THREE.Vector3(), a: new THREE.Vector3(), b: new THREE.Vector3() };
@@ -584,7 +590,7 @@ export class Powers {
   get active() { return this.isOn('speedForce'); }
   setPower(id) {
     this.reset();
-    this.id = kitId(id); this.kit = KITS[this.id];
+    this.hero = kitId(id); this.kit = KITS[this.hero]; this.id = this.kit.base || this.hero; // a hero kit moves like its base kit
     this.applyToPlayer();
   }
   reset() {
@@ -596,6 +602,7 @@ export class Powers {
     this.form = 0; this.formCd = 0; this.formScale = 1; this.tfT = 0; this.voidPos = null;
     p.flying = false; p.phase = false; p.climb = false; p.ballistic = false; p.sizeMul = 1; this.ctx.setModelScale(1);
     this.clearXray();
+    this.gdash = null; this.stormG = null; this.decoys = null; this.stealthCrit = false; if (this.clones) this.clones.clear(this.ctx);
   }
   get color() { return this.ctx.color(); }
   isOn(name) { const i = this.kit.ab.indexOf(name); return i >= 0 && this.on[i]; }
@@ -624,6 +631,7 @@ export class Powers {
       else if (p.flying) p.flying = false;
       if (k === 'ninja') p.climb = true;
     }
+    this.heroApply(p);
     this.flyBase = p.flySpeed ? p.flySpeed.slice() : null;
     if (p.flySpeed) p.flySpeed = p.flySpeed.slice();
   }
@@ -766,8 +774,8 @@ export class Powers {
       case 'binaryFlight': facing(q.clone().add(V3(0, 1.1, 0)), 'sigil_star', [1, 0.8, 0.35], 3, { dur: 0.6 }); break;
       case 'cosmicStorm': ground('sigil_star', [0.9, 0.95, 1], 16, { spin: 1, dur: 1 }); break;
       // ----- Flash: the lightning wheel -----
-      case 'speedForce': ground('sigil_speed', [1, 0.82, 0.15], 4, { spin: 10, dur: 0.6 }); word('ZOOM!', [1, 0.82, 0.15], 1.1); break;
-      case 'timeSlow': ground('sigil_speed', [1, 0.82, 0.15], 16, { spin: 1, dur: 1.5 }); break;
+      case 'speedForce': ground('sigil_speed', this.color, 4, { spin: 10, dur: 0.6 }); word('ZOOM!', this.color, 1.1); break;
+      case 'timeSlow': ground('sigil_speed', this.color, 16, { spin: 1, dur: 1.5 }); break;
       case 'lightningThrow': facing(h, 'sigil_speed', [1, 0.82, 0.15], 1.2, { spin: 14, dur: 0.4 }); break;
       // ----- Hulk -----
       case 'thunderclap': word('KLAPOOM!', [0.5, 1, 0.35], 1.5); puffs(ahead(3, -0.6), [[0.6, 0.56, 0.5]], 10, 4, { size: 1.4, life: 1, spread: 1.5 }); break;
@@ -781,7 +789,7 @@ export class Powers {
       // ----- Batman -----
       case 'smokeBomb': puffs(q.clone().add(V3(0, 0.8, 0)), [[0.2, 0.2, 0.22], [0.32, 0.32, 0.35], [0.45, 0.45, 0.48]], 30, 3.5, { size: 2, life: 2.5, grow: 2.5, spread: 1.5 }); break;
       // ----- Ant-Man -----
-      case 'shrink': case 'grow': ground('sigil_ring', [1, 0.25, 0.2], 3, { spin: name === 'shrink' ? -6 : 6, dur: 0.6 }); break;
+      case 'shrink': case 'grow': ground('sigil_ring', this.color, 3, { spin: name === 'shrink' ? -6 : 6, dur: 0.6 }); break;
       // ----- Aquaman: sea spray -----
       case 'trident': puffs(h, [[0.8, 0.92, 1], [0.5, 0.75, 1]], 6, 2, { size: 0.6, life: 0.7, grav: 3, alpha: 0.6 }); break;
       case 'tidalWave': for (let k = 1; k <= 8; k++) c.fx.after(k * 0.07, () => { const P = q.clone().addScaledVector(V3(d.x, 0, d.z).normalize(), k * 2).add(V3(0, 1, 0)); puffs(P, [[0.85, 0.95, 1], [0.55, 0.8, 1]], 6, 3, { size: 1.4, life: 1, grav: 2, up: 2, alpha: 0.6, spread: 3 }); }); word('SPLOOOSH!', [0.4, 0.8, 1], 1.4); break;
@@ -819,8 +827,8 @@ export class Powers {
     this.castT = Math.max(0, this.castT - dt);
     if (this.propHideT > 0) this.propHideT -= dt;
     if (this.dome) this.domeTick(dt);
-    this.blocking = this.held.some((h, i) => h && ['bracers', 'shieldBlock', 'absorb', 'mysticShield'].includes(this.kit.ab[i]));
-    this.beamHeld = this.held.some((h, i) => h && (['heatVision', 'freezeBreath', 'unibeam', 'freezeBeam', 'lanternBeam', 'waterJet'].includes(this.kit.ab[i]) || A[this.kit.ab[i]].beam));
+    this.blocking = this.held.some((h, i) => h && (['bracers', 'shieldBlock', 'absorb', 'mysticShield'].includes(this.kit.ab[i]) || this.isGuard(this.kit.ab[i])));
+    this.beamHeld = this.held.some((h, i) => h && (['heatVision', 'freezeBreath', 'unibeam', 'freezeBeam', 'lanternBeam', 'waterJet'].includes(this.kit.ab[i]) || A[this.kit.ab[i]].beam || !!HAND_BEAMS[this.kit.ab[i]]));
     if (this.beamHeld || this.blocking) this.castT = Math.max(this.castT, 0.15);
     this.beamFrame(dt);
     // Sonic boom when a flier hits top speed.
@@ -850,6 +858,7 @@ export class Powers {
     this.ropeTick(dt, input);
     if (this.flipT > 0) this.flipT -= dt;
     this.passives(dt);
+    this.heroTick(dt); this.clones.update(dt, c); if (this.cages.length) this.cageTick(dt);
     if (this.kit.anime) { this.animeTick(dt); if (p.onGround) this.airDash = false; if (this.voidPos) this.voidTick(dt); }
     if (this.isOn('iceSlide')) this.iceTick(dt);
     if (this.isOn('thunderstorm')) { this.stormT -= dt; if (this.stormT <= 0) { this.stormT = 0.45 + Math.random() * 0.4; const ms = c.mobsNear(p.pos.x, p.pos.y, p.pos.z, 24); const m = ms[Math.floor(Math.random() * ms.length)]; const t = m ? V3(m.pos.x, m.pos.y + m.h * 0.5, m.pos.z) : V3(p.pos.x + rnd(16), p.pos.y, p.pos.z + rnd(16)); if (!m) { const h = c.world().raycast(V3(t.x, t.y + 20, t.z), V3(0, -1, 0), 40); if (h) t.set(h.x + 0.5, h.y + 1, h.z + 0.5); } this.vis('strike', [t.x, t.y, t.z, this.color]); if (m) { c.hitMob(m, 8, 6, [t.x, t.y + 1, t.z]); c.statusMob(m, 'stun', 1); } if (Math.random() < 0.3) this.fire.igniteArea(t.x, t.y, t.z, 1.6, 0.5); } }
@@ -873,7 +882,7 @@ export class Powers {
     if (this.id === 'mystic' && (this.castT > 0 || p.flying) && Math.random() < dt * 15) { const h = c.handPos(); c.fx.emit({ x: h.x + rnd(0.15), y: h.y + rnd(0.15), z: h.z + rnd(0.15), vx: rnd(0.5), vy: rnd(0.5), vz: rnd(0.5), life: 0.4, color: this.color, grav: 0, drag: 2, glow: true }); }
     if (this.isOn('windRide') && p.flying) { this.windT = (this.windT || 0) + dt; for (let i = 0; i < 2; i++) { const a = this.windT * 9 + i * Math.PI, y = Math.random() * 1.6, r = 0.25 + y * 0.45; c.fx.emit({ x: p.pos.x + Math.cos(a + y * 3) * r, y: p.pos.y - 0.3 - y, z: p.pos.z + Math.sin(a + y * 3) * r, vx: -Math.sin(a) * 2, vy: 1.5, vz: Math.cos(a) * 2, life: 0.4, color: i ? [0.92, 0.94, 1] : [0.75, 0.78, 0.92], grav: 0, drag: 1, glow: false }); } } // the whirlwind under Storm
     if (this.isOn('pantherStealth')) { if (Math.random() < dt * 25) c.fx.emit({ x: p.pos.x + rnd(0.4), y: p.pos.y + Math.random() * 1.8, z: p.pos.z + rnd(0.4), vx: rnd(0.3), vy: 0.3, vz: rnd(0.3), life: 0.5, color: Math.random() < 0.3 ? [0.6, 0.35, 1] : [0.08, 0.05, 0.12], grav: 0, drag: 2, glow: Math.random() < 0.3 }); if (Math.random() < dt * 4) c.ghost(); }
-    if (this.castT > 0 && HAND_AURA[this.id]) { this.auraT = (this.auraT || 0) - dt; if (this.auraT <= 0) { this.auraT = 0.035; HAND_AURA[this.id](c.fx, c.handPos(), this.color); } }
+    if (this.castT > 0 && !this.kit.base && HAND_AURA[this.id]) { this.auraT = (this.auraT || 0) - dt; if (this.auraT <= 0) { this.auraT = 0.035; HAND_AURA[this.id](c.fx, c.handPos(), this.color); } }
     if (this.isOn('phase') || this.held[this.kit.ab.indexOf('phase')]) {
       if (Math.random() < dt * 12) c.ghost();
     }
@@ -917,6 +926,8 @@ export class Powers {
     // Everyone else hits in their own way too.
     const PUNCH = { spider: [3, 8], speedster: [2, 5], storm: [2, 6], pyro: [2, 5], hellfire: [4, 8], cryo: [2, 5], teleporter: [3, 6], gadgets: [4, 8], mystic: [2, 5], lantern: [3, 8], ocean: [5, 10], armor: [5, 12], surfer: [4, 10] };
     if (dmg === 1 && PUNCH[this.id]) [dmg, knock] = PUNCH[this.id];
+    if (this.kit.base && this.kit.punch) [dmg, knock] = this.kit.punch;
+    const hb = this.heroBuff(); if (hb && hb.punch) { dmg *= hb.punch; knock *= 1.4; }
     if (this.stealthCrit) { dmg *= 3; knock *= 1.5; this.stealthCrit = false; const q = p.pos; this.vis('burst', [q.x, q.y + 1.2, q.z, [[0.55, 0.3, 0.95], [1, 1, 1]], 30, 5, { life: 0.4 }]); playTone(90, 0.3, 'square', 0.1); }
     if (this.isOn('rage')) { dmg *= 2.5; knock *= 1.5; }
     if (this.kit.anime) { dmg = 4 * this.mul; knock = 8 * Math.min(2.5, this.mul); breakAll = this.mul >= 3; }
@@ -925,6 +936,7 @@ export class Powers {
   // Damage taken: return the amount after defences.
   takeDamage(n, from) {
     const c = this.ctx, p = c.player();
+    n = this.heroDamage(n); if (!n) return 0;
     if (this.dome && p.pos.distanceTo(this.dome.pos) < 3.2) {
       const q = p.pos; this.vis('burst', [q.x, q.y + 1.1, q.z, [0.3, 1, 0.45], 14, 4, { grav: 2, life: 0.3 }]); playTone(900, 0.06, 'square', 0.06);
       return 0;
@@ -1027,6 +1039,7 @@ export class Powers {
   }
   // Prop shown in the hands of the player model.
   prop() {
+    if (this.kit.base && 'prop' in this.kit) return this.kit.prop || null;
     if (this.id === 'surfer') return this.isOn('surfBoard') ? 'surfboard' : 'chrome';
     if (this.id === 'thunder' || this.id === 'captain') return this.propHideT > 0 ? null : this.id === 'thunder' ? 'hammer' : 'shield';
     if (this.kit.prop) { const f = this.fm; return (f && f.prop) || this.kit.prop; }
@@ -1056,6 +1069,7 @@ export class Powers {
     const c = this.ctx, p = c.player(), q = p.pos, col = this.color;
     sfx('pw_on'); sfx(pwSound(name), { vol: 0.6 });
     if (ANIME_TOGGLE[name]) return this[ANIME_TOGGLE[name][0]]();
+    if (HERO_AB[name]) return this.genToggle(slot, name, true);
     switch (name) {
       case 'speedForce':
         this.vis('burst', [q.x, q.y + 1, q.z, col, 30, 5, { grav: 0 }]); this.vis('ring', [q.x, q.y + 0.1, q.z, col, 3, 0.4]);
@@ -1105,6 +1119,7 @@ export class Powers {
     const name = this.kit.ab[slot], c = this.ctx, p = c.player();
     sfx('pw_off');
     if (ANIME_TOGGLE[name]) return this[ANIME_TOGGLE[name][1]]();
+    if (HERO_AB[name]) return this.genToggle(slot, name, false);
     switch (name) {
       case 'speedForce': c.toast('Speed Force: off'); break;
       case 'flight': case 'windRide': case 'jetFlight': case 'hammerFlight': case 'binaryFlight': case 'levitate': case 'lanternFlight': case 'flameOn': case 'surfBoard': p.flying = false; break;
@@ -1148,6 +1163,7 @@ export class Powers {
     const tick = this.beamTick <= 0; if (tick) this.beamTick = 0.09;
     if (tick) this.tgt = c.pickTarget ? c.pickTarget(60, 0.2) : null;
     this.assisting = !!this.tgt;
+    this.holdDt = dt;
     try { this.holdSwitch(name, tick, c, p); } finally { this.assisting = false; }
   }
   holdSwitch(name, tick, c, p) {
@@ -1163,12 +1179,12 @@ export class Powers {
       case 'lanternBeam': if (tick) this.simpleBeam([0.2, 1, 0.35], 2.5, 0.16, 50); break;
       case 'waterJet': if (tick) this.waterJetTick(); break;
       case 'bracers': case 'shieldBlock': case 'absorb': case 'mysticShield': if (tick && Math.random() < 0.5) this.shieldVis(); break;
-      default: if (tick && A[name].tick) this[A[name].tick]();
+      default: if (HERO_AB[name]) this.genHold(name, tick, this.holdDt || 0.016); else if (tick && A[name].tick) this[A[name].tick]();
     }
   }
   shieldVis() {
     const c = this.ctx, h = c.eye().addScaledVector(c.dir(), 0.9);
-    const col = this.id === 'mystic' ? [1, 0.55, 0.15] : this.id === 'captain' ? [0.9, 0.9, 1] : this.id === 'cosmic' ? [1, 0.8, 0.3] : [1, 0.85, 0.4];
+    const col = this.kit.base ? this.color : this.id === 'mystic' ? [1, 0.55, 0.15] : this.id === 'captain' ? [0.9, 0.9, 1] : this.id === 'cosmic' ? [1, 0.8, 0.3] : [1, 0.85, 0.4];
     this.vis('ring', [h.x, h.y - 0.3, h.z, col, 0.9, 0.2]);
     if (this.id === 'mystic') this.vis('burst', [h.x, h.y - 0.2, h.z, col, 6, 1.2, { grav: 0, life: 0.3 }]);
   }
@@ -1210,7 +1226,7 @@ export class Powers {
   land() {
     const c = this.ctx, p = c.player(), q = p.pos, fall = Math.min(1.6, Math.max(0.5, -p.vel.y / 25 + 0.6));
     if (this.leapKind === 'hulk') {
-      this.vis('slam', [q.x, q.y, q.z, 1.4 * fall]); this.vis('word', [q.x, q.y + 3, q.z, 'HULK SMASH!', [0.5, 1, 0.35], 1.6]); c.shake(1.2); c.fovKick(10);
+      this.vis('slam', [q.x, q.y, q.z, 1.4 * fall]); this.vis('word', [q.x, q.y + 3, q.z, this.hero === 'shehulk' ? 'SHE-HULK SMASH!' : 'HULK SMASH!', this.color, 1.6]); c.shake(1.2); c.fovKick(10);
       playTone(45, 0.9, 'sawtooth', 0.25); playTone(70, 0.5, 'square', 0.12); playSound('stone', 'dig');
       breakSphere(c, q.x, q.y - 1, q.z, 3.2 * fall, id => !OPQ_SAFE.has(id));
       this.aoe(q.x, q.y + 0.5, q.z, 8 * fall, 10, 16, 'stun', 1.5);
@@ -1720,7 +1736,7 @@ export class Powers {
     const c = this.ctx, p = c.player(), from = p.pos.clone();
     this.vis('smoke', [from.x, from.y + 1, from.z, 1]); this.vis('smoke', [to.x, to.y + 1, to.z, 1]);
     this.vis('burst', [from.x, from.y + 1, from.z, [this.color, [0.15, 0.05, 0.2]], 30, 4, { grav: 0, drag: 4, life: 0.6 }]);
-    if (this.id === 'teleporter') { this.vis('word', [from.x, from.y + 2, from.z, 'BAMF!', [0.6, 0.4, 1], 1.1]); this.vis('puffs', [from.x, from.y + 1, from.z, [[0.1, 0.06, 0.16], [0.25, 0.12, 0.4], [0.5, 0.45, 0.2]], 14, 1.6, { size: 1.1, life: 1.8 }]); this.vis('puffs', [to.x, to.y + 1, to.z, [[0.1, 0.06, 0.16], [0.25, 0.12, 0.4]], 8, 1.4, { size: 0.9, life: 1.3 }]); }
+    if (this.hero === 'teleporter') { this.vis('word', [from.x, from.y + 2, from.z, 'BAMF!', [0.6, 0.4, 1], 1.1]); this.vis('puffs', [from.x, from.y + 1, from.z, [[0.1, 0.06, 0.16], [0.25, 0.12, 0.4], [0.5, 0.45, 0.2]], 14, 1.6, { size: 1.1, life: 1.8 }]); this.vis('puffs', [to.x, to.y + 1, to.z, [[0.1, 0.06, 0.16], [0.25, 0.12, 0.4]], 8, 1.4, { size: 0.9, life: 1.3 }]); }
     c.ghost(); p.pos.copy(to); p.vel.set(0, 0, 0); p.maxFallY = null;
     playTone(1200, 0.12, 'sine', 0.1); playTone(300, 0.25, 'triangle', 0.08);
   }
@@ -1930,10 +1946,11 @@ export class Powers {
     if (d.y < -0.85 && p.onGround) {
       const o = p.pos.clone(); this.construct('spring', o, o, yaw);
       c.fx.after(CONSTRUCT_TIMES.spring.hit, () => { this.leap(6, 26); this.leapKind = 'spring'; c.fovKick(8); playTone(300, 0.3, 'sine', 0.08); playTone(600, 0.2, 'triangle', 0.05); });
-    } else if (a.mob) {
-      const m = a.mob, t = V3(m.pos.x, m.pos.y, m.pos.z);
+    } else if (a.mob || (this.tgt && !(this.tgt.info && this.tgt.info.npc))) {
+      const m = a.mob || this.tgt, t = V3(m.pos.x, m.pos.y, m.pos.z);
       this.construct('cage', t, t, yaw);
-      c.fx.after(CONSTRUCT_TIMES.cage.hit, () => { c.statusMob(m, 'stun', m.isBoss ? 2 : 5); playTone(180, 0.3, 'square', 0.08); });
+      // The bars hold it: snapped to the middle and kept there (bosses break out sooner).
+      c.fx.after(CONSTRUCT_TIMES.cage.hit, () => { this.cages.push({ m, t, time: m.isBoss ? 2.5 : CONSTRUCT_TIMES.cage.end - 0.6, st: 0 }); c.toast('Caged!'); playTone(180, 0.3, 'square', 0.08); });
       playTone(700, 0.3, 'sine', 0.06);
     } else {
       const o = p.pos.clone(); this.construct('dome', o, o, yaw);
@@ -1941,6 +1958,17 @@ export class Powers {
       c.toast('Dome construct: safe inside for 6 s'); playTone(440, 0.5, 'sine', 0.07);
     }
     this.castPose = 'construct'; this.castT = 0.5;
+  }
+  cageTick(dt) {
+    const c = this.ctx;
+    for (const k of [...this.cages]) {
+      const m = k.m; k.time -= dt;
+      if (k.time <= 0 || m.deadT >= 0 || m.dead) { this.cages.splice(this.cages.indexOf(k), 1); continue; }
+      m.pos.x = k.t.x; m.pos.z = k.t.z; if (m.pos.y > k.t.y + 0.2) m.pos.y = k.t.y + 0.2;
+      if (m.vel) { m.vel.x = 0; m.vel.z = 0; if (m.vel.y > 0) m.vel.y = 0; }
+      k.st -= dt; if (k.st <= 0) { k.st = 0.5; c.statusMob(m, 'stun', 0.7); }
+      if (Math.random() < dt * 6) c.fx.emit({ x: k.t.x + rnd(0.6), y: k.t.y + Math.random() * 2, z: k.t.z + rnd(0.6), vx: 0, vy: 0.4, vz: 0, life: 0.4, color: RING, grav: 0, drag: 1, glow: true });
+    }
   }
   domeTick(dt) {
     const c = this.ctx, d = this.dome;
@@ -2053,3 +2081,5 @@ export function lightningFx(c, t, col) {
 
 // Anime heroes' techniques and transformations (js/anime.js).
 installAnime(Powers.prototype, { breakSphere, SOFT, CRACK, OPQ_SAFE, playTone, playSound, getFire, B });
+
+installHeroes(Powers);

@@ -4,6 +4,8 @@
 //   delay: wait before the first one, fire(fx, s, n), start(fx, s) -> state, tick(fx, s, st, dt), stop(st), scale(k) }.
 // s holds this frame's body points in world space: eye, eyeL, eyeR, mouth, fwd, side, up, rh, lh, chest, feet, col.
 import * as THREE from '../vendor/three.module.min.js';
+import { HERO_KITS, HERO_AB } from './heroes.js';
+import { KITS } from './powers.js';
 
 const R = (a = 1) => (Math.random() - 0.5) * 2 * a;
 const rv = a => new THREE.Vector3(R(a), R(a), R(a));
@@ -231,3 +233,23 @@ Object.assign(SHOW, {
     { p: 'smash', ab: 3, form: 1, every: 1.2, delay: 0.2, fire: (fx, s) => { for (let k = 1; k < 6; k++) { const p = ahead(s.rh, s, k * 0.45); fx.ring(p.x, p.y, p.z, [0.9, 1, 0.95], 0.2 + k * 0.25, 0.4); } boom(fx, ahead(s.rh, s, 2.2), OFA, 1.3); } },
   ],
 });
+
+// Heroes with a kit of their own: one act per ability, built from what the ability does (base-kit powers they
+// share, like web swinging or the Speed Force, reuse the base hero's act).
+function heroAct(n, i, K) {
+  const d = HERO_AB[n];
+  if (!d) { const bi = KITS[K.base].ab.indexOf(n), act = (SHOW[K.base] || []).find(a => a.ab === bi); return act ? { ...act, ab: i } : null; }
+  const g = d.g, col = g.col || K.col, pose = Array.isArray(g.pose) ? g.pose[0] : (g.pose || 'cast'), V = (x, y, z) => new THREE.Vector3(x, y, z);
+  switch (g.k) {
+    case 'shot': case 'summon': return { p: pose, ab: i, every: 0.55, fire: (fx, s) => toss(fx, s, s.rh, col, { speed: 10, pop: col, n: 4, size: 0.1 * (g.scale || 1) }) };
+    case 'zap': return { p: pose, ab: i, every: 0.22, fire: (fx, s) => { const b = ahead(s.rh, s, 3.5).add(rv(0.3)); if (g.bolt) fx.bolt(s.rh.clone(), b, col, 0.12, 0.3, 1, 0.05); else beam2(fx, s, s.rh, b, col, 0.06); } };
+    case 'nova': case 'lift': case 'sky': return { p: pose, ab: i, every: 0.9, fire: (fx, s) => boom(fx, s.chest.clone(), col, 2) };
+    case 'blink': return { p: pose, ab: i, every: 0.8, fire: (fx, s) => smoke(fx, s.chest, col, 14) };
+    case 'fly': return { p: 'hover', ab: i, every: 0.03, fire: (fx, s) => glow(fx, s.feet.clone().add(rv(0.25)), V(0, -1.2, 0), col, 0.5) };
+    case 'buff': case 'cloak': case 'storm': return { p: 'powerup', ab: i, every: 0.03, fire: (fx, s) => glow(fx, s.chest.clone().add(rv(0.5)), V(0, 1.2, 0), col, 0.6) };
+    case 'hbeam': case 'stream': return { p: pose, ab: i, every: 0.06, fire: (fx, s) => beam2(fx, s, s.rh, ahead(s.rh, s, 4), col, g.k === 'stream' ? 0.02 : 0.05) };
+    case 'guard': return { p: 'ward', ab: i, every: 0.03, fire: (fx, s) => { const c = ahead(s.chest, s, 0.5), a = Math.random() * 6.28; glow(fx, c.clone().addScaledVector(s.side, Math.cos(a) * 0.6).addScaledVector(s.up, Math.sin(a) * 0.6), V(0, 0, 0), col, 0.4); } };
+    default: return { p: pose, ab: i, every: 0.3, fire: (fx, s) => { const p = ahead(s.chest, s, 0.9); fx.burst(p.x, p.y, p.z, [col, WHITE], 10, 3, { glow: true, life: 0.3, grav: 0 }); } };
+  }
+}
+for (const [id, K] of Object.entries(HERO_KITS)) SHOW[id] = K.ab.map((n, i) => heroAct(n, i, K)).filter(Boolean);

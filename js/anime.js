@@ -372,16 +372,15 @@ export function installAnime(P, H) {
       const c = this.ctx, p = c.player(), q = p.pos, f = this.form || 0;
       for (let i = 0; i < 4; i++) { const a = i / 4 * Math.PI * 2 + 0.4; this.vis('smoke', [q.x + Math.cos(a) * 1.4, q.y + 1, q.z + Math.sin(a) * 1.4, 0.8]); }
       playTone(400, 0.12, 'triangle', 0.06); c.toast(f === 2 ? 'Kurama clones!' : 'Shadow Clone Jutsu!');
-      const ms = c.mobsNear(q.x, q.y + 1, q.z, 18).slice(0, 4 + f * 2);
-      ms.forEach((m, i) => c.fx.after(0.2 + i * 0.15, () => {
-        if (m.deadT >= 0) return;
-        const side = V3(rnd(1), 0, rnd(1)).normalize(), at = V3(m.pos.x + side.x * (m.w / 2 + 0.8), m.pos.y + 1, m.pos.z + side.z * (m.w / 2 + 0.8));
-        this.vis('smoke', [at.x, at.y, at.z, 0.7]);
-        this.vis('burst', [m.pos.x, m.pos.y + m.h / 2, m.pos.z, [[1, 0.6, 0.15], [1, 1, 1]], 14, 3, { grav: 0, life: 0.3 }]);
-        c.hitMob(m, 5 * this.mul, 10, [at.x, at.y, at.z]); c.statusMob(m, 'stun', 0.8); playSound('stone', 'hit');
-        c.fx.after(0.3, () => this.vis('smoke', [at.x, at.y, at.z, 0.6]));
-      }));
-      if (!ms.length) for (let i = 0; i < 3; i++) c.fx.after(0.2 + i * 0.1, () => c.ghost());
+      // Real shadow clones: copies of you pop out of the smoke, run at a foe each and fight it. Each one vanishes
+      // in a puff when it's hit or its chakra runs out; with Kurama (form 2) they glow orange and hit harder.
+      const n = 3 + f * 2, foes = c.mobsNear(q.x, q.y + 1, q.z, 20).filter(m => !(m.info && m.info.npc) && !(m.deadT >= 0) && !m.tame);
+      for (let i = 0; i < n; i++) {
+        const a = p.yaw + Math.PI + (i - (n - 1) / 2) * 0.7, P = q.clone().add(V3(-Math.sin(a) * 1.6, 0, -Math.cos(a) * 1.6));
+        this.clones.spawn(c, { pos: P, yaw: p.yaw, target: foes.length ? foes[i % foes.length] : null, life: 7 + f * 2, speed: 11, poses: ['jab', 'hook', 'kick', 'upper'], every: 0.32,
+          hit: (t, k) => { c.hitMob(t, 3 * this.mul, 7, [k.pos.x, k.pos.y, k.pos.z]); c.statusMob(t, 'stun', 0.4); c.fx.burst(t.pos.x, t.pos.y + (t.h || 1.6) * 0.6, t.pos.z, [[1, 0.6, 0.15], [1, 1, 1]], 10, 3, { grav: 0, life: 0.25 }); playSound('stone', 'hit'); } });
+      }
+      if (!foes.length) c.toast('Shadow clones ready: they go for the next enemy that comes close');
       this.castPose = 'handsign'; this.castT = 0.4;
     },
     ninjaDash() {
