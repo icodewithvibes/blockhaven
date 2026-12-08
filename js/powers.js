@@ -133,6 +133,18 @@ const A = {
   tidalWave: { name: 'Tidal Wave', type: 'tap', cd: 5, icon: '≋', desc: 'A wall of water crashes forward.' },
   waterJet: { name: 'Water Jet', type: 'hold', cd: 0.3, icon: '◍', desc: 'A blasting jet of water.' },
   seaLeap: { name: 'Sea Leap', type: 'tap', cd: 1.5, icon: '⤒', desc: 'Burst out of the water in a huge leap.' },
+  // Storm's own
+  windRide: { name: 'Wind Ride', type: 'toggle', cd: 0.3, icon: '🌪', desc: 'Ride a whirlwind through the sky.' },
+  chainLightning: { name: 'Chain Lightning', type: 'tap', cd: 1.2, icon: 'ϟ', desc: 'Lightning leaps from your hands and forks through up to five foes.' },
+  // Amazon's own
+  godkiller: { name: 'Godkiller', type: 'tap', cd: 0.55, icon: '⚔', desc: 'The Amazon sword: two sweeping golden cuts, and the third launches your foe skyward.' },
+  // Panther's own
+  pantherStealth: { name: 'Panther Stealth', type: 'timed', dur: 8, cd: 16, icon: '◐', desc: 'Vanish into the shadows: foes nearby lose you, and your first strike from stealth hits three times as hard.' },
+  // Healing factor's own
+  feralCharge: { name: 'Feral Charge', type: 'tap', cd: 3, icon: '⋙', desc: 'Charge headlong, claws out, slashing through everything in your path.' },
+  // Teleporter's own
+  cutlass: { name: 'Cutlass', type: 'tap', cd: 0.6, icon: '⚔', desc: 'Swashbuckling twin-sword cuts.' },
+  bamfBarrage: { name: 'Bamf Barrage', type: 'tap', cd: 6, icon: '✺', desc: 'Teleport from foe to foe, striking each one, in a chain of sulphur puffs.' },
 };
 Object.assign(A, ANIME_AB);
 export const ABILITIES = A;
@@ -142,22 +154,22 @@ export const KITS = {
   speedster: { name: 'Speedster', ab: ['speedForce', 'phase', 'timeSlow', 'lightningThrow'], passive: 'Punches thrown at full speed hit like a truck.', trail: 'speed' },
   spider: { name: 'Spider Powers', ab: ['webSwing', 'webShot', 'wallCrawl', 'webZip'], passive: 'Spider-sense tingles when danger is near.' },
   kryptonian: { name: 'Kryptonian', ab: ['flight', 'heatVision', 'freezeBreath', 'xray'], passive: 'Super-strong punches. No fall damage.', trail: 'flight' },
-  amazon: { name: 'Amazon Warrior', ab: ['flight', 'lasso', 'bracers', 'groundStrike'], passive: 'Strong punches. No fall damage.', trail: 'flight' },
+  amazon: { name: 'Amazon Warrior', ab: ['godkiller', 'lasso', 'bracers', 'groundStrike'], passive: 'Strong punches. No fall damage.', trail: 'flight' },
   armor: { name: 'Power Armour', ab: ['jetFlight', 'repulsor', 'unibeam', 'missiles'], passive: 'No fall damage.', trail: 'jet' },
   hulk: { name: 'Gamma Giant', ab: ['megaLeap', 'thunderclap', 'rage', 'boulder'], passive: 'Punches smash any block and send animals flying.' },
-  panther: { name: 'Panther', ab: ['pounce', 'kineticBurst', 'clawCombo', 'wallCrawl'], passive: 'Vibranium suit stores kinetic energy.' },
+  panther: { name: 'Panther', ab: ['pounce', 'kineticBurst', 'clawCombo', 'pantherStealth'], passive: 'Vibranium suit stores kinetic energy. Climbs walls like a cat.' },
   captain: { name: 'Super-Soldier', ab: ['shieldThrow', 'shieldBlock', 'charge', 'shieldSlam'], passive: 'Peak human: faster sprint, higher jumps.' },
   thunder: { name: 'God of Thunder', ab: ['hammerThrow', 'lightning', 'hammerFlight', 'godBlast'], passive: 'Static crackles around you.', trail: 'storm' },
-  storm: { name: 'Weather Witch', ab: ['flight', 'lightning', 'windGust', 'thunderstorm'], passive: 'Rides the winds.', trail: 'flight' },
+  storm: { name: 'Weather Witch', ab: ['windRide', 'chainLightning', 'windGust', 'thunderstorm'], passive: 'Rides the winds.', trail: 'flight' },
   pyro: { name: 'Pyro', ab: ['flameOn', 'fireball', 'flameNova', 'supernova'], passive: 'Immune to your own fire.', trail: 'fire' },
   hellfire: { name: 'Hellfire Rider', ab: ['chainWhip', 'hellfire', 'hellRide', 'penance'], passive: 'Burning skull.', trail: 'hell' },
   cryo: { name: 'Cryo', ab: ['iceSlide', 'freezeBeam', 'iceWall', 'frostNova'], passive: 'Walks on ice without slipping.', trail: 'ice' },
-  teleporter: { name: 'Teleporter', ab: ['blink', 'blinkStrike', 'wallCrawl', 'smokeBomb'], passive: 'Bamf!' },
+  teleporter: { name: 'Teleporter', ab: ['blink', 'blinkStrike', 'cutlass', 'bamfBarrage'], passive: 'Bamf! Clings to walls and ceilings.' },
   gadgets: { name: 'Gadgets', ab: ['grapple', 'batarang', 'smokeBomb', 'detective'], passive: 'Cape glide: hold Space while falling.' },
   surfer: { name: 'Power Cosmic', ab: ['surfBoard', 'cosmicBlast', 'boardRam', 'cosmicStorm'], passive: 'Living chrome: no fall damage. The fastest thing in the cosmos.', trail: 'surf', prop: 'surfboard' },
   cosmic: { name: 'Cosmic Binary', ab: ['binaryFlight', 'photon', 'absorb', 'binaryNova'], passive: 'Glows with cosmic energy.', trail: 'cosmic' },
   mystic: { name: 'Mystic Arts', ab: ['levitate', 'eldritch', 'portal', 'mysticShield'], passive: 'Rune circles at your fingertips.', trail: 'mystic' },
-  claws: { name: 'Healing Factor', ab: ['berserker', 'clawSlash', 'pounce', 'clawSpin'], passive: 'Healing factor: you regenerate fast.' },
+  claws: { name: 'Healing Factor', ab: ['berserker', 'clawSlash', 'feralCharge', 'clawSpin'], passive: 'Healing factor: you regenerate fast.' },
   lantern: { name: 'Power Ring', ab: ['lanternFlight', 'constructStrike', 'constructGuard', 'lanternBeam'], passive: 'Willpower made solid.', trail: 'lantern' },
   sizeshift: { name: 'Size Shifter', ab: ['shrink', 'grow', 'antSwarm', 'pymDisc'], passive: 'Shrunk punches hit full-size.' },
   ocean: { name: 'Ocean King', ab: ['trident', 'tidalWave', 'waterJet', 'seaLeap'], passive: 'Swims like a fish and breathes underwater.' },
@@ -195,7 +207,10 @@ export function skinColor(canvas) {
   const mx = Math.max(...col); col = col.map(v => Math.min(1, v / mx));
   return col;
 }
-export function powerColor(kit, skinCol) { kit = kitId(kit); return FIXED_COLOR[kit] || skinCol || DEFAULT_COLOR[kit] || [1, 1, 1]; }
+// Every hero's effects come in their own colours, whatever skin they wear: Flash gold, Thor electric blue,
+// Storm white-violet, Panther vibranium purple, Nightcrawler indigo, Wolverine steel... Anime forms keep the skin tint.
+const HERO_COLOR = { speedster: [1, 0.82, 0.15], spider: [1, 0.22, 0.2], kryptonian: [0.4, 0.7, 1], amazon: [1, 0.8, 0.28], armor: [0.55, 0.92, 1], hulk: [0.4, 1, 0.3], panther: [0.62, 0.35, 1], captain: [0.35, 0.55, 1], thunder: [0.5, 0.75, 1], storm: [0.82, 0.78, 1], teleporter: [0.5, 0.3, 0.95], gadgets: [1, 0.8, 0.25], claws: [0.86, 0.9, 0.97], sizeshift: [1, 0.25, 0.2] };
+export function powerColor(kit, skinCol) { kit = kitId(kit); return FIXED_COLOR[kit] || HERO_COLOR[kit] || skinCol || DEFAULT_COLOR[kit] || [1, 1, 1]; }
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const rnd = (a = 1) => (Math.random() - 0.5) * 2 * a;
@@ -332,13 +347,17 @@ function shapeMesh(shape, col) {
     case 'web': { const g = new THREE.Group(); const m = new THREE.LineBasicMaterial({ color: 0xf4f4f4 }); const pts = []; for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; pts.push(0, 0, 0, Math.cos(a) * 0.32, Math.sin(a) * 0.32, 0); const b = (i + 1) / 8 * Math.PI * 2; pts.push(Math.cos(a) * 0.2, Math.sin(a) * 0.2, 0, Math.cos(b) * 0.2, Math.sin(b) * 0.2, 0); } const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); const ls = new THREE.LineSegments(geo, m); g.add(ls); const ls2 = ls.clone(); ls2.rotation.y = Math.PI / 2; g.add(ls2); return g; }
     case 'trident': { const g = new THREE.Group(); const s = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 1.2), lam('#e6c050')); g.add(s); for (const x of [-0.12, 0, 0.12]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.3), lam('#e6c050')); p.position.set(x, 0, 0.7); g.add(p); } return g; }
     case 'disc': return new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.05, 12), basic(C));
+    case 'repulse': { const g = new THREE.Group(); g.add(new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.06, 6, 16), basic(C))); g.add(new THREE.Mesh(new THREE.CircleGeometry(0.16, 12), new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }))); return g; } // Iron Man: a ring of force with a white-hot core
+    case 'photon': { const g = new THREE.Group(); const s = new THREE.Mesh(new THREE.OctahedronGeometry(0.22, 0), basic(C)); s.scale.set(0.7, 0.7, 2.2); g.add(s); const k = new THREE.Mesh(new THREE.OctahedronGeometry(0.12, 0), basic('#ffffff')); k.scale.set(1, 1, 2); g.add(k); return g; } // Captain Marvel: a long blazing star-bolt
+    case 'rune': { const g = new THREE.Group(); g.add(new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.03, 4, 20), basic(C))); g.add(new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.025, 4, 6), basic(C.clone().lerp(new THREE.Color(1, 1, 1), 0.4)))); for (let i = 0; i < 4; i++) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.03, 0.03), basic(C)); b.rotation.z = i * Math.PI / 4; g.add(b); } return g; } // Doctor Strange: a spinning mandala
+    case 'skull': { const g = new THREE.Group(); g.add(new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.3, 0.34), lam('#e8e0cc'))); for (const x of [-0.08, 0.08]) { const e = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.02), basic('#ff6a10')); e.position.set(x, 0.03, 0.175); g.add(e); } const j = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 0.3), lam('#d8d0bc')); j.position.set(0, -0.17, 0.02); g.add(j); return g; } // Ghost Rider: a burning skull
     case 'rope': return new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.05, 6, 14), basic('#ffd24a'));
     case 'big': return new THREE.Mesh(new THREE.IcosahedronGeometry(0.5, 1), basic(C.clone().lerp(new THREE.Color(1, 1, 1), 0.4)));
     default: if (ANIME_SHAPES[shape]) return ANIME_SHAPES[shape](C);
       return new THREE.Mesh(new THREE.IcosahedronGeometry(0.24, 0), basic(C.clone().lerp(new THREE.Color(1, 1, 1), 0.45)));
   }
 }
-const SPIN = { shield: 'y', hammer: 'x', bat: 'y', disc: 'y', rock: 'x', rope: 'z', ...ANIME_SPIN };
+const SPIN = { rune: 'z', shield: 'y', hammer: 'x', bat: 'y', disc: 'y', rock: 'x', rope: 'z', ...ANIME_SPIN };
 
 // Launch a projectile (owner: deals damage; otherwise visual only).
 export function launchProj(c, s) {
@@ -350,7 +369,7 @@ export function launchProj(c, s) {
     trail: (fx, pr, dt) => {
       const ax = SPIN[s.shape];
       if (ax) { mesh.rotation.set(0, 0, 0); if (ax === 'y') mesh.rotation.y = pr.life * 20; else if (ax === 'x') { mesh.lookAt(pr.pos.clone().add(pr.vel)); mesh.rotateX(pr.life * 18); } else mesh.rotation.z = pr.life * 15; }
-      else if (s.shape === 'missile' || s.shape === 'trident' || ANIME_ORIENT.has(s.shape)) mesh.lookAt(pr.pos.clone().add(pr.vel));
+      else if (s.shape === 'missile' || s.shape === 'trident' || s.shape === 'repulse' || s.shape === 'photon' || s.shape === 'skull' || ANIME_ORIENT.has(s.shape)) mesh.lookAt(pr.pos.clone().add(pr.vel));
       if (s.homing && s.owner) { const t = s.target && !(s.target.deadT >= 0) && !s.target.dead ? s.target : null; if (t) { const want = V3(t.pos.x, t.pos.y + (t.h || 1.6) * 0.5, t.pos.z).sub(pr.pos).normalize().multiplyScalar(pr.vel.length()); pr.vel.lerp(want, Math.min(1, dt * (s.homeK || 4))); } }
       if (s.returnTo && pr.t === undefined) pr.t = 0;
       if (s.returnTo) { pr.t += dt; const home = s.returnTo(); const dir = home.clone().sub(pr.pos); if (dir.length() < 1.2) { pr.life = 0; pr.caught = true; } else pr.vel.copy(dir.normalize().multiplyScalar(Math.max(20, pr.vel.length()))); }
@@ -387,7 +406,7 @@ function trailFx(fx, s, pr) {
     case 'hammer': if (Math.random() < 0.5) { const a = P.clone(); fx.bolt(a, a.clone().add(V3(rnd(0.8), rnd(0.8), rnd(0.8))), col, 0.08, 0.3, 0, 0.04); } break;
     case 'shield': case 'bat': case 'trident': case 'disc': fx.emit({ x: P.x, y: P.y, z: P.z, vx: 0, vy: 0, vz: 0, life: 0.2, color: [1, 1, 1], grav: 0, drag: 0, glow: true }); break;
     case 'web': case 'rope': fx.emit({ x: P.x, y: P.y, z: P.z, vx: 0, vy: 0, vz: 0, life: 0.25, color: s.shape === 'rope' ? [1, 0.85, 0.3] : [1, 1, 1], grav: 0, drag: 0, glow: false }); break;
-    case 'fire': for (let i = 0; i < 3; i++) fx.emit({ x: P.x, y: P.y, z: P.z, vx: rnd(0.8), vy: rnd(0.8) + 0.5, vz: rnd(0.8), life: 0.35, color: [[1, 0.9, 0.4], [1, 0.45, 0.1], col][i], grav: -2, drag: 2, glow: true }); if (Math.random() < 0.3) fx.emit({ x: P.x, y: P.y, z: P.z, vx: 0, vy: 0.6, vz: 0, life: 0.7, color: [0.25, 0.25, 0.25], grav: -1, drag: 1, glow: false }); break;
+    case 'skull': case 'fire': for (let i = 0; i < 3; i++) fx.emit({ x: P.x, y: P.y, z: P.z, vx: rnd(0.8), vy: rnd(0.8) + 0.5, vz: rnd(0.8), life: 0.35, color: [[1, 0.9, 0.4], [1, 0.45, 0.1], col][i], grav: -2, drag: 2, glow: true }); if (Math.random() < 0.3) fx.emit({ x: P.x, y: P.y, z: P.z, vx: 0, vy: 0.6, vz: 0, life: 0.7, color: [0.25, 0.25, 0.25], grav: -1, drag: 1, glow: false }); break;
     default: for (let i = 0; i < 2; i++) fx.emit({ x: P.x, y: P.y, z: P.z, vx: rnd(0.6), vy: rnd(0.6), vz: rnd(0.6), life: 0.3, color: i ? col : [1, 1, 1], grav: 0, drag: 2, glow: true });
   }
 }
@@ -397,7 +416,7 @@ function impactFx(c, s, P) {
   if (s.shape === 'rock') { fx.burst(P.x, P.y, P.z, [[0.55, 0.5, 0.45], [0.4, 0.36, 0.32]], 40, 7, { glow: false, grav: 14, life: 1 }); fx.ring(P.x, P.y, P.z, [1, 0.9, 0.7], 5, 0.5); c.shake(0.3); playTone(60, 0.4, 'sawtooth', 0.15); return; }
   if (s.shape === 'web') { fx.burst(P.x, P.y, P.z, [1, 1, 1], 18, 3, { glow: false, grav: 2, life: 0.6 }); sfx('pw_web', { at: P, vol: 0.6 }); return; }
   fx.burst(P.x, P.y, P.z, [col, [1, 1, 1]], 18, 4, { grav: 1, life: 0.4 }); fx.ring(P.x, P.y, P.z, col, 1.6, 0.25);
-  sfx(s.shape === 'fire' ? 'pw_fire' : 'proj_hit', { at: P, vol: s.shape === 'fire' ? 0.5 : 1 });
+  sfx(s.shape === 'fire' || s.shape === 'skull' ? 'pw_fire' : 'proj_hit', { at: P, vol: s.shape === 'fire' ? 0.5 : 1 });
 }
 // Smash the blocks in a ball. What breaks flies out as physical debris (for everyone), sand and gravel left
 // hanging over the hole fall and land as blocks, loose blocks left floating drop, and big blasts scorch the grass.
@@ -498,7 +517,7 @@ const ACT_POSE = {
   clawSlash: ['clawfury', 0.4], clawCombo: ['clawcombo', 0.4], blinkStrike: ['blinkstrike', 0.3], blink: ['bamf', 0.25], smokeBomb: ['smokebomb', 0.35],
   clawSpin: ['spin', 0.45], thunderclap: ['clap', 0.45], boulder: ['lift', 0.6], lightning: ['raise', 0.5], godBlast: ['godblast', 1.4], kineticBurst: ['kinetic', 0.5],
   charge: ['charge', 0.45], repulsor: ['palm', 0.3, true], photon: ['photon', 0.3, true], missiles: ['missiles', 0.5], cosmicBlast: ['cosmicblast', 0.35, true], antSwarm: ['antcall', 0.5],
-  windGust: ['gust', 0.45], tidalWave: ['tidal', 0.5], chainWhip: ['whip', 0.4], iceWall: ['icewall', 0.45], penance: ['penance', 0.8],
+  windGust: ['sweep', 0.45], chainLightning: ['gust', 0.45], cutlass: ['cross', 0.36, true], tidalWave: ['tidal', 0.5], chainWhip: ['whip', 0.4], iceWall: ['icewall', 0.45], penance: ['penance', 0.8],
   eldritch: ['eldritch', 0.35, true], portal: ['slingring', 0.5], flameNova: ['nova', 0.5], supernova: ['supernova', 1.2], binaryNova: ['binarynova', 0.6], frostNova: ['frostnova', 0.5],
   fireball: ['fireball', 0.3, true], hellfire: ['hellfire', 0.3, true], cosmicStorm: ['raise', 0.7],
 };
@@ -584,8 +603,8 @@ export class Powers {
     if (this.isOn('speedForce')) { p.runSpeed = [10, 34]; p.waterWalk = true; p.autoStep = true; p.noFall = true; }
     if (this.isOn('hellRide')) { p.runSpeed = [12, 22]; p.waterWalk = true; p.autoStep = true; p.noFall = true; }
     if (this.isOn('iceSlide')) { p.runSpeed = [8, 13]; p.noFall = true; }
-    const flyAb = ['flight', 'jetFlight', 'hammerFlight', 'flameOn', 'binaryFlight', 'levitate', 'lanternFlight', 'surfBoard'].find(a => this.isOn(a));
-    if (flyAb) { p.canFly = true; p.noFall = true; p.flySpeed = flyAb === 'levitate' ? [8, 16] : flyAb === 'surfBoard' ? [20, 60] : flyAb === 'flight' && k === 'kryptonian' ? [16, 48] : [14, 34]; }
+    const flyAb = ['flight', 'windRide', 'jetFlight', 'hammerFlight', 'flameOn', 'binaryFlight', 'levitate', 'lanternFlight', 'surfBoard'].find(a => this.isOn(a));
+    if (flyAb) { p.canFly = true; p.noFall = true; p.flySpeed = flyAb === 'levitate' ? [8, 16] : flyAb === 'surfBoard' ? [20, 60] : flyAb === 'flight' && k === 'kryptonian' ? [16, 48] : flyAb === 'windRide' ? [15, 40] : [14, 34]; }
     if (k === 'surfer') p.noFall = true;
     if (['kryptonian', 'amazon', 'armor', 'hulk', 'thunder', 'storm', 'pyro', 'cosmic', 'lantern', 'panther', 'spider', 'claws', 'mystic'].includes(k)) p.noFall = true;
     if (k === 'captain') p.runSpeed = this.isOn('speedForce') ? p.runSpeed : [5, 8];
@@ -593,7 +612,7 @@ export class Powers {
     if (k === 'hulk' && this.isOn('rage')) p.runSpeed = [7, 11];
     if (k === 'gadgets') { p.glide = true; p.noFall = true; }
     if (k === 'ocean') { p.swimBoost = true; p.noFall = true; }
-    if (this.isOn('wallCrawl')) p.climb = true;
+    if (this.isOn('wallCrawl') || k === 'teleporter' || k === 'panther') p.climb = true; // Nightcrawler and the Panther climb by nature
     if (this.kit.anime) {
       const f = this.fm; p.noFall = true;
       if (f && f.spd) p.runSpeed = f.spd;
@@ -726,7 +745,7 @@ export class Powers {
     // Leaps and dives land with a crater.
     if (this.leaping && (p.onGround || p.inWater)) { this.leaping = false; p.keepBallistic = false; this.land(); }
     this.moveTick(dt);
-    if (this.dashT > 0) { this.dashT -= dt; const d = this.dashDir; p.vel.x = d.x * 22; p.vel.z = d.z * 22; for (const m of c.mobsNear(p.pos.x, p.pos.y + 1, p.pos.z, 1.8)) if (!this.dashHit.has(m)) { this.dashHit.add(m); c.hitMob(m, this.dashDmg || 6, 16, [p.pos.x, p.pos.y, p.pos.z]); c.statusMob(m, 'stun', 1.5); c.shake(0.2); } if (Math.random() < 0.5) c.fx.emit({ x: p.pos.x, y: p.pos.y + 0.1, z: p.pos.z, vx: rnd(1), vy: 1, vz: rnd(1), life: 0.4, color: [0.6, 0.55, 0.5], grav: 4, drag: 1, glow: false }); }
+    if (this.dashT > 0) { this.dashT -= dt; const d = this.dashDir; p.vel.x = d.x * 22; p.vel.z = d.z * 22; for (const m of c.mobsNear(p.pos.x, p.pos.y + 1, p.pos.z, 1.8)) if (!this.dashHit.has(m)) { this.dashHit.add(m); c.hitMob(m, this.dashDmg || 6, 16, [p.pos.x, p.pos.y, p.pos.z]); c.statusMob(m, 'stun', 1.5); c.shake(0.2); } if (this.dashKind === 'feral') { const r = V3(-d.z, 0, d.x); for (let i = 0; i < 3; i++) { const sd = i % 2 ? 1 : -1, a = p.pos.clone().add(V3(0, 1.2 + rnd(0.3), 0)).addScaledVector(r, sd * 0.4); c.fx.emit({ x: a.x, y: a.y, z: a.z, vx: -d.x * 6 + r.x * sd * 3, vy: rnd(2), vz: -d.z * 6 + r.z * sd * 3, life: 0.25, color: [0.9, 0.92, 1], grav: 0, drag: 2, glow: true }); } if (this.dashT <= 0) this.dashKind = null; } else if (Math.random() < 0.5) c.fx.emit({ x: p.pos.x, y: p.pos.y + 0.1, z: p.pos.z, vx: rnd(1), vy: 1, vz: rnd(1), life: 0.4, color: [0.6, 0.55, 0.5], grav: 4, drag: 1, glow: false }); }
     if (this.dashT <= 0) this.dashDmg = 0;
     if (this.ramT > 0) this.ramTick(dt);
     if (this.fluxT > 0) { this.fluxT -= dt; const q = p.pos, t = performance.now() / 90, cols = this.breathCol(); for (let i = 0; i < 3; i++) this.vis('burst', [q.x + Math.cos(t + i * 2) * 0.7, q.y + 1 + Math.sin(t + i * 2) * 0.7, q.z, cols, 2, 1, { grav: this.form ? -1 : 1, life: 0.6, drag: 2 }]); }
@@ -754,6 +773,8 @@ export class Powers {
     if (this.id === 'thunder' && Math.random() < dt * 3) { const q = p.pos; const a = V3(q.x + rnd(0.5), q.y + 0.4 + Math.random() * 1.4, q.z + rnd(0.5)); c.fx.bolt(a, a.clone().add(V3(rnd(0.4), rnd(0.4), rnd(0.4))), this.color, 0.07, 0.2, 0, 0.04); }
     if (this.id === 'pyro' && !this.isOn('flameOn')) { this.handT -= dt; if (this.handT <= 0) { this.handT = 0.07; const h = c.handPos(); c.fx.emit({ x: h.x, y: h.y, z: h.z, vx: rnd(0.3), vy: 1.4, vz: rnd(0.3), life: 0.4, color: Math.random() < 0.5 ? [1, 0.5, 0.1] : [1, 0.85, 0.3], grav: -1, drag: 1, glow: true }); } }
     if (this.id === 'mystic' && (this.castT > 0 || p.flying) && Math.random() < dt * 15) { const h = c.handPos(); c.fx.emit({ x: h.x + rnd(0.15), y: h.y + rnd(0.15), z: h.z + rnd(0.15), vx: rnd(0.5), vy: rnd(0.5), vz: rnd(0.5), life: 0.4, color: this.color, grav: 0, drag: 2, glow: true }); }
+    if (this.isOn('windRide') && p.flying) { this.windT = (this.windT || 0) + dt; for (let i = 0; i < 2; i++) { const a = this.windT * 9 + i * Math.PI, y = Math.random() * 1.6, r = 0.25 + y * 0.45; c.fx.emit({ x: p.pos.x + Math.cos(a + y * 3) * r, y: p.pos.y - 0.3 - y, z: p.pos.z + Math.sin(a + y * 3) * r, vx: -Math.sin(a) * 2, vy: 1.5, vz: Math.cos(a) * 2, life: 0.4, color: i ? [0.92, 0.94, 1] : [0.75, 0.78, 0.92], grav: 0, drag: 1, glow: false }); } } // the whirlwind under Storm
+    if (this.isOn('pantherStealth')) { if (Math.random() < dt * 25) c.fx.emit({ x: p.pos.x + rnd(0.4), y: p.pos.y + Math.random() * 1.8, z: p.pos.z + rnd(0.4), vx: rnd(0.3), vy: 0.3, vz: rnd(0.3), life: 0.5, color: Math.random() < 0.3 ? [0.6, 0.35, 1] : [0.08, 0.05, 0.12], grav: 0, drag: 2, glow: Math.random() < 0.3 }); if (Math.random() < dt * 4) c.ghost(); }
     if (this.castT > 0 && HAND_AURA[this.id]) { this.auraT = (this.auraT || 0) - dt; if (this.auraT <= 0) { this.auraT = 0.035; HAND_AURA[this.id](c.fx, c.handPos(), this.color); } }
     if (this.isOn('phase') || this.held[this.kit.ab.indexOf('phase')]) {
       if (Math.random() < dt * 12) c.ghost();
@@ -795,6 +816,10 @@ export class Powers {
     if (this.id === 'claws') { dmg = this.isOn('berserker') ? 7 : 4; knock = 6; }
     if (this.id === 'speedster' && this.isOn('speedForce') && p.speed > 9) { dmg = 9; knock = 20; }
     if (this.id === 'sizeshift' && p.sizeMul !== 1) { dmg = 5; knock = p.sizeMul > 1 ? 20 : 8; breakAll = p.sizeMul > 1; }
+    // Everyone else hits in their own way too.
+    const PUNCH = { spider: [3, 8], speedster: [2, 5], storm: [2, 6], pyro: [2, 5], hellfire: [4, 8], cryo: [2, 5], teleporter: [3, 6], gadgets: [4, 8], mystic: [2, 5], lantern: [3, 8], ocean: [5, 10], armor: [5, 12], surfer: [4, 10] };
+    if (dmg === 1 && PUNCH[this.id]) [dmg, knock] = PUNCH[this.id];
+    if (this.stealthCrit) { dmg *= 3; knock *= 1.5; this.stealthCrit = false; const q = p.pos; this.vis('burst', [q.x, q.y + 1.2, q.z, [[0.55, 0.3, 0.95], [1, 1, 1]], 30, 5, { life: 0.4 }]); playTone(90, 0.3, 'square', 0.1); }
     if (this.isOn('rage')) { dmg *= 2.5; knock *= 1.5; }
     if (this.kit.anime) { dmg = 4 * this.mul; knock = 8 * Math.min(2.5, this.mul); breakAll = this.mul >= 3; }
     return { dmg, knock, breakAll, big: dmg >= 6 };
@@ -944,6 +969,12 @@ export class Powers {
         this.vis('ring', [q.x, q.y + 0.05, q.z, [0.85, 0.93, 1], 3.2, 0.4]); this.vis('ring', [q.x, q.y + 0.05, q.z, [1, 1, 1], 1.6, 0.25]);
         this.vis('burst', [q.x, q.y + 0.1, q.z, [[0.85, 0.93, 1], [1, 1, 1]], 40, 5, { grav: 0, drag: 2, life: 0.6 }]);
         playTone(1500, 0.25, 'sine', 0.05); playTone(750, 0.4, 'sine', 0.05); playTone(2250, 0.2, 'triangle', 0.03); c.shake(0.15); break;
+      case 'windRide': // a whirlwind spins up under her and lifts her
+        p.flying = true; p.vel.y = 8;
+        for (let i = 0; i < 3; i++) this.vis('ring', [q.x, q.y + 0.2 + i * 0.5, q.z, [0.85, 0.88, 1], 2.5 - i * 0.5, 0.5]);
+        this.vis('burst', [q.x, q.y + 0.3, q.z, [[0.9, 0.92, 1], [0.7, 0.75, 0.9]], 40, 6, { glow: false, grav: -2, drag: 1.5, life: 0.8 }]);
+        playTone(180, 0.6, 'sine', 0.06); playSound('sand', 'dig'); c.shake(0.15); break;
+      case 'pantherStealth': this.stealthOn(); break;
       case 'flight': case 'jetFlight': case 'hammerFlight': case 'binaryFlight': case 'levitate': case 'lanternFlight': case 'flameOn':
         p.flying = true; p.vel.y = name === 'levitate' ? 2 : 9;
         this.vis('ring', [q.x, q.y + 0.1, q.z, name === 'flameOn' ? [1, 0.5, 0.1] : col, 4, 0.5]);
@@ -978,7 +1009,8 @@ export class Powers {
     if (ANIME_TOGGLE[name]) return this[ANIME_TOGGLE[name][1]]();
     switch (name) {
       case 'speedForce': c.toast('Speed Force: off'); break;
-      case 'flight': case 'jetFlight': case 'hammerFlight': case 'binaryFlight': case 'levitate': case 'lanternFlight': case 'flameOn': case 'surfBoard': p.flying = false; break;
+      case 'flight': case 'windRide': case 'jetFlight': case 'hammerFlight': case 'binaryFlight': case 'levitate': case 'lanternFlight': case 'flameOn': case 'surfBoard': p.flying = false; break;
+      case 'pantherStealth': this.stealthCrit = false; break;
       case 'timeSlow': c.timeScale(1); c.overlay('timeslow', false); playTone(400, 0.4, 'sine', 0.06); break;
       case 'xray': case 'detective': this.clearXray(); c.overlay(name, false); break;
       case 'rage': c.setModelScale(1); break;
@@ -1395,7 +1427,7 @@ export class Powers {
     if (!p.onGround) { p.vel.set(p.vel.x * 0.3, -45, p.vel.z * 0.3); p.flying = false; this.leaping = true; this.leapKind = 'amazon'; p.ballistic = true; p.keepBallistic = true; return; }
     this.leapKind = 'amazon'; this.land();
   }
-  repulsor() { this.shoot('orb', { speed: 45, dmg: 5, knock: 10, blocks: 1.1, blockFilter: id => SOFT(id) || CRACK(id), col: [0.7, 0.95, 1], o: this.ctx.handPos() }); playTone(1100, 0.12, 'sine', 0.06); playTone(500, 0.15, 'triangle', 0.05); }
+  repulsor() { this.shoot('repulse', { speed: 45, dmg: 5, knock: 10, blocks: 1.1, blockFilter: id => SOFT(id) || CRACK(id), col: [0.7, 0.95, 1], o: this.ctx.handPos() }); playTone(1100, 0.12, 'sine', 0.06); playTone(500, 0.15, 'triangle', 0.05); }
   missiles() {
     const c = this.ctx, p = c.player(), targets = c.mobsNear(p.pos.x, p.pos.y, p.pos.z, 40).sort((a, b) => a.pos.distanceTo(p.pos) - b.pos.distanceTo(p.pos));
     for (let i = 0; i < 8; i++) c.fx.after(i * 0.07, () => {
@@ -1515,7 +1547,7 @@ export class Powers {
     this.shoot('fire', { speed: 28, grav: 2, dmg: 7, knock: 8, explode: true, aoe: 3.5, blocks: 2.2, ignite: 3, status: 'burn', statusT: 4, col: [1, 0.5, 0.12] });
     playTone(220, 0.25, 'sawtooth', 0.08);
   }
-  hellfire() { this.shoot('fire', { speed: 30, grav: 1, dmg: 7, knock: 8, explode: true, aoe: 3, blocks: 1.6, ignite: 2.6, status: 'burn', statusT: 5, col: [1, 0.4, 0.05] }); playTone(160, 0.3, 'sawtooth', 0.1); }
+  hellfire() { this.shoot('skull', { speed: 30, grav: 1, dmg: 7, knock: 8, explode: true, aoe: 3, blocks: 1.6, ignite: 2.6, status: 'burn', statusT: 5, col: [1, 0.4, 0.05] }); playTone(160, 0.3, 'sawtooth', 0.1); }
   flameNova() {
     const c = this.ctx, q = c.player().pos;
     this.vis('ring', [q.x, q.y + 0.3, q.z, [1, 0.5, 0.1], 8, 0.6]); this.vis('ring', [q.x, q.y + 1, q.z, [1, 0.85, 0.3], 6, 0.45]);
@@ -1614,7 +1646,94 @@ export class Powers {
     this.shoot('bat', { speed: 34, dmg: 5, knock: 4, bounces: 2, status: 'stun', statusT: 2, blocks: 0.8, blockFilter: SOFT, boomerang: () => c.handPos(), col: [0.2, 0.2, 0.25], life: 1 });
     playTone(1000, 0.08, 'triangle', 0.05);
   }
-  photon() { this.shoot('orb', { speed: 48, dmg: 6, knock: 10, aoe: 1.8, blocks: 1.4, ignite: 1.3, col: [1, 0.8, 0.3] }); this.vis('ring', [...this.ctx.handPos().toArray(), [1, 0.8, 0.3], 0.8, 0.2]); playTone(800, 0.15, 'sawtooth', 0.06); }
+  photon() { this.shoot('photon', { speed: 48, dmg: 6, knock: 10, aoe: 1.8, blocks: 1.4, ignite: 1.3, col: [1, 0.8, 0.3] }); this.vis('ring', [...this.ctx.handPos().toArray(), [1, 0.8, 0.3], 0.8, 0.2]); playTone(800, 0.15, 'sawtooth', 0.06); }
+  // ---------- Hero-only powers ----------
+  // Storm: lightning out of her hands that forks from foe to foe, each jump a little weaker, white-violet.
+  chainLightning() {
+    const c = this.ctx, p = c.player(), h = c.handPos(), a = this.aim(40), col = [0.82, 0.78, 1];
+    let m = a.mob || this.tgt; if (!m) { const d = c.dir(); m = c.mobsNear(p.pos.x, p.pos.y, p.pos.z, 22).filter(n => n.pos.clone().sub(p.pos).normalize().dot(d) > 0.75).sort((x, y) => x.pos.distanceTo(p.pos) - y.pos.distanceTo(p.pos))[0]; }
+    this.castT = 0.45; playTone(1400, 0.1, 'sawtooth', 0.05);
+    if (!m) { // nothing to jump to: the bolt grounds where you aim
+      this.vis('bolt', [h.x, h.y, h.z, a.point.x, a.point.y, a.point.z, col, 0.3, 0.8, 2, 0.08]); this.vis('burst', [a.point.x, a.point.y, a.point.z, [col, [1, 1, 1]], 24, 5, { grav: 2, life: 0.4 }]);
+      if (a.hit) this.fire.igniteArea(a.point.x, a.point.y, a.point.z, 1.2, 0.5); playTone(70, 0.4, 'sawtooth', 0.15); return;
+    }
+    const hit = new Set(); let from = h, cur = m;
+    for (let i = 0; i < 5 && cur; i++) {
+      const to = V3(cur.pos.x, cur.pos.y + (cur.h || 1.6) * 0.6, cur.pos.z), f = from.clone(), tgt = cur, dmg = 9 - i * 1.4;
+      c.fx.after(i * 0.08, () => {
+        this.vis('bolt', [f.x, f.y, f.z, to.x, to.y, to.z, col, 0.3, 0.9, 1, 0.09]); this.vis('bolt', [f.x, f.y, f.z, to.x, to.y, to.z, [1, 1, 1], 0.2, 0.5, 0, 0.035]);
+        this.vis('burst', [to.x, to.y, to.z, [col, [1, 1, 1]], 18, 4, { grav: 0, life: 0.35 }]);
+        if (!(tgt.deadT >= 0)) { c.hitMob(tgt, dmg, 6, [f.x, f.y, f.z]); c.statusMob(tgt, 'stun', 1); }
+        playTone(1800 - i * 200, 0.06, 'sawtooth', 0.05);
+      });
+      hit.add(cur); from = to;
+      cur = c.mobsNear(cur.pos.x, cur.pos.y, cur.pos.z, 9).filter(n => !hit.has(n) && !(n.deadT >= 0) && !(n.info && n.info.npc)).sort((x, y) => x.pos.distanceTo(to) - y.pos.distanceTo(to))[0];
+    }
+    c.shake(0.25);
+  }
+  // Wonder Woman: the sword. Two sweeping golden cuts, then a rising third that launches the foe.
+  godkiller() {
+    const c = this.ctx, p = c.player(), now = performance.now() / 1000;
+    this.gkN = now - (this.gkT || 0) > 1.1 ? 0 : ((this.gkN || 0) + 1) % 3; this.gkT = now;
+    const n = this.gkN, e = c.eye(), d = c.dir(), right = V3(Math.cos(p.yaw), 0, -Math.sin(p.yaw)), s = n === 1 ? -1 : 1, gold = [1, 0.82, 0.3];
+    // The blade's arc: a fan of golden light, wide for the cuts, vertical for the launcher.
+    for (let i = 0; i <= 8; i++) {
+      const t = i / 8 - 0.5, a = e.clone().addScaledVector(d, 1.6), b = a.clone();
+      if (n < 2) { a.addScaledVector(right, s * t * 3.2).add(V3(0, -t * 0.6 * s - 0.3, 0)); b.copy(a).addScaledVector(d, 0.5); }
+      else { a.add(V3(0, t * 2.6 - 0.2, 0)).addScaledVector(d, -Math.abs(t) * 0.5); b.copy(a).addScaledVector(d, 0.5); }
+      c.fx.after(i * 0.012, () => this.vis('beam', [a.x, a.y, a.z, b.x, b.y, b.z, i % 3 ? gold : [1, 1, 0.85], 0.05, 0.18]));
+    }
+    this.cone(4.2, 0.75, m => {
+      if (n < 2) { c.hitMob(m, 7, 8, [p.pos.x, p.pos.y, p.pos.z]); }
+      else { c.hitMob(m, 12, 16, [p.pos.x, p.pos.y - 3, p.pos.z]); c.statusMob(m, 'stun', 1.5); if (m.vel) m.vel.y = Math.max(m.vel.y || 0, 11); }
+      this.vis('burst', [m.pos.x, m.pos.y + 1, m.pos.z, [gold, [1, 1, 1]], 14, 4, { grav: 3, life: 0.35 }]);
+    });
+    breakSphere(c, e.x + d.x * 2, e.y + d.y * 2, e.z + d.z * 2, 1.3, id => TYPE[id] === PLANT || IS_LEAVES(id));
+    playTone(n < 2 ? 1300 + n * 150 : 900, 0.09, 'sawtooth', 0.05); playSound('cloth', 'hit'); if (n === 2) { c.shake(0.3); playTone(180, 0.25, 'square', 0.08); }
+    this.castPose = n === 2 ? 'thrust' : n ? 'bigslash2' : 'bigslash'; this.castT = n === 2 ? 0.4 : 0.32;
+  }
+  // Black Panther: melts into the dark. Foes close by lose track of you and stagger, and the next blow is a critical.
+  stealthOn() {
+    const c = this.ctx, q = c.player().pos, pur = [0.55, 0.3, 0.95];
+    this.stealthCrit = true;
+    this.vis('smoke', [q.x, q.y + 1, q.z, 1.2]); this.vis('shell', [q.x, q.y + 1, q.z, pur, 2.5, 0.4, 0.4]); this.vis('burst', [q.x, q.y + 1, q.z, [pur, [0.1, 0.05, 0.15]], 40, 3, { grav: 0, drag: 3, life: 0.8 }]);
+    for (const m of c.mobsNear(q.x, q.y, q.z, 10)) c.statusMob(m, 'stun', 2);
+    c.overlay('smoke'); c.toast('Panther stealth: they cannot see you'); playTone(160, 0.6, 'sine', 0.06); playTone(90, 0.8, 'triangle', 0.05);
+  }
+  // Wolverine: a headlong charge, claws out, slashing everything in the way.
+  feralCharge() {
+    const c = this.ctx, d = c.dir(); this.dashDir = V3(d.x, 0, d.z).normalize(); this.dashT = 0.5; this.dashHit = new Set(); this.dashDmg = this.isOn('berserker') ? 13 : 10; this.dashKind = 'feral';
+    c.fovKick(12); c.shake(0.2); playTone(260, 0.12, 'sawtooth', 0.07); playTone(120, 0.4, 'sawtooth', 0.08); c.toast('SNIKT!');
+    this.castPose = 'clawcombo'; this.castT = 0.5;
+  }
+  // Nightcrawler: twin cutlass cuts, blue steel with a purple edge.
+  cutlass() {
+    const c = this.ctx, p = c.player(), col = [0.55, 0.45, 1];
+    for (let i = 0; i < 2; i++) c.fx.after(i * 0.14, () => {
+      const e = c.eye(), d = c.dir(), right = V3(Math.cos(p.yaw), 0, -Math.sin(p.yaw)), s = i ? -1 : 1;
+      const a = e.clone().addScaledVector(d, 1.3).addScaledVector(right, s * 1.0).add(V3(0, 0.6, 0)), b = e.clone().addScaledVector(d, 1.8).addScaledVector(right, -s * 1.0).add(V3(0, -0.6, 0));
+      this.vis('beam', [a.x, a.y, a.z, b.x, b.y, b.z, col, 0.04, 0.16]); this.vis('beam', [a.x, a.y + 0.05, a.z, b.x, b.y + 0.05, b.z, [0.9, 0.95, 1], 0.015, 0.16]);
+      this.cone(3.6, 0.8, m => { c.hitMob(m, 5, 5, [p.pos.x, p.pos.y, p.pos.z]); this.vis('burst', [m.pos.x, m.pos.y + 1, m.pos.z, [col, [1, 1, 1]], 10, 3, { life: 0.25 }]); });
+      playTone(1700 - i * 250, 0.05, 'sawtooth', 0.05); playSound('cloth', 'hit');
+    });
+    this.castT = 0.36;
+  }
+  // Nightcrawler: bamf from foe to foe, one strike each, leaving a trail of sulphur puffs.
+  bamfBarrage() {
+    const c = this.ctx, p = c.player(), ms = c.mobsNear(p.pos.x, p.pos.y, p.pos.z, 18).filter(m => !(m.info && m.info.npc) && !(m.deadT >= 0)).slice(0, 5);
+    if (!ms.length) { c.toast('No foes close enough'); return false; }
+    ms.forEach((m, i) => c.fx.after(i * 0.2, () => {
+      if (m.deadT >= 0) return;
+      const away = p.pos.clone().sub(m.pos); away.y = 0; if (away.lengthSq() < 0.01) away.set(1, 0, 0); away.normalize();
+      const to = m.pos.clone().addScaledVector(away, -(m.w / 2 + 1)); to.y = m.pos.y;
+      for (let k = 0; k < 3 && p.collides(c.world(), to.x, to.y, to.z); k++) to.y += 1;
+      this.teleport(to); p.yaw = Math.atan2(-(m.pos.x - to.x), -(m.pos.z - to.z));
+      c.hitMob(m, 8, 9, [to.x, to.y, to.z]); c.statusMob(m, 'stun', 1.2);
+      this.vis('burst', [m.pos.x, m.pos.y + 1, m.pos.z, [[0.55, 0.45, 1], [1, 1, 1]], 14, 4, { life: 0.3 }]); playSound('stone', 'hit');
+      this.castPose = i % 2 ? 'blinkstrike' : 'cross'; this.castT = 0.22;
+    }));
+    this.castT = ms.length * 0.2 + 0.2; this.castPose = 'bamf';
+  }
   // ---------- Silver Surfer ----------
   cosmicBlast() {
     const c = this.ctx, h = c.handPos(), a = this.aim(80), col = [0.85, 0.93, 1];
@@ -1663,7 +1782,7 @@ export class Powers {
     c.fx.flash = 1; c.shake(1); c.fovKick(12); playTone(40, 1.2, 'sawtooth', 0.25);
     this.absorbed = 0;
   }
-  eldritch() { const col = this.color; this.shoot('orb', { speed: 40, dmg: 5, knock: 7, blocks: 1.2, blockFilter: SOFT, col }); this.vis('ring', [...this.ctx.handPos().toArray(), col, 0.6, 0.25]); playTone(600 + Math.random() * 200, 0.12, 'triangle', 0.06); }
+  eldritch() { const col = this.color; this.shoot('rune', { speed: 40, dmg: 5, knock: 7, blocks: 1.2, blockFilter: SOFT, col }); this.vis('ring', [...this.ctx.handPos().toArray(), col, 0.6, 0.25]); playTone(600 + Math.random() * 200, 0.12, 'triangle', 0.06); }
   portal() {
     const c = this.ctx, p = c.player(), a = this.aim(80);
     let t = a.point.clone(); if (a.hit) { t.set(a.hit.x + 0.5 + a.hit.nx, a.hit.y + Math.max(0, a.hit.ny), a.hit.z + 0.5 + a.hit.nz); }
