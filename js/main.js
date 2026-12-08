@@ -594,6 +594,7 @@ function onCustom(m, from) {
     case 'dimdef': addCustomDim(String(m.id), m.d, true, false); return true;
     case 'rmhand': agents.onHand(m); return true;
     case 'pgun': pgun.onNet(m, from); return true;
+    case 'ufo': ufos.onNet(m, from); return true; // UFOs everyone can see and board (ufo.js)
     // A friend's Rick / Morty thinking goes through the host's connection to Claude (schools block it), just between those two.
     case 'rmcall': if (host) agents.onCall(m, from); return false;
     case 'rmres': agents.onRes(m); return false;
@@ -2811,6 +2812,8 @@ const ufos = new Ufos(scene, {
   flags: () => talk.state.flags, toast, say: (m, t) => say(m, t), blip: m => talk.ctx.blip(m), tone: playTone, fx, questSound,
   give: (id, n) => giveOrDrop({ id, count: n }), hurt: (n, from) => hurtLocal(n, from, 3), fovKick: n => { G.fovKick = Math.max(G.fovKick, n); },
   keyLabel: () => (tc.active ? 'Tap here' : pad.active ? '△' : 'H'),
+  online: () => net.online, myId: () => net.myId, send: m => { if (net.online) net.sendCustom(m); }, remoteName: id => (G.remotes.get(id) || {}).name,
+  travel: (dim, pos) => switchDim(dim, pos, { msg: 'The ship takes you with it…' }),
 });
 // Rick's ship (junkship.js): a junk saucer you can drive, fly, and take to space.
 const junk = new Junkship(scene, {
