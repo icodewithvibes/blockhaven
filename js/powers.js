@@ -495,6 +495,10 @@ export function playVis(c, list) {
       case 'explode': explosionFx(fx, a[1], a[2], a[3], a[4]); break;
       case 'slam': slamFx(fx, a[1], a[2], a[3], a[4]); break;
       case 'smoke': smokeFx(fx, a[1], a[2], a[3], a[4]); break;
+      case 'sigil': fx.sigil(+a[1], +a[2], +a[3], String(a[4]), a[5], Math.min(40, +a[6] || 2), a[7] || {}); break;
+      case 'slash': fx.slash(V3(a[1], a[2], a[3]), V3(a[4], a[5], a[6]), V3(a[7], a[8], a[9]), a[10], Math.min(10, +a[11] || 2), +a[12] || 0.22); break;
+      case 'word': fx.word(+a[1], +a[2], +a[3], String(a[4]).slice(0, 24), a[5], Math.min(3, +a[6] || 1)); break;
+      case 'puffs': fx.puffs(+a[1], +a[2], +a[3], a[4], Math.min(40, a[5] | 0), +a[6] || 1, a[7] || {}); break;
       case 'portal': portalFx(fx, V3(a[1], a[2], a[3]), V3(a[4], a[5], a[6]), a[7]); break;
       case 'proj': { const d = V3(a[5], a[6], a[7]); const spd = a[10] || 30; launchProj(c, { shape: a[1], o: V3(a[2], a[3], a[4]), v: d.normalize().multiplyScalar(spd), col: a[8], grav: a[9], owner: false, explode: a[11], life: a[12] || 3, scale: Math.min(8, +a[13] || 1) }); break; }
       case 'aura': animeAura(c.fx, +a[1], +a[2], +a[3], a[4], Math.min(8, +a[5] || 1), Math.min(6, +a[6] || 1.8)); break;
@@ -634,7 +638,7 @@ export class Powers {
       if (this.on[slot]) { this.toggleOff(slot); this.on[slot] = false; this.cds[slot] = def.type === 'timed' ? def.cd : def.cd; this.applyToPlayer(); return; }
       if (this.cds[slot] > 0) return this.denied();
       this.on[slot] = true; if (def.type === 'timed') this.timedT[slot] = def.dur;
-      this.toggleOn(slot, name); this.applyToPlayer(); return;
+      this.toggleOn(slot, name); this.applyToPlayer(); this.comic(name); return;
     }
     // Pressed a moment early: it fires the instant it's ready instead of being eaten.
     if (this.cds[slot] > 0) { if (def.type !== 'hold' && this.cds[slot] < 0.4) { this.buf = { slot, t: 0.45 }; return; } return this.denied(); }
@@ -643,7 +647,7 @@ export class Powers {
     if (this.assisted(def.range || 60, 0.26, () => this[name]()) !== false) {
       if (this.tgt && this.ctx.faceTarget) this.ctx.faceTarget(this.tgt);
       this.cds[slot] = def.cd * (this.isOn('timeSlow') ? 0.5 : 1) * ((this.fm && this.fm.cdMul) || 1);
-      this.signature(name);
+      this.signature(name); this.comic(name);
       const ap = (KIT_ACT[this.id] || {})[name] || ACT_POSE[name];
       if (ap) { this.altFlip = !this.altFlip; this.castPose = ap[0] + (ap[2] && this.altFlip ? '2' : ''); this.castT = Math.max(this.castT, ap[1]); }
       if (name === 'hammerThrow' || name === 'shieldThrow') this.propHideT = 1.15;
@@ -688,6 +692,100 @@ export class Powers {
       case 'cosmicBlast': at(h.x, h.y, h.z, [W, [0.85, 0.93, 1]], 12, 3, { grav: 0, drag: 3, life: 0.35 }); break;
       case 'photon': at(h.x, h.y, h.z, [[1, 0.85, 0.4], [1, 0.6, 0.15]], 12, 3, { grav: 0, drag: 3, life: 0.35 }); break;
       case 'eldritch': at(h.x, h.y, h.z, [col, [1, 0.85, 0.4]], 10, 2, { grav: 0, drag: 3, life: 0.4 }); break;
+    }
+  }
+  // The comic-book layer: each hero's look straight from their source material, using the Blender-made
+  // sigils and slash arcs (models/fx_blender.py) and comic sound-effect words. Sent to other players too.
+  comic(name) {
+    const c = this.ctx, p = c.player(), q = p.pos, e = c.eye(), d = c.dir(), h = c.handPos(), id = this.id;
+    const right = V3(Math.cos(p.yaw), 0, -Math.sin(p.yaw)), UP = V3(0, 1, 0);
+    const ahead = (k, y = 0) => c.eye().addScaledVector(c.dir(), k).add(V3(0, y, 0));
+    const sig = (P, n, cl, size, o = {}) => this.vis('sigil', [P.x, P.y, P.z, n, cl, size, o]);
+    const facing = (P, n, cl, size, o = {}) => sig(P, n, cl, size, { n: [d.x, d.y, d.z], ...o });
+    const ground = (n, cl, size, o = {}) => sig(V3(q.x, q.y + 0.06, q.z), n, cl, size, o);
+    const word = (t, cl, size = 1, P = ahead(4, 0.9)) => this.vis('word', [P.x, P.y, P.z, t, cl, size]);
+    const puffs = (P, cols, n, sp, o = {}) => this.vis('puffs', [P.x, P.y, P.z, cols, n, sp, o]);
+    const slash = (P, ax, cl, size = 2.2, dur = 0.22, f = c.dir()) => this.vis('slash', [P.x, P.y, P.z, f.x, f.y, f.z, ax.x, ax.y, ax.z, cl, size, dur]);
+    // Claws: three parallel claw-marks per swipe. dir: +1 left-to-right, -1 right-to-left; tilt: how diagonal.
+    const claws = (cl, s, tilt = -0.45, size = 2, gap = 0.17) => { const ax = right.clone().multiplyScalar(s).addScaledVector(UP, tilt); for (let j = -1; j <= 1; j++) slash(ahead(1.2, j * gap), ax, cl, size, 0.2); };
+    const STEEL = [0.85, 0.9, 1], VIB = [0.65, 0.4, 1], GOLD = [1, 0.82, 0.3], ICE = [0.7, 0.93, 1], FIRE = [1, 0.5, 0.1], HELL = [1, 0.42, 0.05];
+    const SMOKE = [[0.1, 0.08, 0.14], [0.2, 0.16, 0.28], [0.3, 0.26, 0.36]];
+    switch (name) {
+      // ----- Spider-Man -----
+      case 'webShot': case 'webZip': word('THWIP!', [1, 0.25, 0.2], 0.8); break;
+      // ----- Wolverine: SNIKT!, adamantium claw-marks, an X to finish -----
+      case 'berserker': word('SNIKT!', STEEL, 1.3); puffs(q.clone().add(V3(0, 1, 0)), [[0.5, 0.08, 0.06]], 8, 1.2, { size: 0.6, life: 0.8 }); break;
+      case 'clawSlash':
+        if (performance.now() - (this.snikt || 0) > 4000) { this.snikt = performance.now(); word('SNIKT!', STEEL, 1.1); }
+        c.fx.after(0, () => claws(STEEL, 1, -0.5)); c.fx.after(0.12, () => claws(STEEL, -1, -0.5));
+        c.fx.after(0.24, () => { for (const s of [1, -1]) { const ax = right.clone().multiplyScalar(s).addScaledVector(UP, -1); for (let j = -1; j <= 1; j++) slash(ahead(1.2, j * 0.14), ax, STEEL, 2.4, 0.24); } }); break;
+      case 'feralCharge': for (let i = 0; i < 5; i++) c.fx.after(i * 0.1, () => claws(STEEL, i % 2 ? -1 : 1, -0.35, 2.2)); break;
+      case 'clawSpin': for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2, f = V3(Math.cos(a), 0, Math.sin(a)), t = V3(-Math.sin(a), 0, Math.cos(a)); this.vis('slash', [q.x + f.x * 1.2, q.y + 1.1, q.z + f.z * 1.2, f.x, 0, f.z, t.x, -0.2, t.z, STEEL, 2.2, 0.3]); } break;
+      // ----- Black Panther: purple vibranium claws, the kinetic hex flare -----
+      case 'clawCombo': for (let i = 0; i < 3; i++) c.fx.after(i * 0.12, () => claws(VIB, i % 2 ? -1 : 1, -0.25, 1.8, 0.14)); break;
+      case 'kineticBurst': ground('sigil_hex', VIB, 9 * (0.5 + this.kinetic), { spin: 0.6, dur: 0.9 }); facing(ahead(1.2), 'sigil_hex', VIB, 2.4, { dur: 0.5 }); word('WHUMMM!', VIB, 1.2); break;
+      case 'pantherStealth': ground('sigil_hex', VIB, 4, { spin: -1, dur: 1 }); puffs(q.clone().add(V3(0, 1, 0)), SMOKE, 14, 1.4, { size: 1.2, life: 1.6 }); break;
+      // ----- Nightcrawler: blue-steel cutlasses (BAMF! is in teleport) -----
+      case 'cutlass': c.fx.after(0, () => slash(ahead(1.3), right.clone().addScaledVector(UP, -0.6), [0.55, 0.65, 1], 2.6)); c.fx.after(0.14, () => slash(ahead(1.3), right.clone().multiplyScalar(-1).addScaledVector(UP, -0.6), [0.6, 0.4, 1], 2.6)); break;
+      // ----- Wonder Woman: the golden sword arcs, the lasso's glow -----
+      case 'godkiller': { const n = this.gkN || 0; slash(ahead(1.5, -0.1), n === 2 ? UP : right.clone().multiplyScalar(n ? -1 : 1).addScaledVector(UP, -0.25), GOLD, n === 2 ? 3.2 : 2.9, 0.26); if (n === 2) { ground('ring', GOLD, 5, { spin: 0, dur: 0.5 }); word('SHHING!', GOLD, 1); } break; }
+      case 'lasso': facing(h, 'sigil_ring', GOLD, 1.1, { dur: 0.45 }); break;
+      // ----- Thor: runes in the ground where Mjolnir calls the storm down -----
+      case 'lightning': if (id === 'thunder') { const a = this.aim(70), t = a.point; sig(V3(t.x, t.y + 0.1, t.z), 'sigil_thunder', [0.55, 0.8, 1], 5, { spin: 2, dur: 0.9 }); word('KRAKA-THOOM!', [0.6, 0.85, 1], 1.2, V3(t.x, t.y + 2.5, t.z)); } break;
+      case 'godBlast': ground('sigil_thunder', [0.55, 0.8, 1], 7, { spin: 1.2, dur: 1.5 }); c.fx.after(0.6, () => word('KRAKOOOM!', [0.6, 0.85, 1], 1.5)); break;
+      case 'hammerFlight': ground('sigil_thunder', [0.55, 0.8, 1], 4, { dur: 0.7 }); break;
+      // ----- Storm: her eyes go white, the vortex beneath her -----
+      case 'chainLightning': { const E = c.eye(); this.vis('burst', [E.x, E.y + 0.05, E.z, [[1, 1, 1]], 10, 0.6, { grav: 0, drag: 4, life: 0.5 }]); facing(ahead(1), 'sigil_vortex', [0.85, 0.82, 1], 1.4, { spin: 6, dur: 0.4 }); word('KRAKKA!', [0.88, 0.85, 1], 1); break; }
+      case 'windRide': ground('sigil_vortex', [0.88, 0.9, 1], 5, { spin: 5, dur: 1 }); puffs(q.clone().add(V3(0, 0.3, 0)), [[0.85, 0.87, 0.95], [0.7, 0.72, 0.85]], 14, 3, { size: 1.2, life: 1.2, up: 1.5 }); break;
+      case 'windGust': facing(ahead(1.4), 'sigil_vortex', [0.88, 0.9, 1], 2.2, { spin: 8, dur: 0.45 }); for (let i = 0; i < 6; i++) { const P = ahead(1.5 + i * 1.5, -0.3); puffs(P, [[0.9, 0.92, 1]], 2, 2.5, { size: 1, life: 0.6, alpha: 0.4 }); } word('WHOOSH!', [0.88, 0.9, 1], 1); break;
+      case 'thunderstorm': ground('sigil_vortex', [0.75, 0.72, 1], 14, { spin: 2, dur: 2 }); word('KRAKADOOM!', [0.85, 0.82, 1], 1.4); break;
+      // ----- Doctor Strange: orange spell mandalas -----
+      case 'eldritch': facing(h, 'sigil_mystic', [1, 0.55, 0.15], 0.9, { spin: 4, dur: 0.4 }); break;
+      case 'portal': facing(ahead(2, -0.5), 'sigil_mystic', [1, 0.55, 0.15], 3.2, { spin: 3, dur: 0.9 }); break;
+      case 'levitate': ground('sigil_mystic', [1, 0.55, 0.15], 3, { spin: 1.5, dur: 1 }); break;
+      // ----- Green Lantern: the ring's emerald glow -----
+      case 'constructStrike': facing(h, 'sigil_ring', [0.2, 1, 0.35], 1.2, { dur: 0.4 }); break;
+      case 'constructGuard': case 'lanternFlight': ground('sigil_ring', [0.2, 1, 0.35], 4, { spin: 2, dur: 0.8 }); break;
+      // ----- Human Torch -----
+      case 'flameOn': word('FLAME ON!', FIRE, 1.4); ground('sigil_flame', FIRE, 4, { spin: 3, dur: 0.8 }); puffs(q.clone().add(V3(0, 1, 0)), [[0.25, 0.22, 0.2]], 8, 1.5, { size: 1, life: 1.2 }); break;
+      case 'flameNova': ground('sigil_flame', FIRE, 14, { spin: 2.5, dur: 0.8 }); word('FWOOOSH!', FIRE, 1.3); break;
+      case 'supernova': c.fx.after(0.9, () => { const Q = c.player().pos; sig(V3(Q.x, Q.y + 0.1, Q.z), 'sigil_flame', [1, 0.7, 0.2], 28, { spin: 1.5, dur: 1.2 }); word('KA-BWOOOM!', [1, 0.75, 0.2], 2); }); break;
+      case 'fireball': facing(h, 'sigil_flame', FIRE, 0.8, { spin: 6, dur: 0.3 }); break;
+      // ----- Iceman -----
+      case 'frostNova': ground('sigil_frost', ICE, 15, { spin: 0.8, dur: 1.2 }); puffs(q.clone().add(V3(0, 0.4, 0)), [[0.85, 0.94, 1], [1, 1, 1]], 22, 4, { size: 1.2, life: 1.3, up: 0.2, alpha: 0.6 }); word('KRRRSSHH!', ICE, 1.2); break;
+      case 'iceWall': { const L = q.clone().addScaledVector(V3(d.x, 0, d.z).normalize(), 4); puffs(L.add(V3(0, 1, 0)), [[0.88, 0.95, 1]], 16, 2.5, { size: 1.3, life: 1.2, alpha: 0.55, spread: 3 }); ground('sigil_frost', ICE, 3, { dur: 0.6 }); break; }
+      case 'iceSlide': ground('sigil_frost', ICE, 3, { dur: 0.7 }); break;
+      // ----- Ghost Rider: hellfire, chains and the stare -----
+      case 'chainWhip': slash(ahead(3, -0.3), right.clone().addScaledVector(UP, -0.2), HELL, 6, 0.3); puffs(ahead(2.5, -0.3), [[0.15, 0.12, 0.1]], 8, 1.5, { size: 0.9, life: 1 }); break;
+      case 'penance': { const E = c.eye(); facing(E.clone().addScaledVector(d, 0.6), 'sigil_flame', HELL, 1.2, { spin: 4, dur: 0.8 }); puffs(E, [[0.12, 0.1, 0.08]], 10, 1, { size: 0.8, life: 1.4, up: 1 }); word('LOOK INTO MY EYES', HELL, 0.9); break; }
+      case 'hellRide': ground('sigil_flame', HELL, 4, { spin: 4, dur: 0.8 }); word('VRRROOOM!', HELL, 1.2); break;
+      case 'hellfire': puffs(h, [[0.15, 0.12, 0.1]], 4, 0.8, { size: 0.6, life: 0.9 }); break;
+      // ----- Captain Marvel and the Silver Surfer: cosmic stars -----
+      case 'photon': facing(h, 'sigil_star', [1, 0.8, 0.35], 1.3, { spin: 3, dur: 0.35 }); break;
+      case 'binaryNova': ground('sigil_star', [1, 0.8, 0.35], 18, { spin: 1, dur: 1.1 }); facing(ahead(1), 'sigil_star', [1, 0.9, 0.6], 4, { dur: 0.6 }); word('BWAAOOM!', [1, 0.8, 0.35], 1.6); break;
+      case 'binaryFlight': facing(q.clone().add(V3(0, 1.1, 0)), 'sigil_star', [1, 0.8, 0.35], 3, { dur: 0.6 }); break;
+      case 'cosmicStorm': ground('sigil_star', [0.9, 0.95, 1], 16, { spin: 1, dur: 1 }); break;
+      // ----- Flash: the lightning wheel -----
+      case 'speedForce': ground('sigil_speed', [1, 0.82, 0.15], 4, { spin: 10, dur: 0.6 }); word('ZOOM!', [1, 0.82, 0.15], 1.1); break;
+      case 'timeSlow': ground('sigil_speed', [1, 0.82, 0.15], 16, { spin: 1, dur: 1.5 }); break;
+      case 'lightningThrow': facing(h, 'sigil_speed', [1, 0.82, 0.15], 1.2, { spin: 14, dur: 0.4 }); break;
+      // ----- Hulk -----
+      case 'thunderclap': word('KLAPOOM!', [0.5, 1, 0.35], 1.5); puffs(ahead(3, -0.6), [[0.6, 0.56, 0.5]], 10, 4, { size: 1.4, life: 1, spread: 1.5 }); break;
+      case 'rage': word('RRAAAGH!', [0.5, 1, 0.35], 1.5); break;
+      // ----- Captain America -----
+      case 'shieldThrow': c.fx.after(0.35, () => word('KLANG!', [0.4, 0.6, 1], 0.9)); break;
+      case 'charge': puffs(q.clone().add(V3(0, 0.3, 0)), [[0.6, 0.56, 0.5]], 8, 2, { size: 1, life: 0.9 }); break;
+      // ----- Iron Man -----
+      case 'repulsor': facing(h, 'sigil_ring', [0.6, 0.95, 1], 0.9, { dur: 0.25 }); break;
+      case 'missiles': puffs(q.clone().add(V3(0, 1.7, 0)), [[0.75, 0.75, 0.78]], 12, 1.5, { size: 1, life: 1.6, up: 1 }); break;
+      // ----- Batman -----
+      case 'smokeBomb': puffs(q.clone().add(V3(0, 0.8, 0)), [[0.2, 0.2, 0.22], [0.32, 0.32, 0.35], [0.45, 0.45, 0.48]], 30, 3.5, { size: 2, life: 2.5, grow: 2.5, spread: 1.5 }); break;
+      // ----- Ant-Man -----
+      case 'shrink': case 'grow': ground('sigil_ring', [1, 0.25, 0.2], 3, { spin: name === 'shrink' ? -6 : 6, dur: 0.6 }); break;
+      // ----- Aquaman: sea spray -----
+      case 'trident': puffs(h, [[0.8, 0.92, 1], [0.5, 0.75, 1]], 6, 2, { size: 0.6, life: 0.7, grav: 3, alpha: 0.6 }); break;
+      case 'tidalWave': for (let k = 1; k <= 8; k++) c.fx.after(k * 0.07, () => { const P = q.clone().addScaledVector(V3(d.x, 0, d.z).normalize(), k * 2).add(V3(0, 1, 0)); puffs(P, [[0.85, 0.95, 1], [0.55, 0.8, 1]], 6, 3, { size: 1.4, life: 1, grav: 2, up: 2, alpha: 0.6, spread: 3 }); }); word('SPLOOOSH!', [0.4, 0.8, 1], 1.4); break;
+      case 'seaLeap': puffs(q.clone().add(V3(0, 0.3, 0)), [[0.85, 0.95, 1]], 12, 3, { size: 1.2, life: 1, grav: 3, up: 2, alpha: 0.6 }); break;
     }
   }
   denied() { sfx('deny', { vol: 0.6 }); }
@@ -1112,12 +1210,12 @@ export class Powers {
   land() {
     const c = this.ctx, p = c.player(), q = p.pos, fall = Math.min(1.6, Math.max(0.5, -p.vel.y / 25 + 0.6));
     if (this.leapKind === 'hulk') {
-      this.vis('slam', [q.x, q.y, q.z, 1.4 * fall]); c.shake(1.2); c.fovKick(10);
+      this.vis('slam', [q.x, q.y, q.z, 1.4 * fall]); this.vis('word', [q.x, q.y + 3, q.z, 'HULK SMASH!', [0.5, 1, 0.35], 1.6]); c.shake(1.2); c.fovKick(10);
       playTone(45, 0.9, 'sawtooth', 0.25); playTone(70, 0.5, 'square', 0.12); playSound('stone', 'dig');
       breakSphere(c, q.x, q.y - 1, q.z, 3.2 * fall, id => !OPQ_SAFE.has(id));
       this.aoe(q.x, q.y + 0.5, q.z, 8 * fall, 10, 16, 'stun', 1.5);
     } else if (this.leapKind === 'amazon' || this.leapKind === 'captain') {
-      this.vis('slam', [q.x, q.y, q.z, 1]); this.vis('ring', [q.x, q.y + 0.2, q.z, this.leapKind === 'captain' ? [0.8, 0.85, 1] : [1, 0.85, 0.4], 9, 0.6]); c.shake(0.8);
+      this.vis('slam', [q.x, q.y, q.z, 1]); this.vis('sigil', [q.x, q.y + 0.08, q.z, this.leapKind === 'captain' ? 'sigil_star' : 'ring', this.leapKind === 'captain' ? [0.75, 0.85, 1] : [1, 0.82, 0.3], 9, { spin: 0.5, dur: 0.8 }]); this.vis('word', [q.x, q.y + 2.6, q.z, this.leapKind === 'captain' ? 'KRANNNG!' : 'KRA-KOOM!', this.leapKind === 'captain' ? [0.45, 0.65, 1] : [1, 0.82, 0.3], 1.3]); this.vis('ring', [q.x, q.y + 0.2, q.z, this.leapKind === 'captain' ? [0.8, 0.85, 1] : [1, 0.85, 0.4], 9, 0.6]); c.shake(0.8);
       playTone(60, 0.7, 'sawtooth', 0.2); this.aoe(q.x, q.y + 0.5, q.z, 7, 7, 16, 'stun', 2);
       breakSphere(c, q.x, q.y + 0.6, q.z, 3, SOFT); breakSphere(c, q.x, q.y - 1, q.z, 1.6, CRACK);
     } else if (this.leapKind === 'pounce') {
@@ -1622,6 +1720,7 @@ export class Powers {
     const c = this.ctx, p = c.player(), from = p.pos.clone();
     this.vis('smoke', [from.x, from.y + 1, from.z, 1]); this.vis('smoke', [to.x, to.y + 1, to.z, 1]);
     this.vis('burst', [from.x, from.y + 1, from.z, [this.color, [0.15, 0.05, 0.2]], 30, 4, { grav: 0, drag: 4, life: 0.6 }]);
+    if (this.id === 'teleporter') { this.vis('word', [from.x, from.y + 2, from.z, 'BAMF!', [0.6, 0.4, 1], 1.1]); this.vis('puffs', [from.x, from.y + 1, from.z, [[0.1, 0.06, 0.16], [0.25, 0.12, 0.4], [0.5, 0.45, 0.2]], 14, 1.6, { size: 1.1, life: 1.8 }]); this.vis('puffs', [to.x, to.y + 1, to.z, [[0.1, 0.06, 0.16], [0.25, 0.12, 0.4]], 8, 1.4, { size: 0.9, life: 1.3 }]); }
     c.ghost(); p.pos.copy(to); p.vel.set(0, 0, 0); p.maxFallY = null;
     playTone(1200, 0.12, 'sine', 0.1); playTone(300, 0.25, 'triangle', 0.08);
   }
@@ -1918,6 +2017,7 @@ export function explosionFx(fx, x, y, z, col) {
   fx.burst(x, y, z, [[0.3, 0.3, 0.3], [0.45, 0.42, 0.4]], 34, 3, { glow: false, grav: -2, drag: 2, life: 1.4 });
   fx.shell(x, y, z, [1, 0.6, 0.2], 4, 0.35, 0.5);
   fx.ring(x, y, z, [1, 0.6, 0.2], 5.5, 0.45);
+  fx.puffs(x, y, z, [[0.22, 0.2, 0.19], [0.35, 0.33, 0.31], [0.5, 0.3, 0.15]], 12, 2.5, { size: 1.6, life: 1.8, up: 1, spread: 1 });
   fx.flash = Math.max(fx.flash, 0.35);
 }
 export function slamFx(fx, x, y, z, k = 1) {
@@ -1926,8 +2026,10 @@ export function slamFx(fx, x, y, z, k = 1) {
   fx.shell(x, y, z, [1, 0.95, 0.8], 5 * k, 0.4, 0.3);
   fx.burst(x, y + 0.2, z, [[0.55, 0.45, 0.35], [0.4, 0.35, 0.3]], Math.floor(70 * k), 9 * k, { glow: false, grav: 14, drag: 1, life: 1.2, up: 3 });
   fx.burst(x, y + 0.2, z, [1, 0.9, 0.6], 25, 6, { grav: 0, drag: 3, life: 0.4 });
+  fx.puffs(x, y + 0.4, z, [[0.6, 0.55, 0.48], [0.48, 0.44, 0.4]], Math.floor(14 * k), 5 * k, { size: 1.6 * k, life: 1.6, up: 0.6, spread: 2 * k, grav: 0.3 });
 }
 export function smokeFx(fx, x, y, z, s = 1) {
+  fx.puffs(x, y, z, [[0.12, 0.1, 0.16], [0.22, 0.18, 0.3], [0.34, 0.3, 0.4]], Math.min(30, Math.floor(10 * s)), 1.8 * s, { size: 1.1 * Math.min(2, s), life: 1.6, spread: 0.6 * s });
   fx.burst(x, y, z, [[0.12, 0.1, 0.14], [0.25, 0.22, 0.28], [0.4, 0.38, 0.42]], Math.floor(50 * s), 3 * s, { glow: false, grav: -0.6, drag: 3, life: 1.6 });
   fx.burst(x, y, z, [0.5, 0.2, 0.7], 12, 2, { grav: 0, drag: 3, life: 0.5 });
 }

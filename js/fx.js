@@ -3,16 +3,20 @@
 import * as THREE from '../vendor/three.module.min.js';
 
 const MAXP = 700;
+// Effect textures rendered in Blender (models/fx_blender.py): white, so each hero tints them in their own colour.
+const TL = new THREE.TextureLoader(), FXT = {};
+export function fxTex(n) { if (!FXT[n]) { const t = TL.load(new URL('../textures/fx/' + n + '.png', import.meta.url).href); t.colorSpace = THREE.SRGBColorSpace; FXT[n] = t; } return FXT[n]; }
 
 export class FX {
   constructor(scene, world) {
     this.scene = scene; this.getWorld = world;
     // Glow particles (additive) and solid particles (normal blending).
-    this.glow = this.makePoints(0.17, THREE.AdditiveBlending);
+    this.glow = this.makePoints(0.3, THREE.AdditiveBlending); this.glow.pts.material.map = fxTex('glow'); // soft round glows, not square dots
+    this.soft = this.makeSoft(); this.sigils = []; this.words = []; this.planeGeo = new THREE.PlaneGeometry(1, 1); this.planeGeo.userData.shared = true;
     this.solid = this.makePoints(0.12, THREE.NormalBlending);
     this.webs = []; this.anims = []; this.shapes = []; this.rings = []; this.bolts = []; this.beams = []; this.projectiles = []; this.timers = [];
     this.flash = 0;
-    this.ringGeo = new THREE.RingGeometry(0.85, 1, 28).rotateX(-Math.PI / 2);
+    this.ringGeo = new THREE.PlaneGeometry(2.1, 2.1).rotateX(-Math.PI / 2); // shockwaves use the Blender ring sprite
     this.beamGeo = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
     this.sphereGeo = new THREE.IcosahedronGeometry(1, 2);
     // Vapour cone: open cone whose tip points along +Z (direction of travel).
@@ -77,6 +81,81 @@ export class FX {
       break;
     }
   }
+  // ---------- Blender-made effects (models/fx_blender.py renders textures/fx/*.png) ----------
+  // Soft smoke: big textured puffs that swell and fade (sulphur clouds, smoke bombs, dust, steam).
+  makeSoft() {
+    const N = 260, geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3));
+    geo.setAttribute('rgba', new THREE.BufferAttribute(new Float32Array(N * 4), 4));
+    geo.setAttribute('psize', new THREE.BufferAttribute(new Float32Array(N), 1));
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { map: { value: fxTex('smoke') }, scale: { value: 500 } }, transparent: true, depthWrite: false,
+      vertexShader: 'attribute vec4 rgba; attribute float psize; uniform float scale; varying vec4 vC; void main(){ vC = rgba; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = psize * scale / max(0.1, -mv.z); gl_Position = projectionMatrix * mv; }',
+      fragmentShader: 'uniform sampler2D map; varying vec4 vC; void main(){ vec4 t = texture2D(map, gl_PointCoord); gl_FragColor = vec4(vC.rgb * (0.75 + 0.25 * t.r), vC.a * t.a); }',
+    });
+    const pts = new THREE.Points(geo, mat); pts.frustumCulled = false; pts.renderOrder = 3; this.scene.add(pts);
+    return { pts, geo, list: [], N };
+  }
+  // p: {x,y,z,vx,vy,vz,life,color,grav,drag,size,grow,alpha}
+  puff(p) { const s = this.soft; p.max = p.life; p.size = p.size || 0.8; p.grow = p.grow ?? 1.6; p.alpha = p.alpha ?? 0.75; if (s.list.length >= s.N) s.list.shift(); s.list.push(p); }
+  puffs(x, y, z, cols, n, speed = 1.5, opt = {}) {
+    for (let i = 0; i < n; i++) { const a = Math.random() * Math.PI * 2, u = Math.random() * 2 - 1, sp = speed * (0.3 + Math.random() * 0.7), r = Math.sqrt(1 - u * u);
+      this.puff({ x: x + (Math.random() - 0.5) * (opt.spread || 0.3), y: y + (Math.random() - 0.5) * (opt.spread || 0.3), z: z + (Math.random() - 0.5) * (opt.spread || 0.3), vx: Math.cos(a) * r * sp, vy: u * sp * 0.6 + (opt.up || 0.4), vz: Math.sin(a) * r * sp, life: (opt.life || 1.4) * (0.7 + Math.random() * 0.6), color: Array.isArray(cols[0]) ? cols[i % cols.length] : cols, grav: opt.grav ?? -0.3, drag: opt.drag ?? 2, size: (opt.size || 0.9) * (0.7 + Math.random() * 0.6), grow: opt.grow ?? 1.8, alpha: opt.alpha ?? 0.8 }); }
+  }
+  // A glowing sigil (rune circle, snowflake, hex lattice...) that blooms open, turns and fades.
+  // opt: { n: facing normal (default up), spin: radians/s, dur, op, grow }
+  sigil(x, y, z, name, color, size = 2, opt = {}) {
+    if (this.sigils.length >= 40) { const o = this.sigils.shift(); this.scene.remove(o.m); o.m.material.dispose(); }
+    const m = new THREE.Mesh(this.planeGeo, new THREE.MeshBasicMaterial({ map: fxTex(name), color: new THREE.Color(...color), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, opacity: 0 }));
+    m.position.set(x, y, z); const n = opt.n ? new THREE.Vector3(...opt.n).normalize() : new THREE.Vector3(0, 1, 0);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n); m.renderOrder = 5; m.frustumCulled = false; this.scene.add(m);
+    this.sigils.push({ m, t: 0, dur: opt.dur || 0.8, size, spin: opt.spin ?? 1.5, op: opt.op ?? 1, grow: opt.grow ?? 1.15, rot: 0 });
+    return m;
+  }
+  // A sword or claw slash: a crescent of light swept through the air. fwd = which way it cuts, axis = the
+  // direction the blade travels across (right for a sideways cut, up for an uppercut).
+  slash(pos, fwd, axis, color, size = 2.2, dur = 0.22) {
+    const X = fwd.clone().normalize(), Y = axis.clone().addScaledVector(X, -axis.dot(X)).normalize(), Z = new THREE.Vector3().crossVectors(X, Y);
+    const m = new THREE.Mesh(this.planeGeo, new THREE.MeshBasicMaterial({ map: fxTex('slash'), color: new THREE.Color(...color), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    m.matrixAutoUpdate = true; m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Y, Z)); m.position.copy(pos); m.renderOrder = 5; m.frustumCulled = false; this.scene.add(m);
+    this.sigils.push({ m, t: 0, dur, size, spin: 0, op: 1, grow: 1.1, rot: 0, slash: Z, q0: m.quaternion.clone() });
+  }
+  // A comic-book sound effect (THWIP! SNIKT! BAMF!) that punches out at the impact and floats up.
+  word(x, y, z, text, color = [1, 0.9, 0.2], size = 1.4) {
+    if (this.words.length >= 12) { const o = this.words.shift(); this.scene.remove(o.s); o.s.material.map.dispose(); o.s.material.dispose(); }
+    const cv = document.createElement('canvas'); cv.width = 512; cv.height = 192; const g = cv.getContext('2d');
+    g.font = 'italic 900 118px Impact, "Arial Black", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.translate(256, 96); g.rotate(-0.08);
+    const c = `rgb(${color.map(v => Math.round(v * 255)).join(',')})`;
+    g.lineJoin = 'round'; g.lineWidth = 26; g.strokeStyle = '#111'; g.strokeText(text, 0, 0);
+    g.lineWidth = 10; g.strokeStyle = '#fff'; g.strokeText(text, 0, 0); g.fillStyle = c; g.fillText(text, 0, 0);
+    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false })); s.position.set(x, y, z); s.renderOrder = 9; this.scene.add(s);
+    this.words.push({ s, t: 0, dur: 0.9, size });
+  }
+  updateFxSprites(dt, camera) {
+    // soft smoke
+    const S = this.soft, pos = S.geo.attributes.position.array, col = S.geo.attributes.rgba.array, sz = S.geo.attributes.psize.array; let n = 0, live = 0;
+    if (camera) S.pts.material.uniforms.scale.value = window.innerHeight / (2 * Math.tan((camera.fov || 70) * Math.PI / 360));
+    for (let i = 0; i < S.list.length; i++) { const p = S.list[i]; p.life -= dt; if (p.life <= 0) continue; S.list[live++] = p;
+      const dr = Math.max(0, 1 - p.drag * dt); p.vx *= dr; p.vz *= dr; p.vy = p.vy * dr - p.grav * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; }
+    S.list.length = live;
+    for (const p of S.list) { const k = 1 - p.life / p.max; pos[n * 3] = p.x; pos[n * 3 + 1] = p.y; pos[n * 3 + 2] = p.z;
+      col[n * 4] = p.color[0]; col[n * 4 + 1] = p.color[1]; col[n * 4 + 2] = p.color[2]; col[n * 4 + 3] = p.alpha * Math.min(1, k * 8) * (1 - k) * (1 - k * 0.3); sz[n] = p.size * (1 + (p.grow - 1) * k); n++; }
+    S.geo.setDrawRange(0, n); S.geo.attributes.position.needsUpdate = S.geo.attributes.rgba.needsUpdate = S.geo.attributes.psize.needsUpdate = true;
+    // sigils and slashes
+    for (let i = this.sigils.length - 1; i >= 0; i--) { const g = this.sigils[i]; g.t += dt; const k = g.t / g.dur;
+      if (k >= 1) { this.scene.remove(g.m); g.m.material.dispose(); this.sigils.splice(i, 1); continue; }
+      const open = 1 - Math.pow(1 - Math.min(1, k * 4), 3), s = g.size * (0.35 + 0.65 * open) * (1 + (g.grow - 1) * k);
+      if (g.slash) { g.m.scale.set(s, s, 1); g.m.quaternion.copy(g.q0).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -0.9 * (1 - open))); g.m.material.opacity = k < 0.35 ? 1 : 1 - (k - 0.35) / 0.65; }
+      else { g.m.scale.set(s, s, 1); g.m.rotateZ(g.spin * dt); g.m.material.opacity = g.op * Math.min(1, k * 6) * (k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4); }
+    }
+    // comic words: punch in big, settle, float up and fade
+    for (let i = this.words.length - 1; i >= 0; i--) { const w = this.words[i]; w.t += dt; const k = w.t / w.dur;
+      if (k >= 1) { this.scene.remove(w.s); w.s.material.map.dispose(); w.s.material.dispose(); this.words.splice(i, 1); continue; }
+      const pop = k < 0.12 ? 0.4 + 1.0 * (k / 0.12) : 1.4 - 0.4 * Math.min(1, (k - 0.12) / 0.15); w.s.scale.set(w.size * 2.6 * pop, w.size * pop, 1);
+      w.s.position.y += dt * 0.8; w.s.material.opacity = k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3; }
+  }
   makePoints(size, blending) {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAXP * 3), 3));
@@ -104,7 +183,7 @@ export class FX {
   }
 
   ring(x, y, z, color, maxR = 4, dur = 0.5) {
-    const m = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(...color), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    const m = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ map: fxTex('ring'), color: new THREE.Color(...color), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
     m.position.set(x, y, z); this.scene.add(m);
     this.rings.push({ m, t: 0, dur, maxR });
   }
@@ -230,6 +309,7 @@ export class FX {
     return g;
   }
   update(dt) {
+    this.updateFxSprites(dt, this.camera || { fov: 75 });
     for (let i = this.webs.length - 1; i >= 0; i--) {
       const w = this.webs[i]; w.t += dt;
       if (w.t >= w.dur) { this.scene.remove(w.g); for (const l of w.lines) l.geometry.dispose(); w.mat.dispose(); this.webs.splice(i, 1); continue; }

@@ -291,6 +291,8 @@ export class Combat {
   dash(fwd, strafe) {
     if (this.rag) return this.tech();
     if (this.target && this.alive(this.target)) return this.rush();
+    // Not locked on: dashing forward (or standing still) flies you to the enemy you're looking at.
+    if (!(fwd < 0) && !strafe) { const t = this.dashTarget(); if (t && this.rushCd <= 0 && this.rush(t)) return true; }
     const ok = this.dodge(fwd || (strafe ? 0 : 1), strafe);
     if (ok) {
       const p = this.ctx.player(); this.speed0 *= 1.7; // a dash covers more ground than a dodge
@@ -301,10 +303,20 @@ export class Combat {
   }
 
   // ---------- rush: dash straight at your target and hit it ----------
-  rush() {
+  // The enemy straight ahead of where you are looking, near enough to rush.
+  dashTarget() {
+    const e = this.ctx.eye(this.e), look = this.look(this.lk);
+    for (const m of this.candidates()) {
+      const ctr = this.centre(m, this.c), dx = ctr.x - e.x, dy = ctr.y - e.y, dz = ctr.z - e.z, L = Math.hypot(dx, dy, dz) || 1;
+      if (L > RUSH_RANGE) continue;
+      if ((dx * look.x + dy * look.y + dz * look.z) / L > (L < 6 ? 0.5 : 0.82)) return m;
+    }
+    return null;
+  }
+  rush(pick) {
     const c = this.ctx, p = c.player();
     if (!c.playing() || this.rushCd > 0 || this.rushT > 0 || this.rag || p.inWater) return false;
-    const t = this.target || this.candidates()[0];
+    const t = pick || this.target || this.candidates()[0];
     if (!t || !this.alive(t)) { c.toast('Lock on (Tab) to rush a target'); return false; }
     const e = this.centre(t, this.c), L = Math.hypot(e.x - p.pos.x, e.y - p.pos.y - 0.9, e.z - p.pos.z);
     if (L > RUSH_RANGE) { c.toast('Too far to rush'); return false; }
