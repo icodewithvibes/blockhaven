@@ -126,6 +126,26 @@
   ]
  },
  {
+  "hero": "Conquest",
+  "kit": "conquest",
+  "skins": [
+   {
+    "file": "conquest-gen.png",
+    "name": "Classic"
+   }
+  ]
+ },
+ {
+  "hero": "Thragg",
+  "kit": "thragg",
+  "skins": [
+   {
+    "file": "thragg-gen.png",
+    "name": "Grand Regent"
+   }
+  ]
+ },
+ {
   "hero": "Wonder Woman",
   "kit": "amazon",
   "skins": [

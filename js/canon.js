@@ -17,6 +17,7 @@ import { ANIME_KITS } from './anime.js';
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const rnd = s => (Math.random() - 0.5) * 2 * s;
 const T = (f, d = 0.15, w = 'sine', v = 0.06) => [f, d, w, v];
+const CONQ = [1, 0.45, 0.15], THRAGG = [0.75, 0.08, 0.12];
 const HAKI = [0.7, 0.05, 0.15], HAKI_DARK = [0.08, 0.02, 0.06], OMNI = [0.95, 0.16, 0.16], INV = [1, 0.85, 0.2], SUN = [1, 0.5, 0.1];
 
 // ---------- the new techniques ----------
@@ -52,6 +53,14 @@ const CANON_AB = {
   invincibleFlurry: { name: 'Invincible Flurry', type: 'tap', cd: 2.5, icon: '🥊', desc: 'Eight wild, desperate punches in a second and a rising uppercut. Not pretty. Works.', g: { k: 'combo', n: 8, gap: 0.075, dmg: 4.5, range: 3.6, blur: true, col: INV, poses: ['jab', 'hook', 'jab', 'cross', 'hook', 'jab', 'hook', 'upper'], last: { dmg: 13, up: 15 }, word: ['RAAAAGH!', 1.2], tone: [T(260, 0.2, 'square', 0.06)] } },
   invincibleRam: { name: 'Flying Tackle', type: 'tap', cd: 3, icon: '💥', desc: 'Fly shoulder-first through a whole line of foes with a sonic boom behind you.', g: { k: 'dash', t: 0.5, speed: 54, dmg: 13, knock: 24, up: 5, through: true, boom: true, col: INV, word: ['BOOM!', 1.3], pose: ['charge', 0.5], tone: [T(70, 0.5, 'sawtooth', 0.12)], shake: 0.5 } },
   earthDrag: { name: 'Earth Drag', type: 'tap', cd: 9, icon: '🌍', desc: 'Grab the foe and fly low, dragging it through the ground and everything in the way, then throw it.', g: { k: 'custom', col: INV, sp: 'charge' } },
+  // Conquest: the old warrior who lives for the fight
+  bloodlust: { name: 'Bloodlust Combo', type: 'tap', cd: 2.5, icon: '🩸', desc: 'Six savage blows, each heavier than the last, and a skull-rattling hammer to finish.', g: { k: 'combo', n: 6, gap: 0.12, dmg: 7, range: 3.8, col: CONQ, poses: ['hook', 'upper', 'hook', 'cross', 'upper', 'hammer'], last: { dmg: 20, up: 4 }, word: ['MORE!', 1.3], tone: [T(90, 0.3, 'sawtooth', 0.1)], shake: 0.3 } },
+  crushingGrip: { name: 'Crushing Grip', type: 'tap', cd: 7, icon: '🤜', desc: 'Seize a foe and squeeze while you laugh in its face, then headbutt it away.', g: { k: 'custom', col: CONQ, sp: 'jab' } },
+  battleRage: { name: 'Battle Rage', type: 'timed', dur: 12, cd: 22, icon: '😤', desc: 'Conquest finally gets a real fight: punches nearly double and wounds close as you fight.', g: { k: 'buff', col: CONQ, punch: 1.8, regen: 1.5, run: 11, word: ['YES! FIGHT ME!', 1.3], shake: 0.5, tone: [T(60, 1, 'sawtooth', 0.15)] } },
+  // Thragg: the Grand Regent of the Viltrum Empire
+  regentBlow: { name: 'Regent\'s Blow', type: 'tap', cd: 3, icon: '👑', desc: 'Cross any distance faster than sound and end it with one punch.', g: { k: 'dash', t: 0.35, speed: 75, dmg: 28, knock: 55, up: 12, boom: true, col: THRAGG, word: ['FALL.', 1.4], pose: ['superpunch', 0.4], tone: [T(45, 0.7, 'sawtooth', 0.18)], shake: 0.8 } },
+  kneel: { name: 'Kneel Before Viltrum', type: 'tap', cd: 10, icon: '⬇', desc: 'Your presence alone drives every foe around you into the ground, stunned.', g: { k: 'custom', col: THRAGG, sp: 'stare' } },
+  planetBreaker: { name: 'Planet Breaker', type: 'tap', cd: 16, icon: '🌋', desc: 'Rise into the sky and come down fist-first. The ground caves in for a long way around.', g: { k: 'custom', col: THRAGG, sp: 'smash' } },
   // Superman
   superBlitz: { name: 'Super-Speed Blitz', type: 'tap', cd: 8, icon: '💨', desc: 'Hit six foes faster than they can see, then clap your hands: the thunderclap knocks everyone flat.', g: { k: 'custom', col: [0.4, 0.7, 1], sp: 'clap' } },
 };
@@ -84,17 +93,21 @@ Object.assign(HERO_KITS, {
   omniman: { base: 'kryptonian', name: 'Viltrumite Warlord', ab: ['flight', 'viltrumHaymaker', 'grabPummel', 'thinkMark'], passive: 'Viltrumite: nearly unbreakable and heals fast. Every third punch is a haymaker; flying flat out into a foe rams straight through it.', col: OMNI, armor: 0.55, regen: 2.5, punch: [8, 16], style: 'viltrum', trail: 'flight', aura: [OMNI, [1, 1, 1]], desc: 'Nolan Grayson, Omni-Man. A conqueror who fights like a wrecking ball: haymakers at the speed of sound, grab-and-pummel, and the sky-to-earth pile-driver.', stats: [5, 5, 5, 5, 3] },
   invincible: { base: 'kryptonian', name: 'Half-Viltrumite', ab: ['flight', 'invincibleFlurry', 'invincibleRam', 'earthDrag'], passive: 'Never stays down: heals, and the more hurt you are, the harder you hit. Every third punch is a haymaker.', col: INV, armor: 0.7, regen: 3, punch: [6, 12], style: 'viltrum', grit: true, trail: 'flight', aura: [INV, [0.2, 0.4, 1]], desc: 'Mark Grayson, Invincible. Scrappy and relentless: wild flurries, flying tackles through whole crowds, and dragging foes through the earth.', stats: [4, 5, 5, 4, 4] },
 });
+Object.assign(HERO_KITS, {
+  conquest: { base: 'kryptonian', name: 'Viltrumite Veteran', ab: ['flight', 'bloodlust', 'crushingGrip', 'battleRage'], passive: 'Revels in pain: every hit you take makes your next punches harder. Every third punch is a haymaker.', col: CONQ, armor: 0.6, regen: 3, punch: [9, 16], style: 'viltrum', revel: true, trail: 'flight', aura: [CONQ, [1, 0.9, 0.7]], desc: 'Conquest. Scarred, half-machine and grinning: he wades in with savage combos, crushes foes in his grip and only gets stronger the more he bleeds.', stats: [5, 5, 4, 5, 3] },
+  thragg: { base: 'kryptonian', name: 'Grand Regent', ab: ['flight', 'regentBlow', 'kneel', 'planetBreaker'], passive: 'The strongest Viltrumite: barely scratched by anything, heals, punches like a meteor. Every third punch is a haymaker.', col: THRAGG, armor: 0.45, regen: 2, punch: [11, 20], style: 'viltrum', trail: 'flight', aura: [THRAGG, [0.1, 0.05, 0.05]], desc: 'Thragg, Grand Regent of the Viltrum Empire. Cold, precise and overwhelming: one-punch blows across the field, a presence that forces foes to kneel, and a dive that breaks the land.', stats: [5, 5, 5, 5, 3] },
+});
 HERO_FLY.add('flight');
 
 // ---------- each hero's own way of flying ([moving, hovering]; 'kit:form' wins over 'kit') ----------
 export const CANON_FLY_POSE = {
   saiyan: ['fly_ki', 'hover_ki'], limitless: ['fly_pocket', 'hover_pocket'], ninja: ['fly_ninja', 'float'], rubber: ['fly_bound', 'hover_bound'], 'rubber:3': ['fly_cloud', 'hover_cloud'],
-  soulreaper: ['fly_sword', 'hover_sword'], ofa: ['fly_deku', 'hover_deku'], omniman: ['fly_viltrum', 'hover_viltrum'], invincible: ['fly_scrappy', 'hover_hips'],
+  soulreaper: ['fly_sword', 'hover_sword'], ofa: ['fly_deku', 'hover_deku'], omniman: ['fly_viltrum', 'hover_viltrum'], thragg: ['fly_viltrum', 'hover_viltrum'], conquest: ['fly_dual', 'hover_ki'], invincible: ['fly_scrappy', 'hover_hips'],
   shazam: ['fly_bolt', 'hover_hips'], supergirl: ['fly_streak', 'hover_hips'], cyborg: ['fly_cannon', 'hover_jet'], warmachine: ['fly_jet', 'hover_gun'], doom: ['fly_regal', 'hover_regal'],
   vision: ['fly_phase', 'hover_phase'], scarletwitch: ['fly_hex', 'hover_hex'], raven: ['fly_cloak', 'meditate'], namor: ['fly_swim', 'hover_swim'], wasp: ['fly_wings', 'hover_wings'],
 };
 // Eye glow per hero / form (heat vision lights them up whoever you are).
-const FORM_EYES = { 'limitless:1': '#8fe6ff', 'saiyan:4': '#d8e2ff', 'soulreaper:2': '#ffd21a', 'soulreaper:3': '#ffd21a', 'ninja:1': '#ffae22', 'ninja:2': '#ffd240', 'ninja:3': '#ff5a2a', 'slayer:1': '#ff6a1a', 'onepunch:1': '#ffffff' };
+const FORM_EYES = {  'limitless:1': '#8fe6ff', 'saiyan:4': '#d8e2ff', 'soulreaper:2': '#ffd21a', 'soulreaper:3': '#ffd21a', 'ninja:1': '#ffae22', 'ninja:2': '#ffd240', 'ninja:3': '#ff5a2a', 'slayer:1': '#ff6a1a', 'onepunch:1': '#ffffff' };
 
 export function installCanon(proto, H) {
   const { breakSphere, SOFT, CRACK, OPQ_SAFE, KITS } = H;
@@ -374,7 +387,8 @@ export function installCanon(proto, H) {
         if (p.onGround || p.inWater || S.t <= 0) {
           const m = S.m, at = p.pos.clone(); this.vSeq = null; this.carry = null; p.vel.set(0, 6, 0);
           if (m && !m.dead && !(m.deadT >= 0)) { m.pos.set(at.x, at.y, at.z); c.hitMob(m, 34, 4, [at.x, at.y + 3, at.z]); }
-          crater(this, at, 3.6, 12); this.vis('boom', [at.x, at.y + 1, at.z, 0, 1, 0]);
+          crater(this, at, S.big ? 5.5 : 3.6, S.big ? 22 : 12); this.vis('boom', [at.x, at.y + 1, at.z, 0, 1, 0]);
+          if (S.big) for (let k = 1; k <= 3; k++) c.fx.after(k * 0.15, () => { this.vis('ring', [at.x, at.y + 0.2, at.z, this.color, 8 + k * 5, 0.6]); for (const o of this.foes(at.x, at.y + 1, at.z, 8 + k * 5)) { c.hitMob(o, 6, 16, [at.x, at.y - 1, at.z]); if (o.vel) o.vel.y = 10; } c.shake(0.5); });
           if (c.hitstop) c.hitstop(0.12);
         }
       }
@@ -404,6 +418,45 @@ export function installCanon(proto, H) {
         });
       });
       return true;
+    },
+
+    // ===== Conquest =====
+    crushingGrip() {
+      const c = this.ctx, p = c.player(), m = foeAhead(this, 30), col = this.color;
+      if (!m) { c.toast('No foe in reach'); return false; }
+      this.flyTo(m, () => {
+        word(this, chest(m).add(V3(0, 1.5, 0)), 'HA HA HA!', 1.2, col);
+        if (!m.isBoss) this.grab(m, 1.6, {
+          at: () => { const e = c.eye(), d = c.dir(); return e.addScaledVector(V3(d.x, 0, d.z).normalize(), 1.2).add(V3(0, 0.2, 0)); },
+          tick: (t, dt) => { this.castPose = 'lift'; this.castT = 0.1; this.gripT = (this.gripT || 0) - dt; if (this.gripT <= 0) { this.gripT = 0.25; c.hitMob(m, 4, 0, [p.pos.x, p.pos.y + 1, p.pos.z]); const P = chest(m); this.vis('burst', [P.x, P.y, P.z, [col, [1, 1, 1]], 8, 2, { life: 0.3 }]); playTone(70, 0.12, 'square', 0.06); } },
+        });
+        c.fx.after(m.isBoss ? 0.2 : 1.6, () => {
+          if (m.dead || m.deadT >= 0) return;
+          this.carry = null; const d = c.dir(); this.castPose = 'sknee'; this.castT = 0.4;
+          c.hitMob(m, 16, 30, [p.pos.x - d.x, p.pos.y + 1, p.pos.z - d.z]); if (m.vel) { m.vel.x = d.x * 26; m.vel.z = d.z * 26; m.vel.y = 9; }
+          const P = chest(m); word(this, P.clone().add(V3(0, 1.3, 0)), 'CRUNCH!', 1.3, col); this.vis('ring', [P.x, P.y, P.z, col, 3, 0.3]); if (c.hitstop) c.hitstop(0.1); c.shake(0.5); playTone(50, 0.5, 'sawtooth', 0.16);
+        });
+      });
+      return true;
+    },
+
+    // ===== Thragg =====
+    kneel() {
+      const c = this.ctx, p = c.player(), q = p.pos.clone(), col = this.color, R = 14;
+      this.castPose = 'stare'; this.castT = 0.9;
+      word(this, q.clone().add(V3(0, 3.2, 0)), 'KNEEL.', 1.8, col);
+      this.vis('shell', [q.x, q.y + 1, q.z, col, R * 0.7, 0.5, 0.35]); this.vis('ring', [q.x, q.y + 0.2, q.z, col, R, 0.7]);
+      let n = 0;
+      for (const m of this.foes(q.x, q.y + 1, q.z, R)) {
+        n++; c.statusMob(m, 'stun', 3); c.hitMob(m, 12, 2, [m.pos.x, m.pos.y + 4, m.pos.z]); if (m.vel) m.vel.set(0, -30, 0);
+        const P = V3(m.pos.x, m.pos.y, m.pos.z); c.fx.after(0.12, () => { this.vis('ring', [P.x, P.y + 0.1, P.z, [0.6, 0.55, 0.5], 2.5, 0.4]); this.vis('burst', [P.x, P.y + 0.2, P.z, DIRT, 16, 3, { glow: false, grav: 8, life: 0.7, up: 2 }]); breakSphere(c, P.x, P.y - 0.5, P.z, 1.1, CRACK); });
+      }
+      c.shake(0.6); playTone(35, 1.2, 'sawtooth', 0.2); if (n) c.toast(n + ' forced to their knees.');
+    },
+    planetBreaker() {
+      const c = this.ctx, p = c.player(), col = this.color;
+      word(this, c.eye().add(V3(0, 1.4, 0)), 'PLANET BREAKER', 1.4, col);
+      this.vSeq = { ph: 'up', t: 0.6, m: null, big: true }; playTone(80, 0.8, 'sawtooth', 0.1);
     },
 
     // ===== Superman =====
@@ -457,6 +510,7 @@ export function installCanon(proto, H) {
           }
         }
       }
+      if (K.revel) { const hp = p.health ?? 20; if (this.lastHp != null && hp < this.lastHp) { this.revelK = Math.min(2, (this.revelK || 0) + (this.lastHp - hp) * 0.15); if (Math.random() < 0.4) word(this, p.pos.clone().add(V3(0, 2.8, 0)), ['IS THAT ALL?', 'HA!', 'MORE!'][(Math.random() * 3) | 0], 0.9, this.color); } this.lastHp = hp; this.revelK = Math.max(0, (this.revelK || 0) - dt * 0.05); }
       // Heat vision: how long you've held it (full power after a second) and the molten line it leaves.
       const hv = this.held.some((h, i) => h && this.kit.ab[i] === 'heatVision');
       this.hvT = hv ? (this.hvT || 0) + dt : 0;
@@ -480,6 +534,7 @@ export function installCanon(proto, H) {
           if (c.hitstop) c.hitstop(0.08); c.shake(0.35); playTone(50, 0.4, 'sawtooth', 0.14);
         }
       }
+      if (K.revel && this.revelK) r.dmg *= 1 + this.revelK;
       if (K.grit) r.dmg *= 1 + Math.max(0, (20 - (p.health ?? 20)) / 20);
       const f = this.fm; if (f && f.haki) { r.dmg *= 1.25; this.hakiHit(c.eye().addScaledVector(c.dir(), 1.5), 0.6); }
       return r;
