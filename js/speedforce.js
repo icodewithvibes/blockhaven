@@ -16,14 +16,14 @@ import * as THREE from '../vendor/three.module.min.js';
 // speed; ghost: metres between after-images; ghostCol: their tint; smear: limb motion-blur strength;
 // streaks: plain speed-line strands (Quicksilver's silver blur); w: core width in metres.
 export const SPEEDSTERS = {
-  flash:        { bolt: [1, 0.68, 0.1], hot: [1, 0.96, 0.75], alt: [1, 0.42, 0.04], streams: 3, life: 0.5, rate: 22, jag: 0.17, branch: 0.3, crawl: 40, ghost: 1.7, ghostCol: [1, 0.7, 0.2], smear: 1, streaks: 0, w: 0.05 },
-  kidflash:     { bolt: [1, 0.86, 0.2], hot: [1, 1, 0.85], alt: [1, 0.6, 0.12], streams: 3, life: 0.45, rate: 24, jag: 0.16, branch: 0.28, crawl: 36, ghost: 1.7, ghostCol: [1, 0.85, 0.3], smear: 1, streaks: 0, w: 0.045 },
-  reverseflash: { bolt: [1, 0.1, 0.04], hot: [1, 0.62, 0.5], alt: [0.55, 0, 0.02], streams: 3, life: 0.5, rate: 30, jag: 0.24, branch: 0.4, crawl: 50, ghost: 1.5, ghostCol: [1, 0.15, 0.08], smear: 1, streaks: 0, w: 0.05 },
-  zoom:         { bolt: [0.2, 0.5, 1], hot: [0.8, 0.92, 1], alt: [0.05, 0.12, 0.6], streams: 3, life: 0.55, rate: 18, jag: 0.22, branch: 0.35, crawl: 44, ghost: 1.6, ghostCol: [0.2, 0.4, 1], smear: 1, streaks: 0, w: 0.055 },
-  savitar:      { bolt: [0.55, 0.8, 1], hot: [1, 1, 1], alt: [0.25, 0.45, 1], streams: 4, life: 0.6, rate: 20, jag: 0.2, branch: 0.4, crawl: 46, ghost: 1.8, ghostCol: [0.6, 0.8, 1], smear: 0.8, streaks: 0, w: 0.06 },
-  godspeed:     { bolt: [0.92, 0.94, 1], hot: [1, 1, 1], alt: [0.7, 0.76, 0.9], streams: 3, life: 0.5, rate: 26, jag: 0.18, branch: 0.3, crawl: 40, ghost: 1.6, ghostCol: [0.9, 0.92, 1], smear: 1, streaks: 0, w: 0.05 },
+  flash:        { bolt: [1, 0.68, 0.1], hot: [1, 0.96, 0.75], alt: [1, 0.42, 0.04], streams: 3, life: 0.5, rate: 22, jag: 0.17, branch: 0.3, crawl: 40, ghost: 1.1, ghostCol: [1, 0.7, 0.2], smear: 1, streaks: 0, w: 0.085 },
+  kidflash:     { bolt: [1, 0.86, 0.2], hot: [1, 1, 0.85], alt: [1, 0.6, 0.12], streams: 3, life: 0.45, rate: 24, jag: 0.16, branch: 0.28, crawl: 36, ghost: 1.1, ghostCol: [1, 0.85, 0.3], smear: 1, streaks: 0, w: 0.08 },
+  reverseflash: { bolt: [1, 0.1, 0.04], hot: [1, 0.62, 0.5], alt: [0.55, 0, 0.02], streams: 3, life: 0.5, rate: 30, jag: 0.24, branch: 0.4, crawl: 50, ghost: 1.0, ghostCol: [1, 0.15, 0.08], smear: 1, streaks: 0, w: 0.085 },
+  zoom:         { bolt: [0.2, 0.5, 1], hot: [0.8, 0.92, 1], alt: [0.05, 0.12, 0.6], streams: 3, life: 0.55, rate: 18, jag: 0.22, branch: 0.35, crawl: 44, ghost: 1.1, ghostCol: [0.2, 0.4, 1], smear: 1, streaks: 0, w: 0.09 },
+  savitar:      { bolt: [0.55, 0.8, 1], hot: [1, 1, 1], alt: [0.25, 0.45, 1], streams: 4, life: 0.6, rate: 20, jag: 0.2, branch: 0.4, crawl: 46, ghost: 1.2, ghostCol: [0.6, 0.8, 1], smear: 0.8, streaks: 0, w: 0.1 },
+  godspeed:     { bolt: [0.92, 0.94, 1], hot: [1, 1, 1], alt: [0.7, 0.76, 0.9], streams: 3, life: 0.5, rate: 26, jag: 0.18, branch: 0.3, crawl: 40, ghost: 1.6, ghostCol: [0.9, 0.92, 1], smear: 1, streaks: 0, w: 0.085 },
   // Quicksilver has no lightning on screen: a silver-blue blur, dense after-images and long streak lines.
-  quicksilver:  { bolt: [0.75, 0.85, 1], hot: [1, 1, 1], alt: [0.55, 0.62, 0.78], streams: 0, life: 0.4, rate: 30, jag: 0.1, branch: 0, crawl: 0, ghost: 1.2, ghostCol: [0.6, 0.7, 0.9], smear: 1.4, streaks: 6, w: 0.03 },
+  quicksilver:  { bolt: [0.75, 0.85, 1], hot: [1, 1, 1], alt: [0.55, 0.62, 0.78], streams: 0, life: 0.4, rate: 30, jag: 0.1, branch: 0, crawl: 0, ghost: 0.8, ghostCol: [0.6, 0.7, 0.9], smear: 1.4, streaks: 6, w: 0.03 },
 };
 export function speedsterStyle(kind) {
   const id = kind && kind.length > 6 ? kind.slice(6) : 'flash'; // 'speed' or 'speed:<hero>'
@@ -52,7 +52,7 @@ function glowTex() {
 }
 
 // ---------- The quad batch ----------
-const MAXQ = 2400;
+const MAXQ = 3600;
 class Batch {
   constructor(scene) {
     this.scene = scene; this.n = 0; this.cam = new THREE.Vector3(0, 1e4, 0);
@@ -94,7 +94,7 @@ class Batch {
   }
   // A lightning segment: white-hot core plus a halo three and a half times as wide in the bolt colour.
   seg(ax, ay, az, bx, by, bz, w, c, hot, I) {
-    this.quad(ax, ay, az, bx, by, bz, w * 3.5, c[0] * I * 0.55, c[1] * I * 0.55, c[2] * I * 0.55);
+    this.quad(ax, ay, az, bx, by, bz, w * 4.5, c[0] * I * 0.6, c[1] * I * 0.6, c[2] * I * 0.6);
     this.quad(ax, ay, az, bx, by, bz, w, hot[0] * I, hot[1] * I, hot[2] * I);
   }
   end() {
@@ -183,6 +183,7 @@ const QP = new Float32Array(3);
 // ---------- The runner's effects ----------
 const NS = 200, SPACING = 0.35;   // trail samples: one every 35 cm of path
 const SMEAR_IDS = [7, 10, 13, 16];
+const NGHOST = 28, GHOST_LIFE = 0.5;
 const NCRAWL = 40, NSTREAK = 24, NSMEAR = 6;
 export class SpeedForce {
   constructor(scene, fx, after, opts = {}) {
@@ -197,6 +198,8 @@ export class SpeedForce {
     this.smear = new Float32Array(NSMEAR * 4 * 3); this.smearN = 0; // last frames' hand and foot positions
     this.crawlAcc = 0; this.ghostD = 0; this.stepD = 0; this.sp = 0; this.acc = 0; this.k = 0; this.stage = 0; this.lastPos = null;
     this.epoch = -1; this.crackT = 0;
+    if (after) after.n = Math.max(after.n, 28); // enough copies for a smooth line of after-images at full speed
+    this.ghosts = []; this.gi = 0; for (let i = 0; i < NGHOST; i++) this.ghosts.push({ A: new Float32Array(NA * 3), age: 9, seed: 0 });
   }
   dispose() { this.B.dispose(); }
 
@@ -234,6 +237,7 @@ export class SpeedForce {
     const B = this.B; B.begin();
     if (S.streams) this.drawTrail(B, S, height, newEp);
     if (S.streaks) this.drawStreaks(B, S, height);
+    this.ghostBolts(B, S, dt);
     if (on && this.anchorsOk) {
       this.bodyBolts(B, S, dt, k, newEp);
       if (this.crackT > 0) { this.crackT -= dt; const A = this.A; seed(hash(this.epoch, 99, 5)); for (let i = 0; i < 6; i++) { const a = [3, 4, 2, 7, 10, 13][i] * 3, L = 1.2 + rand() * 1.2; bolt(B, A[a], A[a + 1], A[a + 2], A[a] + srnd() * L, A[a + 1] + srnd() * L * 0.7, A[a + 2] + srnd() * L, 3, S.jag * 1.4, S.w, S.bolt, S.hot, 1.3, S.branch, 1); } }
@@ -246,7 +250,10 @@ export class SpeedForce {
     this.groundFx(dt, S, pos, speed, k, color);
     // After-images every few metres of path at speed.
     this.ghostD += speed * dt;
-    if (model && this.after && speed > 12 && this.ghostD > S.ghost) { this.ghostD = 0; this.after.spawn(model, S.ghostCol); }
+    if (model && this.after && speed > 12 && this.ghostD > S.ghost) {
+      this.ghostD = 0; this.after.spawn(model, S.ghostCol, GHOST_LIFE, 0.3);
+      if (this.anchorsOk && S.crawl) { const g = this.ghosts[this.gi]; this.gi = (this.gi + 1) % NGHOST; g.A.set(this.A); g.age = 0; g.seed = (Math.random() * 1e9) | 0; }
+    }
     // Local player: the view widens with speed, and breaking 30 m/s cracks the air.
     if (this.opts.local && this.opts.fovKick && k > 0) this.opts.fovKick(16 * k * k);
     const stage = this.sp > 46 ? 2 : this.sp > 30 ? 1 : 0;
@@ -271,7 +278,7 @@ export class SpeedForce {
     const A = this.A, has = this.anchorsOk;
     for (let s = 0; s < S.streams; s++) {
       seed(hash(s, 977, this.nextId >> 12)); // stable per strand
-      const ph = rand() * 6.28, ph2 = rand() * 6.28, h0 = 0.18 + 0.7 * (s + rand() * 0.6) / S.streams, amp = 0.15 + rand() * 0.3, alt = s === S.streams - 1;
+      const ph = rand() * 6.28, ph2 = rand() * 6.28, h0 = 0.18 + 0.7 * (s + rand() * 0.6) / S.streams, amp = 0.25 + rand() * 0.45, alt = s === S.streams - 1;
       const c = alt ? S.alt : S.bolt;
       let px = 0, py = 0, pz = 0, have = false, stroke = -1, strokeOn = true, strokeI = 1;
       for (let j = 0; j < n; j++) {
@@ -293,7 +300,7 @@ export class SpeedForce {
           B.seg(px, py, pz, mx, my, mz, w, c, S.hot, I); B.seg(mx, my, mz, x, y, z, w, c, S.hot, I);
           // Forks off the stroke; now and then one strikes the ground.
           if (rand() < S.branch * 0.22 && I > 0.15) {
-            const toGround = rand() < 0.3, bl = 0.4 + rand() * 0.9;
+            const toGround = rand() < 0.3, bl = 0.7 + rand() * 1.4;
             const ex = x + this.snx[i] * srnd() * bl, ey = toGround ? this.sy[i] + 0.02 : y + srnd() * bl * 0.6, ez = z + this.snz[i] * srnd() * bl;
             bolt(B, x, y, z, ex, ey, ez, 2, S.jag * 1.2, w * 0.6, c, S.hot, I * 0.7, S.branch * 0.6, 1);
             if (toGround && newEp && age < 0.5 && rand() < 0.5) this.fx.emit({ x: ex, y: ey + 0.05, z: ez, vx: srnd() * 1.5, vy: 1 + rand() * 2, vz: srnd() * 1.5, life: 0.3, color: S.hot, grav: 9, drag: 1, glow: true });
@@ -301,6 +308,23 @@ export class SpeedForce {
         }
         px = x; py = y; pz = z; have = true;
       }
+    }
+  }
+
+  // Each after-image keeps the pose it was made in and crackles with its own lightning (2 bolts along its limbs,
+  // sometimes an arc off it) that re-strikes at the flicker rate and fades with it: I = 0.85 (1 - age/life)^1.5.
+  ghostBolts(B, S, dt) {
+    for (const g of this.ghosts) {
+      if (g.age >= GHOST_LIFE) continue;
+      g.age += dt; const f = 1 - g.age / GHOST_LIFE; if (f <= 0) continue;
+      const I = 0.85 * Math.pow(f, 1.5), A = g.A;
+      seed(hash(g.seed, this.epoch, 11));
+      for (let j = 0; j < 2; j++) {
+        const ch = CHAINS[(rand() * CHAINS.length) | 0], u0 = rand() * 0.4, u1 = u0 + 0.4 + rand() * 0.6;
+        chainPt(A, ch, u0, QP); const ax = QP[0], ay = QP[1], az = QP[2]; chainPt(A, ch, Math.min(1, u1), QP);
+        bolt(B, ax, ay, az, QP[0] + srnd() * 0.15, QP[1] + srnd() * 0.15, QP[2] + srnd() * 0.15, 2, S.jag * 1.6, S.w * 0.75, j ? S.alt : S.bolt, S.hot, I, 0, 2);
+      }
+      if (rand() < 0.35) { const a = ((rand() * NA) | 0) * 3, L = 0.5 + rand() * 0.6; bolt(B, A[a], A[a + 1], A[a + 2], A[a] + srnd() * L, A[a + 1] + srnd() * L, A[a + 2] + srnd() * L, 2, S.jag * 1.4, S.w * 0.6, S.bolt, S.hot, I * 0.8, 0, 2); }
     }
   }
 
@@ -346,13 +370,13 @@ export class SpeedForce {
       let ppx = 0, ppy = 0, ppz = 0;
       for (let s = 0; s <= 4; s++) {
         chainPt(A, ch, b.u0 + (Math.min(1, b.u1) - b.u0) * s / 4, QP);
-        const x = QP[0] + srnd() * 0.13, y = QP[1] + srnd() * 0.13, z = QP[2] + srnd() * 0.13;
+        const x = QP[0] + srnd() * 0.18, y = QP[1] + srnd() * 0.18, z = QP[2] + srnd() * 0.18;
         if (s) B.seg(ppx, ppy, ppz, x, y, z, S.w * 0.9, c, S.hot, I);
         ppx = x; ppy = y; ppz = z;
       }
       // Arcs leaping off the end of it into the air behind.
       if (b.arc) {
-        const L = 0.5 + 0.6 * k;
+        const L = 0.8 + 1.0 * k;
         const ex = ppx + (bx * b.oz + -bz * b.ox) * L, ey = ppy + b.oy * L, ez = ppz + (bz * b.oz + bx * b.ox) * L;
         bolt(B, ppx, ppy, ppz, ex, ey, ez, 3, S.jag * 1.3, S.w * 0.8, c, S.hot, I * 0.9, S.branch, 1);
       }

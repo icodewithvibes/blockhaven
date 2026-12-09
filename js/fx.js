@@ -391,7 +391,8 @@ export class AfterImages {
   constructor(scene, n = 7) {
     this.scene = scene; this.pool = []; this.i = 0; this.n = n; this.timer = 0;
   }
-  spawn(model, color) {
+  // life: seconds the copy lasts (speedsters pass a longer one); peak: its brightest opacity.
+  spawn(model, color, life = 0.35, peak = 0.32) {
     let g = this.pool[this.i];
     if (!g || g.src !== model) {
       if (g) { this.scene.remove(g.root); g.mat.dispose(); }
@@ -406,7 +407,7 @@ export class AfterImages {
     const a = [], b = [];
     model.root.traverse(o => a.push(o)); g.root.traverse(o => b.push(o));
     for (let k = 0; k < a.length && k < b.length; k++) { b[k].position.copy(a[k].position); b[k].rotation.copy(a[k].rotation); b[k].scale.copy(a[k].scale); }
-    g.root.visible = true; g.life = 0.35;
+    g.root.visible = true; g.life = g.max = life; g.peak = peak;
     this.i = (this.i + 1) % this.n;
   }
   update(dt, camera) {
@@ -418,7 +419,8 @@ export class AfterImages {
       if (g.life <= 0) { g.root.visible = false; continue; }
       let near = 1;
       if (camera) near = Math.min(1, Math.max(0, (g.root.position.distanceTo(camera.position) - 1.5) / 2.5));
-      g.mat.opacity = Math.min(1, (0.35 - g.life) / 0.06) * (g.life / 0.35) * 0.32 * near;
+      const m = g.max || 0.35, f = g.life / m; // fade in over 0.06 s, then out on a smooth ease (no hard tail)
+      g.mat.opacity = Math.min(1, (m - g.life) / 0.06) * f * f * (3 - 2 * f) * (g.peak ?? 0.32) * near;
     }
   }
   disposeFor(model) {

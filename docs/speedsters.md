@@ -194,3 +194,8 @@ Outputs for animation: `p.skid` (0..1) and `p.turnRate` (rad/s).
 - A Zoom / Savitar / Godspeed hero kit: the look is ready in `SPEEDSTERS`.
 - Lightning lighting the ground (a pooled point light per runner): left out for cost.
 - A slow-motion trail mode for Flash Time (lightning frozen as solid shapes): see section 3.
+
+### After-images with their own lightning (v3)
+- Copies are spaced about 1 m apart (`ghost` 0.8 to 1.2 m), last 0.5 s, peak opacity 0.3, and fade on a smoothstep instead of a straight line, so the line of copies reads as one smooth smear. The pool holds 28.
+- Each copy keeps the body pose it was made in (an anchor snapshot) and crackles with 2 bolts along its limbs, plus a 35% chance of an arc off it. These re-strike at the flicker rate and fade with the copy: `I = 0.85 (1 − age/0.5)^1.5`.
+- Bolts are bigger: about 1.7× strip width (0.08 to 0.1), halo 4.5× the width, body-crawl reach 0.25 to 0.7 m, arcs off the body 0.7 to 2.1 m, fringe 0.8 to 1.8 m. The quad pool is 3600.
