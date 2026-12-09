@@ -367,13 +367,21 @@ function VILTRUM_SKY(w, st, c) {
   const { t, kind, stage, T } = c;
   if (kind === 'carry') { // seize you and haul you away: a coiled crouch, the grab, flying off with you, then the slam
     if (stage === 'wind') { const k = ramp(t, 0, 0.35); crouch(w, 0.3 * k); set(w, LA, 0.5, 0, 0.3, k); set(w, RA, 0.5, 0, -0.3, k); w[H] += 0.15 * k; return; }
-    if (stage === 'catch') { const k = ramp(t, 0, 0.1); set(w, LA, -1.65, 0, 0.1, k); w[EL] = mixv(w[EL], 0.2, k); set(w, RA, 0.45, 0, -0.3, k); w[TX] += 0.2 * k; return; }
+    if (stage === 'go') { // the flying lunge: body flat, the left hand open and reaching for you, the right fist cocked
+      const k = ramp(t, 0, 0.12); flyPunch(w, k, -1); set(w, LA, -PI + 0.2, 0, -0.05, k); w[EL] = mixv(w[EL], 0.25, k); set(w, RA, 0.6, 0, -0.35, k); w[ER] = mixv(w[ER], 1.6, k); return;
+    }
     if (stage === 'down') { set(w, LA, -PI + 0.3, 0, -0.1); w[EL] = 0.2; set(w, RA, -PI + 0.3, 0, 0.1); w[ER] = 0.3; w[TX] = mixv(w[TX], PI - 0.5, ramp(t, 0, 0.2)); set(w, RL, 0.1, 0, 0.04); set(w, LL, 0.2, 0, -0.04); return; }
   }
   if (kind === 'space' || kind === 'carry') { // fist locked on you, flying straight up, the other fist pulled back to pound you on the way
+    const tp = kind === 'carry' ? Math.max(0, t - 0.35) : t; // the catch gets a beat before the pounding starts
     launch(w, 1, 0); set(w, LA, -PI + 0.25, 0, -0.1); w[EL] = 0.2;
-    const beat = (t * 2.6) % 1, hit = beat < 0.3 ? ease(beat / 0.3) : 1 - ease((beat - 0.3) / 0.6);
-    set(w, RA, mixv(0.6, -2.6, hit), 0, -0.3); w[ER] = mixv(1.8, 0.2, hit); return;
+    const beat = (tp * 2.6) % 1, hit = tp <= 0 ? 0 : beat < 0.3 ? ease(beat / 0.3) : 1 - ease((beat - 0.3) / 0.6);
+    set(w, RA, mixv(0.6, -2.6, hit), 0, -0.3); w[ER] = mixv(1.8, 0.2, hit);
+    if (kind === 'carry') { // the catch: snatched out of the air and yanked in close, then he turns skyward
+      const g = 1 - ramp(t, 0.12, 0.35); set(w, LA, -1.65, 0, 0.1, g); w[EL] = mixv(w[EL], 0.6, g); w[TX] = mixv(w[TX], 1.0, g);
+      set(w, RL, 0.25, 0, 0.05, g); set(w, LL, 0.35, 0, -0.05, g); bend(w, 0.3, 0.5, w[ER], w[EL], g);
+    }
+    return;
   }
   if (stage === 'wind') { DIVE_WIND(w, t, T); return; }
   if (stage === 'up') { launch(w, ramp(t, 0, 0.15)); return; }
