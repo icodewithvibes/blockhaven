@@ -2464,7 +2464,8 @@ function frame(now, bg) {
   localModel.animate(dt, { yaw: p.yaw, pitch: p.pitch, speed: combat.dodging() ? 0 : p.speed, moveYaw: p.moveYaw, sneak: p.sneak, swinging: G.wantSwing, pose: G.riding || junk.aboard ? 'sit' : combat.pose() || emotes.pose() || powers.pose(p), prop: powers.prop(), mask: !!G.mask, stretch: powers.stretchState(), eyes: powers.eyes() });
   maskTick(dt);
   if (G.riding) localModel.anim.bodyYaw = G.riding.yaw + Math.PI;
-  localTrail.update(dt, G.state === 'playing' ? powers.trailKind(p) : null, p.pos, p.speed, myColor(), localModel);
+  { const tk = G.state === 'playing' ? powers.trailKind(p) : null; // speedsters in space: the lightning sees your real space speed
+    localTrail.update(dt, tk, p.pos, G.dim === 'space' && tk && tk.startsWith('speed') ? voyage.spd : p.speed, myColor(), localModel); }
   { const b = localModel.board; fpBoard.visible = !!b && !localModel.root.visible && G.state === 'playing';
     if (fpBoard.visible) { b.updateWorldMatrix(true, false); fpBoard.matrix.copy(b.matrixWorld); fpBoard.matrixWorldNeedsUpdate = true; } }
   afterImages.update(dt, camera);
@@ -2842,7 +2843,7 @@ const junk = new Junkship(scene, {
   jump: (dim, pos, name) => switchDim(dim, pos, { msg: `Through the portal… (${name})` }),
 });
 // Flight and the trips down to planets and back up (voyage.js); each world's wild aliens (xeno.js).
-const voyage = new Voyage({ speedMul: () => powers.id === 'surfer' && powers.isOn('surfBoard') ? 4 : 1, G: () => G, flags: () => talk.state.flags, quests: () => talk.state.quests, talkOpen: () => talk.open, aboard: () => ufos.aboard || junk.aboard, switchDim: (d, pos, o) => switchDim(d, pos, o), returnEarth: () => returnEarth(), faceToward: v => faceToward(v), lookDir: v => lookDir(v), toast, questSound, fx, tone: playTone });
+const voyage = new Voyage({ speedMul: () => powers.id === 'surfer' && powers.isOn('surfBoard') ? 4 : powers.isOn('speedForce') ? 3 : 1, G: () => G, flags: () => talk.state.flags, quests: () => talk.state.quests, talkOpen: () => talk.open, aboard: () => ufos.aboard || junk.aboard, switchDim: (d, pos, o) => switchDim(d, pos, o), returnEarth: () => returnEarth(), faceToward: v => faceToward(v), lookDir: v => lookDir(v), toast, questSound, fx, tone: playTone });
 const xenos = new Xenos(scene, { player: () => G.player, world: () => G.world, dim: () => G.dim, playing: () => G.state === 'playing', flags: () => talk.state.flags, fx, toast, tone: playTone, hurt: (n, from, knock) => hurtLocal(n, from, knock), heal: n => { const pl = G.player; if (pl.health > 0 && pl.health < 20) { pl.health = Math.min(20, pl.health + n); renderHearts(true); } }, drop: (id, n, x, y, z) => mobs.dropItem(id, n, x, y, z, true) });
 window.__bh.voyage = voyage; window.__bh.xenos = xenos; window.__bh.junk = junk;
 // Rick's portal gun (portalgun.js): green portals you can shoot and walk through; Rick and Morty's portals look the same.

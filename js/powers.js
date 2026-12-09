@@ -627,9 +627,9 @@ export class Powers {
   applyToPlayer() {
     const p = this.ctx.player(), k = this.id;
     p.runSpeed = null; p.flySpeed = null; p.waterWalk = false; p.canFly = false; p.autoStep = false; p.noFall = false; p.glide = false; p.swimBoost = false; p.climb = false;
-    if (this.isOn('speedForce')) { p.runSpeed = [12, 52]; p.waterWalk = true; p.autoStep = true; p.noFall = true; p.climb = true; } // climb: run up walls (speedkit.js sets the speed)
+    if (this.isOn('speedForce')) { p.runSpeed = [14, 90]; p.waterWalk = true; p.autoStep = true; p.noFall = true; p.climb = true; } // climb: run up walls (speedkit.js sets the speed)
     p.speedster = this.isOn('speedForce'); // momentum physics (speedforce.js speedsterMove)
-    if (p.speedster) p.flySpeed = [16, 52]; // flying as a speedster is running on air, at running speed
+    if (p.speedster) p.flySpeed = [18, 90]; // flying as a speedster is running on air, at running speed
     if (this.isOn('hellRide')) { p.runSpeed = [12, 22]; p.waterWalk = true; p.autoStep = true; p.noFall = true; }
     if (this.isOn('iceSlide')) { p.runSpeed = [8, 13]; p.noFall = true; }
     const flyAb = ['flight', 'windRide', 'jetFlight', 'hammerFlight', 'flameOn', 'binaryFlight', 'levitate', 'lanternFlight', 'surfBoard'].find(a => this.isOn(a));

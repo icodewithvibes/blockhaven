@@ -15,15 +15,18 @@ import * as THREE from '../vendor/three.module.min.js';
 // jag: bolt roughness (fraction of length); branch: chance a stroke forks; crawl: body bolts per second at full
 // speed; ghost: metres between after-images; ghostCol: their tint; smear: limb motion-blur strength;
 // streaks: plain speed-line strands (Quicksilver's silver blur); w: core width in metres.
+// tint: a third lightning colour mixed in (CW lightning is never one flat colour: gold bolts with orange-red and
+// white-hot flecks for Barry, red with orange for Thawne, blue with violet for Zoom); suit: the colour of the
+// suit's own motion-blur streaks, which smear off the body in a different colour from the lightning.
 export const SPEEDSTERS = {
-  flash:        { bolt: [1, 0.68, 0.1], hot: [1, 0.96, 0.75], alt: [1, 0.42, 0.04], streams: 3, life: 0.5, rate: 22, jag: 0.17, branch: 0.3, crawl: 40, ghost: 1.1, ghostCol: [1, 0.7, 0.2], smear: 1, streaks: 0, w: 0.085 },
-  kidflash:     { bolt: [1, 0.86, 0.2], hot: [1, 1, 0.85], alt: [1, 0.6, 0.12], streams: 3, life: 0.45, rate: 24, jag: 0.16, branch: 0.28, crawl: 36, ghost: 1.1, ghostCol: [1, 0.85, 0.3], smear: 1, streaks: 0, w: 0.08 },
-  reverseflash: { bolt: [1, 0.1, 0.04], hot: [1, 0.62, 0.5], alt: [0.55, 0, 0.02], streams: 3, life: 0.5, rate: 30, jag: 0.24, branch: 0.4, crawl: 50, ghost: 1.0, ghostCol: [1, 0.15, 0.08], smear: 1, streaks: 0, w: 0.085 },
-  zoom:         { bolt: [0.2, 0.5, 1], hot: [0.8, 0.92, 1], alt: [0.05, 0.12, 0.6], streams: 3, life: 0.55, rate: 18, jag: 0.22, branch: 0.35, crawl: 44, ghost: 1.1, ghostCol: [0.2, 0.4, 1], smear: 1, streaks: 0, w: 0.09 },
-  savitar:      { bolt: [0.55, 0.8, 1], hot: [1, 1, 1], alt: [0.25, 0.45, 1], streams: 4, life: 0.6, rate: 20, jag: 0.2, branch: 0.4, crawl: 46, ghost: 1.2, ghostCol: [0.6, 0.8, 1], smear: 0.8, streaks: 0, w: 0.1 },
-  godspeed:     { bolt: [0.92, 0.94, 1], hot: [1, 1, 1], alt: [0.7, 0.76, 0.9], streams: 3, life: 0.5, rate: 26, jag: 0.18, branch: 0.3, crawl: 40, ghost: 1.6, ghostCol: [0.9, 0.92, 1], smear: 1, streaks: 0, w: 0.085 },
+  flash:        { tint: [1, 0.22, 0.04], suit: [0.95, 0.05, 0.04], bolt: [1, 0.68, 0.1], hot: [1, 0.96, 0.75], alt: [1, 0.42, 0.04], streams: 3, life: 0.5, rate: 22, jag: 0.17, branch: 0.3, crawl: 40, ghost: 1.1, ghostCol: [1, 0.7, 0.2], smear: 1, streaks: 0, w: 0.085 },
+  kidflash:     { tint: [1, 0.35, 0.06], suit: [0.95, 0.12, 0.05], bolt: [1, 0.86, 0.2], hot: [1, 1, 0.85], alt: [1, 0.6, 0.12], streams: 3, life: 0.45, rate: 24, jag: 0.16, branch: 0.28, crawl: 36, ghost: 1.1, ghostCol: [1, 0.85, 0.3], smear: 1, streaks: 0, w: 0.08 },
+  reverseflash: { tint: [1, 0.55, 0.08], suit: [1, 0.82, 0.08], bolt: [1, 0.1, 0.04], hot: [1, 0.62, 0.5], alt: [0.55, 0, 0.02], streams: 3, life: 0.5, rate: 30, jag: 0.24, branch: 0.4, crawl: 50, ghost: 1.0, ghostCol: [1, 0.15, 0.08], smear: 1, streaks: 0, w: 0.085 },
+  zoom:         { tint: [0.55, 0.3, 1], suit: [0.12, 0.16, 0.45], bolt: [0.2, 0.5, 1], hot: [0.8, 0.92, 1], alt: [0.05, 0.12, 0.6], streams: 3, life: 0.55, rate: 18, jag: 0.22, branch: 0.35, crawl: 44, ghost: 1.1, ghostCol: [0.2, 0.4, 1], smear: 1, streaks: 0, w: 0.09 },
+  savitar:      { tint: [0.95, 0.98, 1], suit: [0.62, 0.68, 0.8], bolt: [0.55, 0.8, 1], hot: [1, 1, 1], alt: [0.25, 0.45, 1], streams: 4, life: 0.6, rate: 20, jag: 0.2, branch: 0.4, crawl: 46, ghost: 1.2, ghostCol: [0.6, 0.8, 1], smear: 0.8, streaks: 0, w: 0.1 },
+  godspeed:     { tint: [1, 0.86, 0.45], suit: [0.95, 0.85, 0.55], bolt: [0.92, 0.94, 1], hot: [1, 1, 1], alt: [0.7, 0.76, 0.9], streams: 3, life: 0.5, rate: 26, jag: 0.18, branch: 0.3, crawl: 40, ghost: 1.6, ghostCol: [0.9, 0.92, 1], smear: 1, streaks: 0, w: 0.085 },
   // Quicksilver has no lightning on screen: a silver-blue blur, dense after-images and long streak lines.
-  quicksilver:  { bolt: [0.75, 0.85, 1], hot: [1, 1, 1], alt: [0.55, 0.62, 0.78], streams: 0, life: 0.4, rate: 30, jag: 0.1, branch: 0, crawl: 0, ghost: 0.8, ghostCol: [0.6, 0.7, 0.9], smear: 1.4, streaks: 6, w: 0.03 },
+  quicksilver:  { tint: [0.8, 0.9, 1], suit: [0.35, 0.5, 0.95], bolt: [0.75, 0.85, 1], hot: [1, 1, 1], alt: [0.55, 0.62, 0.78], streams: 0, life: 0.4, rate: 30, jag: 0.1, branch: 0, crawl: 0, ghost: 0.8, ghostCol: [0.6, 0.7, 0.9], smear: 1.4, streaks: 6, w: 0.03 },
 };
 export function speedsterStyle(kind) {
   const id = kind && kind.length > 6 ? kind.slice(6) : 'flash'; // 'speed' or 'speed:<hero>'
@@ -182,7 +185,7 @@ const QP = new Float32Array(3);
 
 // ---------- The runner's effects ----------
 const NS = 200, SPACING = 0.35;   // trail samples: one every 35 cm of path
-const SMEAR_IDS = [7, 10, 13, 16];
+const SMEAR_IDS = [7, 10, 13, 16], SUIT_IDS = [0, 2, 5, 8, 7, 10, 11, 14];
 const NGHOST = 28, GHOST_LIFE = 0.5;
 const NCRAWL = 40, NSTREAK = 24, NSMEAR = 6;
 export class SpeedForce {
@@ -190,7 +193,7 @@ export class SpeedForce {
     this.fx = fx; this.after = after; this.opts = opts; this.B = new Batch(scene);
     // Trail samples (ring buffer): position, time laid down, running id, side vector.
     this.sx = new Float32Array(NS); this.sy = new Float32Array(NS); this.sz = new Float32Array(NS); this.st = new Float32Array(NS);
-    this.snx = new Float32Array(NS); this.snz = new Float32Array(NS); this.sid = new Int32Array(NS);
+    this.snx = new Float32Array(NS); this.snz = new Float32Array(NS); this.sid = new Int32Array(NS); this.sair = new Uint8Array(NS); this.air = false;
     this.head = 0; this.count = 0; this.nextId = 1; this.lx = 0; this.ly = 0; this.lz = 0; this.has = false;
     this.clock = 0; this.real = 0; this.A = new Float32Array(NA * 3); this.anchorsOk = false;
     this.crawl = []; for (let i = 0; i < NCRAWL; i++) this.crawl.push({ life: 0, max: 1, chain: 0, u0: 0, u1: 1, seed: 0, arc: 0, ox: 0, oy: 0, oz: 0, alt: false });
@@ -224,19 +227,23 @@ export class SpeedForce {
     if (fast) {
       if (!this.has || Math.hypot(pos.x - this.lx, pos.y - this.ly, pos.z - this.lz) > 12) { this.lx = pos.x; this.ly = pos.y; this.lz = pos.z; this.has = true; this.push(pos.x, pos.y, pos.z, 0, 0); }
       let dx = pos.x - this.lx, dy = pos.y - this.ly, dz = pos.z - this.lz, d = Math.hypot(dx, dy, dz);
-      if (d >= SPACING) {
-        const hl = Math.hypot(dx, dz) || 1, nx = -dz / hl, nz = dx / hl, steps = Math.min(40, Math.floor(d / SPACING));
-        for (let i = 1; i <= steps; i++) { const t = i * SPACING / d; this.push(this.lx + dx * t, this.ly + dy * t, this.lz + dz * t, nx, nz); }
-        const t = steps * SPACING / d; this.lx += dx * t; this.ly += dy * t; this.lz += dz * t;
+      const SPC = Math.max(SPACING, speed / 70); // wider spacing at space speeds so the trail still spans a good length
+      if (d >= SPC) {
+        const hl = Math.hypot(dx, dz) || 1, nx = -dz / hl, nz = dx / hl, steps = Math.min(40, Math.floor(d / SPC));
+        for (let i = 1; i <= steps; i++) { const t = i * SPC / d; this.push(this.lx + dx * t, this.ly + dy * t, this.lz + dz * t, nx, nz); }
+        const t = steps * SPC / d; this.lx += dx * t; this.ly += dy * t; this.lz += dz * t;
       }
     } else this.has = false;
     // Drop samples older than the trail's life.
     while (this.count && this.clock - this.st[(this.head - this.count + NS) % NS] > S.life) this.count--;
 
     this.anchorsOk = !!(on && model && readAnchors(model, this.A));
+    this.air = on && !!model && model.anim && model.anim.lastPose === 'airrun'; // running on air: lay a lightning road
     const B = this.B; B.begin();
     if (S.streams) this.drawTrail(B, S, height, newEp);
     if (S.streaks) this.drawStreaks(B, S, height);
+    if (S.streams) this.drawRoad(B, S, pos, newEp);
+    if (on) this.suitStreaks(B, S, pos, k);
     this.ghostBolts(B, S, dt);
     if (on && this.anchorsOk) {
       this.bodyBolts(B, S, dt, k, newEp);
@@ -265,7 +272,7 @@ export class SpeedForce {
   }
 
   push(x, y, z, nx, nz) {
-    const i = this.head; this.sx[i] = x; this.sy[i] = y; this.sz[i] = z; this.st[i] = this.clock; this.snx[i] = nx; this.snz[i] = nz; this.sid[i] = this.nextId++;
+    const i = this.head; this.sair[i] = this.air ? 1 : 0; this.sx[i] = x; this.sy[i] = y; this.sz[i] = z; this.st[i] = this.clock; this.snx[i] = nx; this.snz[i] = nz; this.sid[i] = this.nextId++;
     this.head = (i + 1) % NS; this.count = Math.min(NS, this.count + 1);
   }
 
@@ -279,7 +286,7 @@ export class SpeedForce {
     for (let s = 0; s < S.streams; s++) {
       seed(hash(s, 977, this.nextId >> 12)); // stable per strand
       const ph = rand() * 6.28, ph2 = rand() * 6.28, h0 = 0.18 + 0.7 * (s + rand() * 0.6) / S.streams, amp = 0.25 + rand() * 0.45, alt = s === S.streams - 1;
-      const c = alt ? S.alt : S.bolt;
+      const c = alt ? S.alt : s === 1 && S.streams > 2 ? S.tint : S.bolt;
       let px = 0, py = 0, pz = 0, have = false, stroke = -1, strokeOn = true, strokeI = 1;
       for (let j = 0; j < n; j++) {
         const i = (this.head - 1 - j + NS) % NS, id = this.sid[i];
@@ -307,6 +314,62 @@ export class SpeedForce {
           }
         }
         px = x; py = y; pz = z; have = true;
+      }
+    }
+  }
+
+  // Running on air (and in space): a road of lightning under the feet that the runner lays down and leaves behind.
+  // Two jagged rails 0.45 m either side of the path at foot height, a spine down the middle, zig-zag rungs every
+  // few samples, and a short pad reaching ahead of the feet. Only under samples laid while in the air, fading
+  // with the trail: I = (1 - age)^1.4.
+  drawRoad(B, S, pos, newEp) {
+    const n = this.count; if (n < 2) return;
+    const W = 0.45, lift = 0.04;
+    for (let r = 0; r < 3; r++) {
+      const off = (r - 1) * W, c = r === 1 ? S.hot : r === 0 ? S.bolt : S.tint, wm = r === 1 ? 0.55 : 0.8;
+      let px = 0, py = 0, pz = 0, have = false;
+      for (let j = 0; j < n; j++) {
+        const i = (this.head - 1 - j + NS) % NS;
+        if (!this.sair[i]) { have = false; continue; }
+        const age = Math.min(1, (this.clock - this.st[i]) / S.life), I = Math.pow(1 - age, 1.4) * 1.1;
+        seed(hash(this.sid[i], r * 13 + 5, this.epoch));
+        const x = this.sx[i] + this.snx[i] * off + srnd() * 0.07, y = this.sy[i] + lift + srnd() * 0.04, z = this.sz[i] + this.snz[i] * off + srnd() * 0.07;
+        if (have) B.seg(px, py, pz, x, y, z, S.w * wm, c, S.hot, I);
+        // Rungs: a zig-zag across the road every third sample.
+        if (r === 0 && this.sid[i] % 3 === 0) {
+          const x2 = this.sx[i] - this.snx[i] * W, z2 = this.sz[i] - this.snz[i] * W;
+          bolt(B, x, y, z, x2 + srnd() * 0.1, y, z2 + srnd() * 0.1, 2, S.jag * 0.8, S.w * 0.6, S.bolt, S.hot, I * 0.8, 0, 2);
+        }
+        px = x; py = y; pz = z; have = true;
+      }
+    }
+    // Pad ahead of the feet while on air.
+    if (this.air) {
+      const i = (this.head - 1 + NS) % NS, fx = this.snz[i], fz = -this.snx[i]; // forward = side rotated back
+      seed(hash(this.epoch, 71, 2));
+      for (let r = -1; r <= 1; r++) {
+        const ox = this.snx[i] * r * W * 0.8, oz = this.snz[i] * r * W * 0.8;
+        bolt(B, pos.x + ox, pos.y + 0.03, pos.z + oz, pos.x + ox + fx * 1.6, pos.y + 0.03, pos.z + oz + fz * 1.6, 2, S.jag * 0.8, S.w * 0.7, r ? S.bolt : S.hot, S.hot, 1.1, 0, 2);
+      }
+      if (newEp && Math.random() < 0.5) this.fx.emit({ x: pos.x + srnd() * 0.4, y: pos.y, z: pos.z + srnd() * 0.4, vx: srnd() * 2, vy: -1 - Math.random() * 2, vz: srnd() * 2, life: 0.35, color: S.hot, grav: 6, drag: 1, glow: true });
+    }
+  }
+
+  // The suit smears: soft streaks in the suit's colour (not the lightning's) pulled back from the head, shoulders,
+  // hips and hands along the path, 1 to 4 m long with speed. In CW this is the red blur Barry leaves under the gold.
+  suitStreaks(B, S, pos, k) {
+    const n = this.count; if (n < 3 || !this.anchorsOk || k < 0.15) return;
+    const A = this.A, c = S.suit, m = Math.min(n, 3 + Math.floor(10 * k));
+    const ids = SUIT_IDS;
+    for (let s = 0; s < ids.length; s++) {
+      const a = ids[s] * 3, ox = A[a] - pos.x, oy = A[a + 1] - pos.y, oz = A[a + 2] - pos.z;
+      let px = A[a], py = A[a + 1], pz = A[a + 2];
+      for (let j = 1; j < m; j++) {
+        const i = (this.head - 1 - j + NS) % NS, f = 1 - j / m, I = f * f * 0.75 * k;
+        const x = this.sx[i] + ox, y = this.sy[i] + oy, z = this.sz[i] + oz;
+        if (Math.abs(x - px) + Math.abs(z - pz) > 6) break;
+        B.quad(px, py, pz, x, y, z, 0.13 * (0.5 + f * 0.5), c[0] * I, c[1] * I, c[2] * I);
+        px = x; py = y; pz = z;
       }
     }
   }
@@ -354,7 +417,7 @@ export class SpeedForce {
       this.crawlAcc -= 1;
       let b = null; for (const o of this.crawl) if (o.life <= 0) { b = o; break; } if (!b) break;
       b.seed = (Math.random() * 1e9) | 0; b.chain = (Math.random() * CHAINS.length) | 0; b.u0 = Math.random() * 0.5; b.u1 = b.u0 + 0.3 + Math.random() * 0.5;
-      b.max = b.life = 0.1 + Math.random() * 0.16 * (1 + k); b.arc = Math.random() < 0.25 + 0.35 * k ? 1 : 0; b.alt = Math.random() < 0.3;
+      b.max = b.life = 0.1 + Math.random() * 0.16 * (1 + k); b.arc = Math.random() < 0.25 + 0.35 * k ? 1 : 0; b.alt = Math.random() < 0.3; b.tint = !b.alt && Math.random() < 0.25;
       const back = 0.5 + Math.random() * 0.6; b.ox = (Math.random() - 0.5) * 0.9; b.oy = (Math.random() - 0.5) * 0.7 - 0.1; b.oz = back;
     }
     // "Behind" = away from the motion; for a runner standing still, any side.
@@ -364,7 +427,7 @@ export class SpeedForce {
     for (const b of this.crawl) {
       if (b.life <= 0) continue;
       b.life -= dt;
-      const ch = CHAINS[b.chain], c = b.alt ? S.alt : S.bolt, I = (0.7 + 0.5 * Math.min(1, b.life / b.max * 2)) * (0.6 + 0.4 * k);
+      const ch = CHAINS[b.chain], c = b.alt ? S.alt : b.tint ? S.tint : S.bolt, I = (0.7 + 0.5 * Math.min(1, b.life / b.max * 2)) * (0.6 + 0.4 * k);
       seed(hash(b.seed, this.epoch, 3));
       // Along the chain, in 4 pieces, each lifted off the skin and jagged.
       let ppx = 0, ppy = 0, ppz = 0;
@@ -412,12 +475,14 @@ export class SpeedForce {
         o.dx = dx / l; o.dy = dy / l; o.dz = dz / l; const a = Math.random() * 6.28, r = 0.8 + Math.random() * 1.8;
         o.x = pos.x + o.dx * (2 + Math.random() * 4) + this.snx[i] * Math.cos(a) * r; o.y = pos.y + 1 + Math.sin(a) * r * 0.8; o.z = pos.z + o.dz * (2 + Math.random() * 4) + this.snz[i] * Math.cos(a) * r;
         o.len = 1.5 + k * 3 + Math.random() * 2; o.max = o.life = 0.18 + Math.random() * 0.12;
+        const r2 = Math.random(); o.c = r2 < 0.35 ? S.suit : r2 < 0.6 ? S.bolt : r2 < 0.75 ? S.tint : null; // CW streaks: suit-coloured, gold, flecks of tint
       }
     }
     for (const o of this.streak) {
       if (o.life <= 0) continue; o.life -= dt;
       const t = 1 - o.life / o.max, I = Math.sin(Math.PI * Math.min(1, t)) * 0.22;
-      B.quad(o.x, o.y, o.z, o.x - o.dx * o.len, o.y - o.dy * o.len, o.z - o.dz * o.len, 0.03, I, I, I * 1.05);
+      const cc = o.c, J = cc ? I * 1.8 : I;
+      B.quad(o.x, o.y, o.z, o.x - o.dx * o.len, o.y - o.dy * o.len, o.z - o.dz * o.len, cc ? 0.045 : 0.03, cc ? cc[0] * J : I, cc ? cc[1] * J : I, cc ? cc[2] * J : I * 1.05);
     }
   }
 
@@ -445,7 +510,7 @@ export class SpeedForce {
 // sideways acceleration the feet can take, so the turn rate is GRIP / speed (wide arcs at full tilt, sharp turns
 // slow); letting go brakes to a slide; pushing back against your motion skids to a stop first; in the air you
 // keep your momentum. Sets p.skid (0..1) and p.turnRate (rad/s) for the run animation.
-const THRUST = 115, GRIP = 230, AIR_GRIP = 26, BRAKE = 70, SKID = 110, AIR_DRAG = 0.6;
+const THRUST = 160, GRIP = 380, AIR_GRIP = 40, BRAKE = 100, SKID = 160, AIR_DRAG = 0.6;
 export function speedsterMove(p, dt, wx, wz, top) {
   const v = p.vel, ground = p.onGround, hs = Math.hypot(v.x, v.z), wl = Math.hypot(wx, wz);
   p.turnRate = 0; p.skid = 0;

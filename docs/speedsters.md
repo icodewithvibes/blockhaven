@@ -199,3 +199,10 @@ Outputs for animation: `p.skid` (0..1) and `p.turnRate` (rad/s).
 - Copies are spaced about 1 m apart (`ghost` 0.8 to 1.2 m), last 0.5 s, peak opacity 0.3, and fade on a smoothstep instead of a straight line, so the line of copies reads as one smooth smear. The pool holds 28.
 - Each copy keeps the body pose it was made in (an anchor snapshot) and crackles with 2 bolts along its limbs, plus a 35% chance of an arc off it. These re-strike at the flicker rate and fade with the copy: `I = 0.85 (1 − age/0.5)^1.5`.
 - Bolts are bigger: about 1.7× strip width (0.08 to 0.1), halo 4.5× the width, body-crawl reach 0.25 to 0.7 m, arcs off the body 0.7 to 2.1 m, fringe 0.8 to 1.8 m. The quad pool is 3600.
+
+### CW colours, suit streaks, the lightning road, and more speed (v4)
+- **Colour mix:** CW lightning is never one flat colour. Each hero has a third `tint` colour: Barry's gold with orange-red flecks, Wally's gold with orange, Thawne's red with orange, Zoom's blue with violet. One trail strand and about 25% of the body bolts use it.
+- **Suit streaks:** soft ribbons in the *suit's* colour pulled back along the path from the head, shoulders, hips and hands. They are 1 to 4 m long with speed and fade as f². Barry leaves a red blur under the gold lightning, Thawne a yellow one under the red. Speed lines are now about 35% suit-coloured, 25% bolt colour and 15% tint.
+- **Lightning road:** while running on air (the `airrun` pose, including in space), each trail sample is tagged as airborne. Under those samples go two jagged rails 0.45 m either side at foot height, a white-hot spine, zig-zag rungs every third sample, and a 1.6 m pad reaching ahead of the feet, with sparks dripping off. It fades as (1 − age)^1.4.
+- **Speed:** 90 m/s on the ground and in the air (`runSpeed [14, 90]`, `flySpeed [18, 90]`). Physics: thrust 160, grip 380 (4.2 rad/s at 90), air grip 40, brake 100, skid 160. In space Speed Force triples the voyage speed: cruise 210 m/s, boost 900 m/s. The lightning gets the real space speed (`voyage.spd`), and trail spacing widens to speed / 70 so the trail still spans a good length.
+
