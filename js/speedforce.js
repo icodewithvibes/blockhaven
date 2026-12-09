@@ -510,32 +510,40 @@ export class SpeedForce {
 // sideways acceleration the feet can take, so the turn rate is GRIP / speed (wide arcs at full tilt, sharp turns
 // slow); letting go brakes to a slide; pushing back against your motion skids to a stop first; in the air you
 // keep your momentum. Sets p.skid (0..1) and p.turnRate (rad/s) for the run animation.
-const THRUST = 160, GRIP = 380, AIR_GRIP = 40, BRAKE = 100, SKID = 160, AIR_DRAG = 0.6;
+const THRUST = 160, GRIP = 380, AIR_GRIP = 40, BRAKE = 230, SKID = 320, AIR_DRAG = 0.6, AIR_BRAKE = 30;
+// Control assist: the Flash is fast but in full control every instant. Turns never get slower than MIN_TURN rad/s
+// however fast you go (9 on the ground, 5 in the air), letting go stops you in about 0.4 s from 90 m/s, a reversal
+// plants and flips you in about 0.3 s, and holding sneak drops to PRECISE m/s for fine moves (lining up a grab,
+// threading a doorway) while the lightning stays on.
+const MIN_TURN = 9, MIN_TURN_AIR = 5, PRECISE = 16, AIR_THRUST = 40;
 export function speedsterMove(p, dt, wx, wz, top) {
   const v = p.vel, ground = p.onGround, hs = Math.hypot(v.x, v.z), wl = Math.hypot(wx, wz);
   p.turnRate = 0; p.skid = 0;
+  if (ground) p.wasInput = false;
   if (wl < 0.05) {
-    const dec = ground ? BRAKE : AIR_DRAG, ns = Math.max(0, hs - dec * dt);
+    const dec = ground ? BRAKE : p.wasInput ? AIR_BRAKE : AIR_DRAG, ns = Math.max(0, hs - dec * dt);
     if (hs > 1e-4) { v.x *= ns / hs; v.z *= ns / hs; }
     if (ground && hs > 8) p.skid = Math.min(1, hs / 20);
     return;
   }
-  const want = top * Math.min(1, wl), dx = wx / wl, dz = wz / wl;
-  if (hs < 1) { const a = (ground ? THRUST : 12) * dt; v.x += dx * a; v.z += dz * a; return; }
+  p.wasInput = true; // (a jump with no input keeps its momentum; letting go mid-air after steering slows you)
+  const want = (p.sneak ? Math.min(top, PRECISE) : top) * Math.min(1, wl), dx = wx / wl, dz = wz / wl;
+  if (hs < 1) { const a = (ground ? THRUST : AIR_THRUST) * dt; v.x += dx * a; v.z += dz * a; return; }
   let cx = v.x / hs, cz = v.z / hs;
   const ang = Math.atan2(cx * dz - cz * dx, cx * dx + cz * dz);
   let ns = hs;
   if (ground && Math.abs(ang) > 2.2 && hs > 9) { // reversing at speed: plant the feet and skid
     ns = Math.max(0, hs - SKID * dt); p.skid = 1;
   } else {
-    const w = (ground ? GRIP : AIR_GRIP) / Math.max(hs, 4), rot = Math.max(-w * dt, Math.min(w * dt, ang));
+    const w = Math.max(ground ? MIN_TURN : MIN_TURN_AIR, (ground ? GRIP : AIR_GRIP) / Math.max(hs, 4)), rot = Math.max(-w * dt, Math.min(w * dt, ang));
     const c = Math.cos(rot), s = Math.sin(rot), nx = cx * c - cz * s, nz = cx * s + cz * c; cx = nx; cz = nz;
     p.turnRate = rot / Math.max(dt, 1e-3);
     if (ground) {
       if (ns < want) ns = Math.min(want, ns + (THRUST * (1 - ns / (top * 1.08)) + 6) * dt);
       else ns = Math.max(want, ns - 30 * dt);
-      ns *= 1 - Math.min(0.5, Math.abs(rot) * 0.12); // carving sheds a little speed
-    } else if (ns < want) ns = Math.min(want, ns + 8 * dt);
+      ns *= 1 - Math.min(0.3, Math.abs(rot) * 0.05); // carving sheds a little speed
+    } else if (ns < want) ns = Math.min(want, ns + AIR_THRUST * dt);
+    else if (p.sneak) ns = Math.max(want, ns - AIR_BRAKE * dt);
   }
   v.x = cx * ns; v.z = cz * ns;
 }

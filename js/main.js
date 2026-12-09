@@ -998,6 +998,7 @@ function updateInteraction(dt) {
     G.placeCD = 0.25;
     const s = G.inv.selected(), id = s ? s.id : 0;
     if (mobFirst && mh.mob.info.npc) { talkTo(mh.mob); G.placeCD = 0.5; return; }
+    if (powers.flashGrabUse && powers.flashGrabUse(mobFirst ? mh.mob : null)) { G.placeCD = 0.3; return; } // speedster: grab / throw in Flash Time
     if (id === IT.PORTAL_GUN) { pgun.fire(G.player.sneak); G.placeCD = 0.45; swing(); return; }
     if (hit && !mobFirst && hit.id === B.CRAFTING_TABLE) { openInventory(3); G.placeCD = 0.4; return; }
     if (hit && !mobFirst && hit.id === B.FURNACE) { openInventory(3, 'furnace'); G.placeCD = 0.4; return; }

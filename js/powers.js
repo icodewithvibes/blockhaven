@@ -29,6 +29,7 @@ import { Clones } from './clones.js';
 import { installCanon, CANON_FLY_POSE } from './canon.js';
 import { installSurfer, SurfStreak, flyBoard } from './surfkit.js';
 import { installSpeedster } from './speedkit.js';
+import { installSpeedGrab } from './speedgrab.js';
 import { installSpider } from './spiderkit.js';
 import { SpeedForce } from './speedforce.js';
 import { ANIME_AB, ANIME_KITS, ANIME_SHAPES, ANIME_ORIENT, ANIME_SPIN, ANIME_TOGGLE, ANIME_HOLD_POSE, ANIME_FLY_POSE, animeTrail, animeAura, installAnime } from './anime.js';
@@ -619,7 +620,7 @@ export class Powers {
     p.flying = false; p.phase = false; p.climb = false; p.ballistic = false; p.sizeMul = 1; this.ctx.setModelScale(1);
     this.clearXray();
     if (this.kitBase) { this.kit = this.kitBase; this.kitBase = null; }
-    this.stretches = null; this.carry = null; this.vSeq = null; if (this.toonOn) { p.gravMul = 1; this.toonOn = false; }
+    this.stretches = null; this.carry = null; this.grabbed = null; this.vSeq = null; if (this.toonOn) { p.gravMul = 1; this.toonOn = false; }
     this.gdash = null; this.stormG = null; this.decoys = null; this.stealthCrit = false; if (this.clones) this.clones.clear(this.ctx);
   }
   get color() { return this.ctx.color(); }
@@ -836,6 +837,7 @@ export class Powers {
     const c = this.ctx, p = c.player();
     this.input = input;
     this.speedTick(dt);
+    this.grabTick(dt); // speedgrab.js: carry and throw foes in Flash Time
     for (let i = 0; i < 4; i++) {
       const was = this.cds[i];
       this.cds[i] = Math.max(0, this.cds[i] - dt);
@@ -1991,6 +1993,7 @@ installAnime(Powers.prototype, { breakSphere, SOFT, CRACK, OPQ_SAFE, playTone, p
 installCanon(Powers.prototype, { breakSphere, SOFT, CRACK, OPQ_SAFE, KITS });
 installSurfer(Powers.prototype, { breakSphere, SOFT });
 installSpeedster(Powers.prototype);
+installSpeedGrab(Powers.prototype);
 installSpider(Powers.prototype); // web-swinging, zip, perch, wall runs (docs/spiderman.md)
 
 installHeroes(Powers);

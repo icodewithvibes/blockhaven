@@ -206,3 +206,19 @@ Outputs for animation: `p.skid` (0..1) and `p.turnRate` (rad/s).
 - **Lightning road:** while running on air (the `airrun` pose, including in space), each trail sample is tagged as airborne. Under those samples go two jagged rails 0.45 m either side at foot height, a white-hot spine, zig-zag rungs every third sample, and a 1.6 m pad reaching ahead of the feet, with sparks dripping off. It fades as (1 − age)^1.4.
 - **Speed:** 90 m/s on the ground and in the air (`runSpeed [14, 90]`, `flySpeed [18, 90]`). Physics: thrust 160, grip 380 (4.2 rad/s at 90), air grip 40, brake 100, skid 160. In space Speed Force triples the voyage speed: cruise 210 m/s, boost 900 m/s. The lightning gets the real space speed (`voyage.spd`), and trail spacing widens to speed / 70 so the trail still spans a good length.
 
+### 10. Control assist, and grab and throw in Flash Time (v5)
+**Control assist** (`speedsterMove`): fast, but in full control every instant.
+- Turns are never slower than 9 rad/s on the ground and 5 rad/s in the air, at any speed. A 90° turn at 90 m/s takes 0.25 s and keeps 88 m/s. Carving costs at most 30% of speed.
+- Letting go stops you in 0.4 s from 90 m/s (brake 230). Pushing back plants and reverses you in 0.3 s (skid 320). In the air, letting go after steering brakes at 30 m/s²; a jump with no input keeps its momentum.
+- Precise mode: hold sneak to drop to 16 m/s for fine moves (lining up a grab, doorways). The lightning stays on.
+- Measured with a node test of `speedsterMove`: 0 → 89 m/s in 1.3 s.
+
+**Grab and throw** (`js/speedgrab.js`, installed on Powers like speedkit.js).
+- In Flash Time, use (right-click) on a foe, or near one within 3.5 m in front of you, to grab it. Players, bosses and NPCs can't be grabbed.
+- It rides 0.9 m in front of your hand, stunned and limp, wherever you go, including up into the sky running on air.
+- Use again to throw it along your aim at 46 m/s plus 0.8× your own velocity, with a little loft on flat throws.
+- The flight is real ballistics (gravity 22) on the world's clock (`fx.worldScale`). In Flash Time it hangs about where you let go (measured 1.3 m of drift in 1 s); when time returns it flies at full speed, tumbling the whole way (`tumbleT`, the mobs' ragdoll tumble).
+- Foes it passes through are bowled over (`0.35 × speed` damage).
+- On hitting a block: `4 + 0.55 × speed` damage, dust, a shock ring and a shake. It bounces off with the struck axis reversed at 30% and the rest at 45%. Measured: thrown from about 19 m up, it flew 36 m and took 32 damage on landing.
+- An impact during Flash Time goes through the stacked-hit system like any blow.
+
