@@ -32,6 +32,9 @@ export class Flash {
     this.story = new STORY(this); this.vox = new VoxProps(this.root); this.dir = new Director(); this.cineDir = null; this.focus = null;
     this.buildUI();
     window.addEventListener('keydown', e => this.onKey(e), true);
+    // in a cutscene, Enter / a click / a tap shows the next line sooner (Esc still skips the whole scene)
+    const adv = e => { if (this.inScene && this.here() && (e.type !== 'keydown' || e.code === 'Enter' || e.code === 'KeyE')) this.cineAdv = true; };
+    window.addEventListener('keydown', adv, true); window.addEventListener('pointerdown', adv, true);
     window.addEventListener('mousedown', e => this.onMouse(e), true);
     window.addEventListener('wheel', e => { if (this.dlg && this.dlg.choices) { this.dlg.sel = (this.dlg.sel + (e.deltaY > 0 ? 1 : -1) + this.dlg.choices.length) % this.dlg.choices.length; this.drawChoices(); } }, true);
   }
@@ -181,22 +184,32 @@ export class Flash {
 #flUI .case .ok { color: #7fe07f; } #flUI .case .no { color: rgba(255,255,255,.4); }
 #flUI .meter { position: absolute; left: 50%; bottom: 120px; transform: translateX(-50%); font: 900 28px system-ui; color: #ffcf33; text-shadow: 0 2px 0 #000, 0 0 16px #e0281e; display: none; }
 #flUI .meter small { display: block; font: 700 12px system-ui; color: #fff; text-align: center; letter-spacing: .15em; }
-#flUI.cine > :not(.dlg), #flUI.talk > .obj, #flUI.talk > .tip { visibility: hidden !important; }
+#flUI .nav { position: absolute; left: 0; top: 0; transform: translate(-50%, -100%); display: none; text-align: center; white-space: nowrap; }
+#flUI .nav .ar { display: block; margin: 0 auto; width: 0; height: 0; border-left: 9px solid transparent; border-right: 9px solid transparent; border-top: 14px solid #ffcf33; filter: drop-shadow(0 1px 1px #000) drop-shadow(0 0 4px #e0281e); }
+#flUI .nav.off .ar { border-top: 0; border-bottom: 16px solid #ffcf33; }
+#flUI .nav b { display: block; font: 800 12px system-ui; color: #fff; text-shadow: 0 1px 0 #000, 0 0 4px #000; letter-spacing: .04em; }
+#flUI .nav span { display: block; font: 700 11px system-ui; color: #ffd966; text-shadow: 0 1px 0 #000; }
+#flUI .newobj { position: absolute; left: 50%; top: 25%; transform: translateX(-50%) scale(.96); text-align: center; opacity: 0; transition: opacity .35s, transform .35s; pointer-events: none; max-width: 86vw; }
+#flUI .newobj.on { opacity: 1; transform: translateX(-50%) scale(1); }
+#flUI .newobj small { display: block; font: 800 12px system-ui; letter-spacing: .3em; color: #ffcf33; text-shadow: 0 1px 0 #000; }
+#flUI .newobj div { margin-top: 6px; padding: 8px 18px; border-radius: 8px; background: rgba(10,10,14,.7); border: 1px solid rgba(255,207,51,.5); font: 700 clamp(15px, 2.2vw, 20px)/1.3 system-ui; color: #fff; }
+#flUI.cine > :not(.dlg), #flUI.talk > .obj, #flUI.talk > .tip, #flUI.talk > .nav, #flUI.talk > .newobj { visibility: hidden !important; }
 #hud.flDlg > :not(#bubbles) { visibility: hidden !important; }
 @media (max-width: 700px) { #flUI .dlg img { width: 56px; height: 56px; } #flUI .case { display: none !important; } }`;
     document.head.appendChild(css);
     const el = this.ui = document.createElement('div'); el.id = 'flUI';
     el.innerHTML = `<div class="obj"><div class="ch"></div><div class="tx"></div><div class="ds"></div></div><div class="tip"></div>
+<div class="nav"><b></b><span></span><i class="ar"></i></div><div class="newobj"><small>NEW OBJECTIVE</small><div></div></div>
 <div class="boss"><div class="n"></div><div class="bar"><i></i></div><div class="hint"></div></div><div class="case"></div><div class="meter"></div>
 <div class="dlg"><div class="box"><img alt=""><div style="flex:1;min-width:0"><div class="who"></div><div class="txt"></div><div class="ch"></div></div><div class="next">▸ Space</div></div></div>`;
     document.body.appendChild(el);
     const q = s => el.querySelector(s);
-    this.el = { obj: q('.obj'), ch: q('.obj .ch'), tx: q('.obj .tx'), ds: q('.obj .ds'), tip: q('.tip'), boss: q('.boss'), bossN: q('.boss .n'), bossBar: q('.boss .bar i'), bossHint: q('.boss .hint'),
+    this.el = { obj: q('.obj'), ch: q('.obj .ch'), tx: q('.obj .tx'), ds: q('.obj .ds'), tip: q('.tip'), nav: q('.nav'), navB: q('.nav b'), navD: q('.nav span'), newobj: q('.newobj'), newobjT: q('.newobj div'), boss: q('.boss'), bossN: q('.boss .n'), bossBar: q('.boss .bar i'), bossHint: q('.boss .hint'),
       case: q('.case'), meter: q('.meter'), dlg: q('.dlg'), img: q('.dlg img'), who: q('.dlg .who'), txt: q('.dlg .txt'), choices: q('.dlg .ch'), next: q('.dlg .next') };
     this.el.dlg.addEventListener('click', e => { const d = e.target.closest('.ch div'); if (d && this.dlg && this.dlg.choices) { this.dlg.sel = +d.dataset.i; this.advance(); } else this.advance(); });
     this.el.tip.addEventListener('click', () => this.key());
   }
-  setObjective(ch, tx) { this.obj = tx ? { ch, tx } : null; this.el.ch.textContent = ch || ''; this.el.tx.textContent = tx || ''; this.el.obj.classList.toggle('on', !!tx); }
+  setObjective(ch, tx) { if (tx && (!this.obj || this.obj.tx !== tx)) this.objNew = { tx, t: 0 }; this.obj = tx ? { ch, tx } : null; this.el.ch.textContent = ch || ''; this.el.tx.textContent = tx || ''; this.el.obj.classList.toggle('on', !!tx); }
   // ---- the dialogue: say() types a line and waits; ask() offers choices and returns the index picked ----
   say(who, text, opt = {}) { return this.open(who, text, null, opt); }
   ask(who, text, choices, opt = {}) { return this.open(who, text, choices, opt); }
@@ -457,7 +470,7 @@ export class Flash {
     cs.shot = null; this.cineDir = null;
     this.cineDrive = () => { const s = sample(S.cam, fr()); cs.pos.copy(toW(s[0], s[1], s[2])); cs.look.copy(toW(s[3], s[4], s[5])); this.fovOverride = s[6]; };
     this.cineDrive();
-    try { await cs.hold(dur); } finally { this.cineDrive = null; this.fovOverride = 0; for (const a of Object.values(cast)) if (a) a.track = null; }
+    try { await (cs.rawHold || cs.hold).call(cs, dur); } finally { this.cineDrive = null; this.fovOverride = 0; for (const a of Object.values(cast)) if (a) a.track = null; }
   }
   // Play a whole scene: letterbox, the scene's own actors, the player's model hidden; skippable. Once per save.
   scene_(id, script, opt = {}) {
@@ -468,9 +481,16 @@ export class Flash {
         this.ctx.hold(true); this.inScene = true; this.dir.reset(); this.cineDir = null;
         // every subtitle line is spoken by someone on set: their mouth moves, and the director frames them;
         // a camera move of the scene's own takes over again
-        const L0 = cs.line, C0 = cs.cut, M0 = cs.move, F = this;
-        this.csRestore = () => { cs.line = L0; cs.cut = C0; cs.move = M0; };
-        cs.line = function (who, text, color) { L0.call(this, who, text, color); if (text) F.cineLine(who, text); };
+        const L0 = cs.line, C0 = cs.cut, M0 = cs.move, H1 = cs.hold, F = this;
+        this.csRestore = () => { cs.line = L0; cs.cut = C0; cs.move = M0; cs.hold = H1; delete cs.rawHold; }; cs.rawHold = H1; // (a baked shot runs its own length)
+        cs.line = function (who, text, color) { L0.call(this, who, text, color); F.lineNeed = text ? 1.1 + text.length / 16 : 0; F.lineAt = performance.now(); F.cineAdv = false; if (text) F.cineLine(who, text); };
+        // a line stays up long enough to read (about 16 characters a second), and Enter, a click or a tap moves on
+        const H0 = cs.hold; cs.hold = async function (sec) {
+          const need = F.lineNeed || 0; F.lineNeed = 0; if (!need) return H0.call(this, sec);
+          const t0 = performance.now(), end = Math.max(t0 + sec * 1000, F.lineAt + need * 1000); F.cineAdv = false; // (counted from when the line appeared)
+          while (performance.now() < end) { if (this.skipped) throw new Error('skip'); if (F.cineAdv && performance.now() - t0 > 600) break; await new Promise(r => setTimeout(r, 40)); }
+          F.cineAdv = false;
+        };
         cs.cut = function (...a) { F.cineDir = null; F.fovOverride = 0; return C0.apply(this, a); };
         cs.move = function (...a) { F.cineDir = null; F.fovOverride = 0; return M0.apply(this, a); };
       },
@@ -530,9 +550,29 @@ export class Flash {
     }
     if (tip !== this.tipText) { this.tipText = tip; this.el.tip.innerHTML = tip; this.el.tip.style.display = tip ? 'block' : 'none'; }
     // the objective's distance
-    const g = this.story.goal();
-    if (g && this.obj) { const p = this.ctx.player(), d = Math.hypot(g[0] - p.pos.x, g[1] - p.pos.z); this.el.ds.textContent = d > 6 ? `${Math.round(d)} m` : ''; } else this.el.ds.textContent = '';
-    this.updateBeacon(g, dt);
+    const g = this.story.goal(), mk = this.obj && this.story.marker();
+    this.updateNav(mk, dt);
+    this.updateBeacon(mk ? [mk.x, mk.z, mk.y - 2] : g, dt);
+  }
+  // The objective on screen: a marker over the place (or person, clue, villain) with its name and distance, or,
+  // when it's off screen or behind you, an arrow at the edge of the screen pointing the way. A new objective
+  // also shows big in the middle of the screen for a few seconds.
+  updateNav(mk, dt) {
+    const el = this.el, busy = this.dlg || this.ctx.cine() || !this.ctx.playing();
+    if (this.objNew && !busy) { const o = this.objNew; if (!o.t) { el.newobjT.textContent = o.tx; el.newobj.classList.add('on'); } o.t += dt; if (o.t > 4) { el.newobj.classList.remove('on'); this.objNew = null; } }
+    const p = this.ctx.player(), cam = this.cam;
+    const d = mk ? Math.hypot(mk.x - p.pos.x, mk.z - p.pos.z) : 0;
+    el.ds.textContent = mk ? `${mk.label}${d > 4 ? ' · ' + Math.round(d) + ' m' : ' · here'}` : '';
+    if (!mk || !cam || d < 2.5 || busy) { el.nav.style.display = 'none'; return; }
+    const v = V3(mk.x, mk.y, mk.z).project(cam); let x = v.x, y = v.y; const behind = v.z > 1;
+    if (behind) { x = -x; y = -y; if (Math.abs(y) < 0.2) y = -0.6; }
+    const on = !behind && Math.abs(x) < 0.92 && Math.abs(y) < 0.86;
+    if (!on) { const k = Math.max(Math.abs(x) / 0.88, y > 0 ? y / 0.55 : -y / 0.7); x /= k; y /= k; } // (kept clear of the panels at the top)
+    el.nav.style.display = 'block'; el.nav.classList.toggle('off', !on);
+    el.navB.textContent = mk.label; el.navD.textContent = `${Math.round(d)} m`;
+    const W = innerWidth, H = innerHeight;
+    el.nav.style.left = ((x + 1) / 2 * W) + 'px'; el.nav.style.top = ((1 - y) / 2 * H + (on ? 0 : 30)) + 'px';
+    el.nav.querySelector('.ar').style.transform = on ? '' : `rotate(${Math.atan2(x, y)}rad)`;
   }
   // A soft column of light over the objective, visible across the city.
   updateBeacon(g, dt) {
@@ -546,7 +586,7 @@ export class Flash {
   }
   // After the cutscene runner: the Blender shot's lens, the dialogue camera, the clue close-up.
   camera(cam) {
-    if (!this.here()) return;
+    if (!this.here()) return; this.cam = cam;
     if (this.cineDrive && this.ctx.cine()) { this.cineDrive(); this.ctx.cutscene.camera(cam); }
     if (this.cineDir && this.ctx.cine() && !this.cineDrive) { // a cutscene line, framed by the director
       const o = this.cineFrame(cam); if (o) { const cs = this.ctx.cutscene; cs.shot = null; cs.pos.copy(o.pos); cs.look.copy(o.look); this.fovOverride = o.fov; cs.camera(cam); cam.fov = o.fov; cam.updateProjectionMatrix(); return; }

@@ -47,6 +47,12 @@ moves like the hero does.
 - Barry turns to face whoever he's talking to and looks up at them.
 - You can't walk while talking; the game HUD hides. A conversation started in one chapter is dropped if the chapter changes.
 
+## Objectives
+- Top left: the chapter, the objective, and where it is (`Joe West · 48 m`).
+- A marker floats over the target (a person, the next clue, a gate, a villain or a place) with its name and distance;
+  when it's off screen or behind you, an arrow at the edge of the screen points the way (`story.marker()`).
+- A new objective also shows big in the middle of the screen for 4 s. The light column stands over the target too.
+
 ## Investigations
 - Clues are real objects with a marker (`F.clue(id, x, y, z, label, lines)`); `H` moves the camera in close and Barry reads them.
 - The case file (top right) fills in as you find them. With all three, Barry has to work out the answer: wrong picks get a nudge, not a fail.
@@ -138,6 +144,9 @@ At the lightning strike the `speedster` kit and the Flash skin are set as your h
   over-the-shoulder for dialogue, slow push-ins on emotional beats, a dolly zoom on the lightning strike.
 - Every subtitle line (`cs.line`) is spoken by the person on set with that name: their mouth moves, and unless a
   baked Blender shot is playing, the shot director frames them (a scene's own `cs.cut`/`cs.move` takes over again).
+- Pacing: a subtitle stays up at least 1.1 s + 1 s per 16 characters (counted from when it appears), so every line
+  can be read; Enter, E, a click or a tap moves on to the next line sooner. Esc (or Space twice) skips the scene.
+  A baked Blender shot always runs its own length.
 - Letterbox bars on, HUD off, subtitles with the speaker's colour.
 - Skippable (Esc, or Space twice), and each plays once per save (`flags.fl.seen[id]`).
 

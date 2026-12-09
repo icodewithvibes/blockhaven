@@ -57,6 +57,32 @@ export class STORY {
   get stage() { return this.st.stage; }
   goal() { if (!this.F.here()) return null; const s = STAGES[Math.min(this.stage, STAGES.length - 1)]; if (this.stage === 8) { const g = GATES[this.st.gates || 0]; return g ? [g[0], g[1]] : null; } return s[2]; }
   kid() { return this.stage <= 2; }
+  // Where the objective is right now, for the on-screen marker: a person, the next clue, a villain, or a place.
+  marker() {
+    const F = this.F, n = this.stage; if (!F.here()) return null;
+    const who = (id, label) => { const a = F.actors.get(id); return a ? { x: a.pos.x, z: a.pos.z, y: a.pos.y + 2.2 * (a.scale || 1), label } : null; };
+    const at = (s, label, y) => ({ x: s[0], z: s[1], y: (y ?? s[2] ?? F.groundY(s[0], s[1], GY + 3)) + 2, label });
+    const foe = (kinds, label) => { const m = F.foes.find(f => kinds.includes(f.kind) && f.deadT < 0); return m ? { x: m.pos.x, z: m.pos.z, y: m.pos.y + 2.4, label: label || m.name } : null; };
+    switch (n) {
+      case 0: return at(S.shedIn, 'The old shed');
+      case 1: return who('iris_kid', 'Iris');
+      case 2: return at(S.allenDoor, 'Home');
+      case 3: return who('joe', 'Joe West');
+      case 4: { if (this.st.solved) return who('joe', 'Joe West');
+        const c = F.clues.find(c => !this.st.clues[c.id]); return c ? { x: c.x, z: c.z, y: c.y + 1.3, label: c.label } : null; }
+      case 5: return who('iris', 'Iris, at Jitters') || at(S.jitters, 'Jitters');
+      case 6: return at(S.podium, 'STAR Labs launch');
+      case 7: return at(S.lab, 'Your lab, CCPD top floor');
+      case 8: { const g = GATES[this.st.gates || 0]; return g ? at(g, `Gate ${(this.st.gates || 0) + 1} of ${GATES.length}`) : null; }
+      case 10: return who('henry', 'Dad, Iron Heights');
+      case 11: return foe(['cold']) || at(S.bridge, 'The river bridge');
+      case 12: return foe(['mardon'], 'Weather Wizard') || at(S.park, 'Central City Park');
+      case 13: return foe(['cold', 'heat']) || at(S.docks, 'The docks warehouse');
+      case 14: return this.st.seen.reveal ? foe(['reverse'], 'Reverse-Flash') : at(S.cortex, 'The Cortex, STAR Labs');
+      case 15: return foe(['zoom']) || at(S.tower, 'Tower roof', GY + TOWER_TOP + 1);
+    }
+    return null;
+  }
   setStage(n) { this.busy = false; this.st.stage = n; this.F.closeDialogue(); this.F.save(); this.F.clearFoes(); this.F.clearClues(); this.F.setGates([]); this.F.drawCase(null); this.F.el.meter.style.display = 'none'; this.stageSet = false; this.refresh(); }
   next() { this.setStage(this.stage + 1); }
   tp(x, z, y, yaw) { const p = this.F.ctx.player(); p.pos.set(x, y ?? this.F.groundY(x, z, GY + 3), z); p.vel.set(0, 0, 0); if (yaw !== undefined) p.yaw = yaw; }
@@ -115,7 +141,12 @@ export class STORY {
     }
     if (n === 8) { this.st.gates = this.st.gates || 0; F.setGates(GATES.slice(this.st.gates)); }
     if (n === 11) { F.foe('cold', S.bridge[0], S.bridge[1] + 4, { from: GY + 6 }); }
-    if (n === 12) { const m = F.foe('mardon', S.park[0], S.park[1] + 14, { y: GY + 4 }); F.mardonY = GY + 4; m.armed = false; }
+    if (n === 12) { // over open lawn, not inside a tree: the nearest spot with clear air from the grass to well above his head
+      const w = F.ctx.world(), clearAt = (x, z) => { for (let y = GY + 1; y <= GY + 8; y++) for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) if (w.isSolid(Math.floor(x) + dx, y, Math.floor(z) + dz)) return false; return true; };
+      let sx = S.park[0], sz = S.park[1] + 14;
+      search: for (let r = 0; r <= 24; r += 2) for (let a = 0; a < 16; a++) { const x = S.park[0] + Math.cos(a / 16 * 6.283) * r, z = S.park[1] + 14 + Math.sin(a / 16 * 6.283) * r; if (clearAt(x, z)) { sx = Math.floor(x) + 0.5; sz = Math.floor(z) + 0.5; break search; } }
+      const m = F.foe('mardon', sx, sz, { y: GY + 4 }); F.mardonY = GY + 4; m.armed = false; this.mardonAt = [sx, sz];
+    }
     if (n === 13) { F.foe('cold', S.docks[0] - 4, S.docks[1], { from: GY + 3 }); F.foe('heat', S.docks[0] + 4, S.docks[1], { from: GY + 3 }); }
     if (n === 14 && this.st.seen.reveal) this.rfFight();
     if (n === 15) { F.foe('zoom', S.tower[0] + 2, S.tower[1] + 2, { y: GY + TOWER_TOP + 1 }); }
@@ -423,6 +454,10 @@ export class STORY {
     const F = this.F;
     F.scene_('finale', async cs => {
       cs.title('THE FLASH', 'Central City\'s fastest'); await F.shot(cs, 'drone_city', { x: 0, y: GY, z: 0, yaw: -0.6 }, {}, { dur: 6 }); cs.title(null);
+      // the people who matter, together with him on the plaza
+      const px = S.plaza[0] + 3, pz = S.plaza[1] + 10; this.tp(px, pz, undefined, Math.PI);
+      const ir = F.actor('cs_iris', 'iris', px - 1.4, pz - 2.2), jo = F.actor('cs_joe', 'joe', px + 1.5, pz - 2.0);
+      F.lookAt(ir, px, pz); F.lookAt(jo, px, pz); await cs.hold(0.3);
       cs.line('Iris West', 'Somebody\'s going to write the story of the red streak one day. Might as well be me.', CAST.iris.color); await cs.hold(3.2);
       cs.line('Joe West', 'Your mom would be proud of you, Barry. Your dad already is. So am I.', CAST.joe.color); await cs.hold(3.2);
       cs.line('Barry', 'My name is Barry Allen, and I\'m the fastest man alive.', CAST.barry.color); await cs.hold(3.2); cs.line(null);

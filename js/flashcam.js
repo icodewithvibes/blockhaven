@@ -22,7 +22,7 @@ function shot(kind, S, L, side) {
     case 'ots': return L ? { pos: L.head.clone().addScaledVector(d, -1.35).addScaledVector(perp, 0.62).addScaledVector(up, 0.12), look: h.clone().addScaledVector(up, -0.05), fov: 48 } : null;
     case 'close': return { pos: h.clone().add(rot(0.38 * side, 1.55 * s)).addScaledVector(up, -0.06), look: h.clone().addScaledVector(up, -0.1 * s), fov: 38 };
     case 'medium': return { pos: h.clone().add(rot(0.5 * side, 2.5 * s)).addScaledVector(up, -0.3 * s), look: h.clone().addScaledVector(up, -0.32 * s), fov: 46 };
-    case 'low': return { pos: h.clone().add(rot(0.42 * side, 2.1 * s)).addScaledVector(up, -1.15 * s), look: h.clone().addScaledVector(up, 0.12), fov: 52 };
+    case 'low': return { pos: h.clone().add(rot(0.42 * side, 2.9 * s)).addScaledVector(up, -1.05 * s), look: h.clone().addScaledVector(up, -0.2 * s), fov: 50 };
     case 'high': return { pos: h.clone().add(rot(0.3 * side, 1.9 * s)).addScaledVector(up, 1.25), look: h.clone().addScaledVector(up, -0.25 * s), fov: 46 };
     case 'two': { if (!L) return null; const m = h.clone().add(L.head).multiplyScalar(0.5); return { pos: m.clone().addScaledVector(perp, dist * 0.85 + 2.2).addScaledVector(up, -0.1), look: m.addScaledVector(up, -0.15), fov: 44 }; }
     case 'pov': return L ? { pos: L.head.clone().addScaledVector(d, 0.12), look: h.clone(), fov: 60, pov: true } : null;
@@ -61,6 +61,7 @@ export class Director {
       let pick = null;
       for (const k of order) { const s = shot(k, S, L, this.side); if (s && clear(world, s.pos, s.look, obs)) { pick = k; break; } }
       this.next = null;
+      if (!pick) pick = 'close'; // nothing is clear: still look at whoever's talking
       if (pick && pick !== this.kind) {
         const tgt = shot(pick, S, L, this.side);
         this.from = this.out ? { pos: this.out.pos.clone(), look: this.out.look.clone(), fov: this.out.fov } : cur ? { pos: cur.pos.clone(), look: cur.look.clone(), fov: cur.fov } : null;
