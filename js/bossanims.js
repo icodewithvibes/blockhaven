@@ -147,7 +147,7 @@ const HEROES = {
   omniman(w, st, c) {
     const { T, t, kind, stage } = c;
     if (!kind) {
-      if (c.fly) { if (c.spd > 4) flyPunch(w, 0.7, 1); else onHips(w); return; }
+      if (c.fly) { if (c.spd > 4) flyPunch(w, 0.7, 1); else { folded(w); w[H] -= 0.08; } return; } // hovers arms crossed, flies fist-first
       if (st.calm) { onHips(w); w[H] -= 0.1; w[TX] -= 0.05; w[BD + 1] += Math.sin(c.ph) * 0.05 * c.walk; breathe(w, T, 0.7, 1.2); return; }
       // Guard up like the boxer he is, bouncing slightly.
       set(w, RA, -1.25, 0, -0.05); set(w, LA, -1.45, 0, 0.2); bend(w, w[KR] + 0.2, w[KL] + 0.2, 1.9, 2.0); w[TY] -= 0.2; w[PY] += Math.abs(Math.sin(T * 4)) * 0.03; return;
@@ -362,6 +362,46 @@ const HEROES = {
   },
 };
 
+// ---------- each hero's own combo blows ----------
+// The fight logic sends generic combo poses (hook, upper, hammer, smash...). Each hero turns them into strikes of
+// their own: Thragg's spear-hand thrust and backhand, Venom's claw rakes, Ghost Rider's chain lashes, Hulk's swats.
+// k = time in the rig pose; wd = the wind-up, ht = the strike, both easing back to 0 so blows chain cleanly.
+const blow = (k, wu = 0.09, sn = 0.07, rc = 0.3) => { const wd = ease(k / wu) * (1 - ease((k - wu) / sn)), ht = ease((k - wu) / sn) * (1 - ease((k - wu - sn - 0.1) / rc)); return [wd, ht]; };
+const STYLE = {
+  thragg(w, c) { // Viltrumite brutality: a straight spear-hand driven through you, and a contemptuous backhand
+    const [wd, ht] = blow(c.pt);
+    if (c.pose === 'upper') { // backhand from across the body
+      set(w, RA, mixv(mixv(-0.6, -1.25, wd), -1.45, ht), 0, mixv(mixv(-0.3, 1.05, wd), -1.25, ht)); w[ER] = mixv(mixv(0.6, 1.4, wd), 0.15, ht); w[TY] += 0.45 * wd - 0.55 * ht; w[H + 1] -= 0.2 * ht; return;
+    }
+    if (c.pose === 'superpunch') return;
+    set(w, RA, mixv(mixv(-0.4, 0.55, wd), -1.45, ht), 0, mixv(-0.3, 0.02, ht)); w[ER] = mixv(mixv(0.9, 1.8, wd), 0, ht); // spear-hand: dead straight
+    w[TY] += -0.35 * wd + 0.4 * ht; w[TX] += 0.22 * ht; w[RL] -= 0.35 * ht; w[LL] += 0.25 * ht; w[KR] += 0.35 * ht;
+  },
+  venom(w, c) { // claws: raking swipes high to low, a rising rake, and both claws slammed down together
+    const [wd, ht] = blow(c.pt, 0.08, 0.08);
+    if (c.pose === 'smash') { arms(w, mixv(mixv(-1.2, -2.95, wd), -0.75, ht), mixv(0.45, 0.2, ht), 1, mixv(0.6, 0.25, ht)); w[TX] += -0.2 * wd + 0.55 * ht; w[H] += 0.3 * ht; return; }
+    const left = c.pose === 'upper', A = left ? LA : RA, m = left ? -1 : 1;
+    if (left) { set(w, A, mixv(mixv(-0.6, 0.35, wd), -2.5, ht), 0, m * mixv(mixv(-0.4, -0.25, wd), 0.35, ht)); w[EL] = mixv(0.9, 0.35, ht); }
+    else { set(w, A, mixv(mixv(-0.6, -2.7, wd), -0.55, ht), 0, m * mixv(mixv(-0.4, -1.0, wd), 0.75, ht)); w[ER] = mixv(mixv(0.9, 0.5, wd), 0.6, ht); }
+    w[TY] += m * (-0.3 * wd + 0.45 * ht); w[TX] += 0.25 * ht; w[H] += 0.2 * ht; w[H + 1] += m * 0.2 * ht; // the head lunges in with the claws, jaws first
+  },
+  ghostrider(w, c) { // the chain: a backhand lash across, and an overhead crack; the uppercut is a flaming fist
+    const [wd, ht] = blow(c.pt, 0.1, 0.09);
+    if (c.pose === 'hammer') { set(w, RA, mixv(mixv(-0.5, -3.0, wd), -0.45, ht), 0, mixv(-0.3, 0.35, ht)); w[ER] = mixv(0.6, 0.05, ht); w[TX] += -0.15 * wd + 0.4 * ht; return; }
+    if (c.pose === 'upper') return;
+    set(w, RA, mixv(mixv(-0.4, -1.15, wd), -1.3, ht), 0, mixv(mixv(-0.3, 1.0, wd), -1.45, ht)); w[ER] = mixv(mixv(0.4, 1.3, wd), 0.05, ht); w[TY] += 0.5 * wd - 0.7 * ht; w[H + 2] += 0.1 * ht;
+  },
+  hulk(w, c) { // the hook becomes a huge backhand swat that sweeps across; hammer and smash are already pure Hulk
+    if (c.pose !== 'hook') return;
+    const [wd, ht] = blow(c.pt, 0.12, 0.09, 0.35);
+    set(w, RA, mixv(mixv(-0.4, -1.35, wd), -1.4, ht), 0, mixv(mixv(-0.5, 1.15, wd), -1.6, ht)); w[ER] = mixv(mixv(0.5, 1.2, wd), 0.15, ht); w[TY] += 0.6 * wd - 0.8 * ht; w[TX] += 0.15 * ht;
+  },
+  goku(w, c) { // martial artist: punches pull the other fist back to the hip (chamber) and snap the hip round
+    if (c.pose !== 'jab') return;
+    const [wd, ht] = blow(c.pt, 0.05, 0.05, 0.2); set(w, LA, -0.25, 0, 0.2, ht); w[EL] = mixv(w[EL], 1.9, ht); w[TY] += 0.25 * ht;
+  },
+};
+
 // Viltrumites in the sky: Planet Breaker / Sky Fall dives and Thragg's grab into space.
 function VILTRUM_SKY(w, st, c) {
   const { t, kind, stage, T } = c;
@@ -468,11 +508,11 @@ export function animateBoss(pm, st) {
   const w = s.w; read(pm, w);
   const T = (pm.anim && pm.anim.t) || st.age || 0;
   s.walk += (clamp((st.speed || 0) / 2, 0, 1) - s.walk) * Math.min(1, dt * 6);
-  const c = { T, t: st.t || 0, kind: kind || '', stage: stage || '', walk: s.walk, spd: st.speed || 0, ph: (pm.anim && pm.anim.limb) || 0, fly: !!st.flying, phase: st.phase || 1, n: st.n || 0 };
+  const c = { T, t: st.t || 0, kind: kind || '', stage: stage || '', walk: s.walk, spd: st.speed || 0, ph: (pm.anim && pm.anim.limb) || 0, fly: !!st.flying, phase: st.phase || 1, n: st.n || 0, pose: st.pose || '', pt: (pm.anim && pm.anim.pt) || 0 };
   s.zg = (s.zg || 0) + ((st.space && !off ? 1 : 0) - (s.zg || 0)) * Math.min(1, dt * 2);
-  if (!off) { try { fn(w, st, c); if (s.zg > 0.01) zeroG(w, T, s.zg); } catch (e) { if (!s.warned) { s.warned = true; console.warn('bossanims', e); } } }
+  if (!off) { try { fn(w, st, c); if (c.kind === 'combo' && STYLE[st.hero]) STYLE[st.hero](w, c); if (s.zg > 0.01) zeroG(w, T, s.zg); } catch (e) { if (!s.warned) { s.warned = true; console.warn('bossanims', e); } } }
   // Cross-fade whenever the move, stage, flying or calm state changes. Hits come in fast, everything else eases.
-  const key = off ? 'off' : `${c.kind}:${c.stage}:${c.fly ? 1 : 0}:${st.calm ? 1 : 0}`;
+  const key = off ? 'off' : `${c.kind}:${c.stage}:${c.kind === 'combo' ? c.pose : ''}:${c.fly ? 1 : 0}:${st.calm ? 1 : 0}`;
   if (key !== s.key) {
     if (s.has) { s.snap.set(s.out); s.fT = 0; } else s.fT = 1;
     s.fL = c.stage === 'go' || c.kind === 'combo' ? 0.11 : c.stage === 'down' ? 0.12 : s.key && s.key.endsWith(':1') !== key.endsWith(':1') ? 0.45 : 0.22;
