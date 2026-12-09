@@ -216,6 +216,7 @@ const HEROES = {
       return;
     }
     if (kind === 'dive') { // Mega Leap
+      if (stage === 'wind') { DIVE_WIND(w, t, T, 1.4); return; }
       if (stage === 'up') { const k = ramp(t, 0, 0.12); launch(w, k, 0); arms(w, -PI + 0.2, 0.3, k, 0.3); w[TX] -= 0.1 * k; return; }
       if (stage === 'hang') { const k = ramp(t, 0, 0.3); arms(w, -PI + 0.2, 0.05, 1, mixv(0.3, 1.7, k)); bend(w, 1.8 * k, 1.8 * k, w[ER], w[EL]); set(w, RL, -1.2 * k, 0, 0.15); set(w, LL, -1.2 * k, 0, -0.15); w[TX] += 0.15; return; }
       if (stage === 'down') { arms(w, -PI + 0.15, 0.05, 1, 0.6); set(w, RL, -0.3, 0, 0.2); set(w, LL, -0.3, 0, -0.2); bend(w, 0.8, 0.8, 0.6, 0.6); w[TX] += 0.4; return; }
@@ -318,6 +319,7 @@ const HEROES = {
       return;
     }
     if (kind === 'dive') { // Hammer Fall: leaps up, Mjolnir raised in both hands, then crashes down in a two-handed slam
+      if (stage === 'wind') { DIVE_WIND(w, t, T); return; }
       if (stage === 'up' || stage === 'hang') { const k = ramp(t, 0, 0.25); arms(w, -PI + 0.25, 0.08, k, 1.2); bend(w, 0.9 * k, 1.2 * k, w[ER], w[EL]); w[TX] -= 0.2 * k; w[H] -= 0.3 * k; return; }
       if (stage === 'down') { arms(w, -0.4, 0.05, 1, 0.1); w[TX] += 0.55; bend(w, 0.6, 0.6, 0.1, 0.1); return; }
       const k = 1 - ramp(t, 0.3, 1.0); heroLand(w, k); arms(w, -0.65, 0.05, k, 0.1); return;
@@ -373,10 +375,16 @@ function VILTRUM_SKY(w, st, c) {
     const beat = (t * 2.6) % 1, hit = beat < 0.3 ? ease(beat / 0.3) : 1 - ease((beat - 0.3) / 0.6);
     set(w, RA, mixv(0.6, -2.6, hit), 0, -0.3); w[ER] = mixv(1.8, 0.2, hit); return;
   }
-  if (stage === 'up' || stage === 'wind') { launch(w, ramp(t, 0, 0.15)); return; }
+  if (stage === 'wind') { DIVE_WIND(w, t, T); return; }
+  if (stage === 'up') { launch(w, ramp(t, 0, 0.15)); return; }
   if (stage === 'hang') { const k = ramp(t, 0, 0.4); set(w, RA, -0.4, 0, -0.9, k); set(w, LA, -0.4, 0, 0.9, k); w[H] += 0.6 * k; w[TX] += 0.25 * k; bend(w, 0.3, 0.5, 0.4, 0.4, k); w[PY] += Math.sin(T * 2) * 0.03; return; }
   if (stage === 'down' || stage === 'go') { diveDown(w, ramp(t, 0, 0.15)); return; }
   heroLand(w, 1 - ramp(t, 0.35, 1.1)); // land / end
+}
+
+// Coiling for a leap or a flying dive: a deep crouch, arms swept back, then a tremble of building power.
+function DIVE_WIND(w, t, T, big = 1) {
+  const k = ramp(t, 0, 0.35); crouch(w, 0.55 * k * big); arms(w, 0.75, 0.3, k, 0.5); w[TX] += 0.2 * k; w[H] -= 0.2 * k; tremble(w, T, 0.02 * k * big);
 }
 
 // Moves every boss shares.
