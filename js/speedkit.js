@@ -12,8 +12,10 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { playTone } from './audio.js';
 import { SPEEDSTERS } from './speedforce.js';
+import { HERO_AB } from './heroes.js';
 
-const SLOW = 0.08;      // the world's speed in Flash Time
+const SLOW = 0.03;      // the world's speed in Flash Time: all but frozen
+const BLINK = 0.05;     // the world's speed during a blink (a barrage or flurry faster than a foe can see)
 const EASE_IN = 7, EASE_OUT = 5; // how quickly time sinks and comes back
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const rnd = s => (Math.random() - 0.5) * 2 * s;
@@ -25,6 +27,7 @@ const boltCol = o => { const S = sfStyle(o); return (S && S.bolt) || o.color; };
 const hasBolts = o => { const S = sfStyle(o); return !S || S.streams > 0; };
 
 export function installSpeedster(proto) {
+  installSpeedMoves(proto);
   // Called from the timeSlow toggle.
   proto.flashTimeOn = function () {
     const c = this.ctx, p = c.player(), q = p.pos, col = boltCol(this);
@@ -37,6 +40,15 @@ export function installSpeedster(proto) {
     if (hasBolts(this)) for (let i = 0; i < 4; i++) this.vis('bolt', [q.x, q.y + 1, q.z, q.x + rnd(2.5), q.y + Math.random() * 2, q.z + rnd(2.5), col, 0.15, 0.35, 1]);
     playTone(220, 0.9, 'sine', 0.1); playTone(110, 1.4, 'sine', 0.08); playTone(1800, 0.25, 'sawtooth', 0.02);
     c.toast('Flash Time: the world crawls. Your hits land when time comes back.');
+  };
+  // A blink: a moment of Flash Time inside one move. The world all but stops, every blow is stored, and when it
+  // lets go they all land together. Does nothing if Flash Time is already on (the hits just stack into that).
+  proto.blink = function (dur) {
+    if (this.ft && !this.ft.released && this.ft.target < 1) return;
+    this.ft = { target: BLINK, cur: this.ft ? this.ft.cur : 1, hits: new Map(), t: 0, sparkT: 0, beatT: 9, released: false, blink: true };
+    this.wrapHits();
+    const ft = this.ft; this.ctx.fx.after(dur, () => { if (this.ft === ft) ft.target = 1; });
+    playTone(1400, 0.12, 'sine', 0.03);
   };
   proto.flashTimeOff = function () {
     if (!this.ft) return;
@@ -72,7 +84,7 @@ export function installSpeedster(proto) {
     c.fx.ring(hx, my, hz, col, 0.6 + Math.min(1.2, e.n * 0.08), 0.25);
     if (hasBolts(this)) c.fx.bolt(V(p.pos.x, p.pos.y + 1.2, p.pos.z), V(hx, my, hz), col, 0.08, 0.15, 1);
     playTone(150 + Math.min(e.n, 30) * 18, 0.06, 'triangle', 0.035);
-    if (e.n === 1 || e.n % 5 === 0) c.toast(`${e.n} hit${e.n > 1 ? 's' : ''} stored`);
+    if (!ft.blink && (e.n === 1 || e.n % 5 === 0)) c.toast(`${e.n} hit${e.n > 1 ? 's' : ''} stored`);
     return true;
   };
 
@@ -121,6 +133,12 @@ export function installSpeedster(proto) {
         if ((ft.beatT -= dt) <= 0) { ft.beatT = 1.1; playTone(55, 0.18, 'sine', 0.09); c.fx.after(0.22, () => playTone(48, 0.2, 'sine', 0.07)); }
       }
     }
+    // Other players are caught in it too: their world and their own body crawl (see netFlashTick).
+    if (this.ft || this.ftSent) {
+      this.ftNetT = (this.ftNetT || 0) - dt;
+      const s = this.ft ? this.ft.cur : 1;
+      if (this.ftNetT <= 0 || (!this.ft && this.ftSent)) { this.ftNetT = 0.15; if (c.send) c.send({ k: 'ftime', a: [+s.toFixed(3)] }); this.ftSent = !!this.ft; }
+    }
     // Wall running: at speed, run into a wall and you go straight up it, crackling.
     const sf = this.isOn('speedForce');
     if (sf && !this.kit.ab.includes('wallCrawl')) p.climb = !!(this.input && this.input.fwd > 0); // only while running at it, so you don't stick to walls
@@ -131,4 +149,85 @@ export function installSpeedster(proto) {
       if (Math.random() < dt * 4) playTone(600 + Math.random() * 300, 0.05, 'square', 0.015);
     }
   };
+}
+
+// ---------- Speedster moves, polished ----------
+// Defined before installHeroes, so these replace the plain data-driven versions in heroes.js (they still use its
+// building blocks: genCombo, genDash, genBarrage, genLift, genZap, genFx).
+export function installSpeedMoves(proto) {
+  const def = n => HERO_AB[n].g, colOf = (o, n) => (sfStyle(o) && boltCol(o)) || def(n).col || o.color;
+  // Kid Flash: a blink, then a flurry of sixteen punches from every side and a final uppercut; they all land at once.
+  proto.speedPunches = function () {
+    const g = def('speedPunches'), col = colOf(this, 'speedPunches'), c = this.ctx;
+    this.blink(0.75);
+    this.genCombo({ ...g, n: 16, gap: 0.03, dmg: 1.6, range: 3.8, bolts: hasBolts(this), last: { dmg: 6, up: 10 } }, col);
+    for (let i = 0; i < 8; i++) c.fx.after(i * 0.06, () => c.ghost());
+    this.genFx(g, col); return true;
+  };
+  // Quicksilver and the Flash: zip from foe to foe in a blink; nobody feels a thing until it's over.
+  proto.blurBarrage = function () {
+    const g = def('blurBarrage'), col = colOf(this, 'blurBarrage');
+    const n = Math.min(g.n || 8, this.foes(this.ctx.player().pos.x, this.ctx.player().pos.y, this.ctx.player().pos.z, 20).length);
+    if (!n) { this.ctx.toast('No foes close enough'); return false; }
+    this.blink(n * 0.1 + 0.35);
+    const ok = this.genBarrage(g, col); this.genFx(g, col); return ok;
+  };
+  proto.timeRemnants = function () {
+    const g = def('timeRemnants'), col = colOf(this, 'timeRemnants'), p = this.ctx.player();
+    if (!this.foes(p.pos.x, p.pos.y, p.pos.z, 20).length) { this.ctx.toast('No foes close enough'); return false; }
+    this.blink(1.1);
+    const ok = this.genBarrage(g, col); this.genFx(g, col); return ok;
+  };
+  // A blur-dash with a sonic boom: a cone of shock rings and vapour at the start, a crack of thunder.
+  proto.sonicRush = function () {
+    const g = def('sonicRush'), col = colOf(this, 'sonicRush'), c = this.ctx, p = c.player(), d = c.dir(), q = p.pos;
+    for (let i = 0; i < 4; i++) c.fx.after(i * 0.04, () => { const P = p.pos.clone().addScaledVector(d, -i * 0.8); this.vis('ring', [P.x, P.y + 1, P.z, [0.9, 0.95, 1], 1.2 + i * 0.6, 0.3]); });
+    this.vis('burst', [q.x, q.y + 1, q.z, [[0.92, 0.95, 1], [0.7, 0.75, 0.85]], 40, 7, { glow: false, grav: 0, drag: 3, life: 0.5 }]);
+    playTone(70, 0.4, 'sawtooth', 0.14); playTone(2400, 0.08, 'square', 0.03); c.shake(0.3);
+    this.genDash({ ...g, speed: 52, t: 0.4 }, col);
+    for (let i = 0; i < 6; i++) c.fx.after(i * 0.05, () => c.ghost());
+    this.genFx(g, col); return true;
+  };
+  // The tornado: you run circles round the spot, leaving a ring of after-images and a spiral of lightning.
+  proto.tornadoSpin = function () {
+    const g = def('tornadoSpin'), col = colOf(this, 'tornadoSpin'), c = this.ctx, p = c.player(), at = p.pos.clone();
+    const ok = this.genLift(g, col); if (ok === false) return false;
+    for (let i = 0; i < 16; i++) c.fx.after(i * 0.05, () => {
+      const a = i * 0.8, r = 2.5 + (i % 4) * 0.4, y = at.y + 0.3 + i * 0.3;
+      if (hasBolts(this)) this.vis('bolt', [at.x + Math.cos(a) * r, y, at.z + Math.sin(a) * r, at.x + Math.cos(a + 1.2) * r, y + 0.4, at.z + Math.sin(a + 1.2) * r, col, 0.15, 0.3, 0]);
+      if (i % 2 === 0) c.ghost();
+    });
+    this.vis('ring', [at.x, at.y + 0.1, at.z, col, g.r || 8, 0.6]);
+    this.genFx(g, col); return true;
+  };
+  // Reverse-Flash's vibrating hand: the arm blurs and buzzes red, a blink, and it goes straight through.
+  proto.vibratingHand = function () {
+    const g = def('vibratingHand'), col = colOf(this, 'vibratingHand'), c = this.ctx, h = c.handPos();
+    for (let i = 0; i < 6; i++) c.fx.after(i * 0.03, () => { const H = c.handPos(); this.vis('burst', [H.x, H.y, H.z, [col, [1, 0.6, 0.5]], 6, 1.5, { grav: 0, drag: 4, life: 0.2 }]); });
+    playTone(45, 0.5, 'sawtooth', 0.12); playTone(90, 0.4, 'square', 0.05);
+    this.blink(0.45);
+    this.genDash(g, col); this.genFx(g, col); return true;
+  };
+  // Negative lightning: a crackling wind-up in the hand before it's hurled.
+  proto.negativeBolt = function () {
+    const g = def('negativeBolt'), col = colOf(this, 'negativeBolt'), c = this.ctx, h = c.handPos();
+    for (let i = 0; i < 4; i++) this.vis('bolt', [h.x, h.y, h.z, h.x + rnd(0.7), h.y + rnd(0.7), h.z + rnd(0.7), col, 0.12, 0.25, 0, 0.04]);
+    const ok = this.genZap({ ...g, chain: 3 }, col); if (ok === false) return false;
+    c.fx.flash = Math.max(c.fx.flash, 0.3); this.genFx(g, col); return ok;
+  };
+}
+
+// Someone else's Flash Time reaching you over the network: your world and your own body crawl with it (unless
+// you're a speedster with the Speed Force on, who can keep up). Returns the speed your own body runs at.
+export function netFlash(G, s) {
+  s = Math.max(0.01, Math.min(1, +s || 1));
+  if (s >= 0.995) { if (G.netSlow) G.netSlow.t = 0; return; }
+  G.netSlow = { s, t: 0.6 };
+}
+export function netFlashTick(G, dt, powers) {
+  const n = G.netSlow; if (!n) return 1;
+  n.t -= dt;
+  if (n.t <= 0) { n.s += (1 - n.s) * Math.min(1, dt * 5); if (n.s > 0.995) { G.netSlow = null; if (!powers.ft) G.timeScale = 1; return 1; } }
+  G.timeScale = powers.ft ? Math.min(G.timeScale || 1, n.s) : n.s;
+  return powers.ft || powers.isOn('speedForce') ? 1 : n.s;
 }

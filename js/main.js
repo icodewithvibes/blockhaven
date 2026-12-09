@@ -20,6 +20,7 @@ import { Journey, STEPS as JOURNEY_STEPS } from './journey.js';
 import { FX, AfterImages } from './fx.js';
 import { Impact } from './impact.js';
 import { Powers, PowerTrail, POWERS, KITS, ABILITIES, KEYS, kitId, skinColor, powerColor, playVis, RemoteBeams } from './powers.js';
+import { netFlash, netFlashTick } from './speedkit.js';
 import { Sky } from './sky.js';
 import { SunShadow, Post } from './post.js';
 import { BossManager, BOSS_INFO } from './bosses.js';
@@ -614,6 +615,7 @@ function playRemoteFx(m) {
   switch (m.k) {
     case 'hatch': if (!mobs.authority) mobs.hatchAt(a[0], a[1], a[2], a[3], !!a[4]); break;
     case 'throw': throwEggFx(V(0), V(3), false); break;
+    case 'ftime': netFlash(G, a[0]); break; // a friend's Flash Time slows your world too (speedkit.js)
   }
 }
 
@@ -2411,10 +2413,11 @@ function frame(now, bg) {
       if (G.mode !== 'creative' && !p.canFly && !inSpace) p.flying = false;
       if (G.mode === 'survival' && !surv.canSprint()) { input.sprint = false; p.sprint = false; }
       rocketThrust(dt, input); reentry(dt);
-      powers.update(dt, input);
-      combat.update(dt);
+      const me = netFlashTick(G, dt, powers); // caught in a friend's Flash Time: you crawl too
+      powers.update(dt * me, input);
+      combat.update(dt * me);
       if (!inSpace && !ufos.aboard && !junk.aboard && !G.riding) smash.update(dt, input);
-      if (!inSpace && !ufos.aboard && !junk.aboard && !pirate.aboard && !(G.riding && updateRiding(dt, input))) p.update(dt, w, input, G.mode === 'survival');
+      if (!inSpace && !ufos.aboard && !junk.aboard && !pirate.aboard && !(G.riding && updateRiding(dt, input))) p.update(dt * me, w, input, G.mode === 'survival');
       // Falling out of the world (not in space: Junkhalo and Emberwake sit far below y 0 out there).
       if (!inSpace && p.pos.y < -40) { if (G.mode === 'survival') damage(100); else { p.pos.y = H; p.vel.set(0, 0, 0); } }
     }
