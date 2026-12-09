@@ -33,7 +33,7 @@ const RESPAWN = 10 * 60 * 1000, ARENA = 24, LEASH = 62, SEE = 125, DROP = 165;
 // gait: how they walk while roaming. moves: k = attack kind (see act()), w = weight, ph = from phase, d = [min, max] range.
 const ROSTER = {
   thragg: {
-    name: 'THRAGG', title: 'Grand Regent of Viltrum', skin: 'thragg-24084761.png', hp: 1500, scale: 1.3, walk: 1.25, run: 6.5, armor: 0.7,
+    name: 'THRAGG', title: 'Grand Regent of Viltrum', skin: 'thragg-regent-24084761.png', hp: 1500, scale: 1.3, walk: 1.25, run: 6.5, armor: 0.7,
     gait: 'regal', heavy: 0.5, col: [0.85, 0.08, 0.12], eyes: '#ff2a2a', pref: 2.6, idle: ['stare'], hazard: 'quake', fly: true, hay: 'FALL.', cape: 'battlebeast',
     moves: [
       { k: 'combo', w: 3, d: [0, 4.2], poses: ['jab', 'hook', 'superpunch'], dmg: 3 },
@@ -241,7 +241,7 @@ export function installWorldBosses(M, minimap, opt = {}) {
     const cv = sk ? sk.canvas : document.createElement('canvas'); if (!sk) { cv.width = cv.height = 64; const g = cv.getContext('2d'); g.fillStyle = '#333'; g.fillRect(0, 0, 64, 64); }
     const pm = new PlayerModel(cv, sk ? sk.slim : false, '☠ ' + d.name); pm.root.scale.setScalar(d.scale); inner.add(pm.root);
     if (pm.tag) { pm.tag.position.y = 2.25; pm.tag.material.color.setRGB(1, 0.55, 0.5); }
-    if (d.cape && pm.setCape) pm.setCape(d.cape); // Thragg wears the Battle Beast's hide (capes.js)
+    if (d.cape && pm.setCape) pm.setCape(d.cape); // Thragg's crimson Grand Regent cape with the Battle Beast's head (capes.js)
     b.pm = pm; b.skinReady = !!sk; b.def = d; b.calm = true; b.state = 'roam';
     return { root, inner, P: {}, mat: new THREE.MeshLambertMaterial(), glow: new THREE.MeshBasicMaterial() };
   };
@@ -777,15 +777,7 @@ export function installWorldBosses(M, minimap, opt = {}) {
     const slow = b.calm && d.gait !== 'prowl' ? 0.7 : 1;
     pm.animate(dt, { yaw: lookYaw + Math.PI, pitch: 0, speed: pose ? 0 : b.spd * slow, moveYaw: (b.mvYaw ?? b.yaw) + Math.PI, sneak: d.gait === 'prowl' && !pose, swinging: false, pose, prop: d.prop || null, mask: false, eyes: b.phase >= 3 || b.berserk ? d.eyes : null });
     const P = pm.parts, t = b.age, walkK = clamp(b.spd / 2, 0, 1) * (pose ? 0 : 1);
-    // Their own walks layered over the rig.
-    if (!pose && walkK > 0.05) {
-      if (d.gait === 'regal') { P.rightArm.rotation.set(0.55, 0, 0.28); P.leftArm.rotation.set(0.55, 0, -0.28); P.head.rotation.x -= 0.12; P.body.rotation.x -= 0.05; }
-      if (d.gait === 'hips') { P.rightArm.rotation.set(0.1, 0, 0.75); P.leftArm.rotation.set(0.1, 0, -0.75); P.head.rotation.x -= 0.1; }
-      if (d.gait === 'stomp') { P.body.rotation.x += 0.28 * walkK; P.head.rotation.x -= 0.25 * walkK; P.rightArm.rotation.z += 0.35; P.leftArm.rotation.z -= 0.35; P.rightArm.rotation.x *= 1.4; P.leftArm.rotation.x *= 1.4; }
-      if (d.gait === 'drag') { P.rightArm.rotation.set(0.35, 0, 0.12); P.body.rotation.y += 0.1; P.head.rotation.x += 0.12; }
-      if (d.gait === 'prowl') { P.rightArm.rotation.x -= 0.5; P.leftArm.rotation.x -= 0.5; P.rightArm.rotation.z += 0.25; P.leftArm.rotation.z -= 0.25; }
-      if (d.gait === 'storm') { P.rightArm.rotation.x = 0.25 + Math.sin(pm.anim.limb) * 0.2; }
-    }
+    // Their own walks and every move's character animation live in js/bossanims.js.
     const mc = b.netAnim >> 6, mvs = mvName(mc); if (mc !== b.amc) { b.amc = mc; b.amT = 0; } else b.amT = (b.amT || 0) + dt;
     try { animateBoss(pm, { hero: b.info.wb, move: mvs, pose, t: b.amT, dt, speed: b.spd, calm: b.calm, phase: b.phase || 1, flying: /fly|hover/.test(pose), holding: mvs === 'carry:catch', age: b.age }); } catch (e) { if (!W.animErr) { W.animErr = true; console.warn('bossanims', e); } }
     // Heavy footfalls: the ground shakes, dust kicks up, a deep thud (louder the bigger they are).
