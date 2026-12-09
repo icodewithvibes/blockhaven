@@ -486,6 +486,11 @@ function DIVE_WIND(w, t, T, big = 1) {
 // Moves every boss shares.
 function COMMON(w, st, c) {
   const { T, t, kind } = c;
+  if (kind === 'open' && st.space) { // dazed in the void: knocked back, limbs flung loose, slowly tumbling, shaking it off
+    const k = ramp(t, 0, 0.3); set(w, RA, -0.9 + Math.sin(T * 1.3) * 0.25, 0, -1.1, k); set(w, LA, -0.7 + Math.sin(T * 1.1 + 1) * 0.25, 0, 1.0, k);
+    bend(w, 0.8 + Math.sin(T * 1.6) * 0.3, 0.5 + Math.sin(T * 1.4 + 2) * 0.3, 0.5, 0.6, k); w[TX] = mixv(w[TX], -0.5 + Math.sin(T * 0.8) * 0.2, k); w[TZ] += 0.25 * Math.sin(T * 0.6) * k;
+    w[H] += (0.35 - 0.3 * ramp(t, 0.8, 1.4)) * k; w[H + 1] += Math.sin(T * 3) * 0.25 * (1 - ramp(t, 0.8, 1.4)) * k; return; // head lolling, then he snaps out of it
+  }
   if (kind === 'open') { openPant(w, T, ramp(t, 0, 0.25), st.hero === 'hulk' ? 1.6 : 1); return; }
   if (kind === 'roar') { roarPose(w, T, t, 1, 1); return; }
   if (kind === 'intro') { // a slow, menacing look up at you, then a point
