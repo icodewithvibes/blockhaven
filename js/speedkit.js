@@ -142,7 +142,7 @@ export function installSpeedster(proto) {
     // Wall running: at speed, run into a wall and you go straight up it, crackling.
     const sf = this.isOn('speedForce');
     if (sf && !this.kit.ab.includes('wallCrawl')) p.climb = !!(this.input && this.input.fwd > 0); // only while running at it, so you don't stick to walls
-    p.climbV = sf ? Math.max(9, Math.min(22, (p.speed || 0) * 0.8 + 6)) : 0;
+    p.climbV = sf ? Math.max(9, Math.min(34, (p.speed || 0) * 0.7 + 6)) : 0; // up to 34 m/s at a full 52 m/s sprint
     if (sf && p.onWall && this.input && this.input.fwd > 0) {
       if (Math.random() < dt * 10) { const q = p.pos; if (hasBolts(this)) this.vis('bolt', [q.x, q.y + 0.2, q.z, q.x + rnd(0.8), q.y - 1.5, q.z + rnd(0.8), boltCol(this), 0.06, 0.2, 1]); }
       if (Math.random() < dt * 8) c.ghost();
