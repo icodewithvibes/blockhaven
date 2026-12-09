@@ -65,7 +65,7 @@ Swinging in modern superhero games and the films comes down to a handful of idea
 
 **Bottom boost.** The frame vertical speed crosses from falling to rising, deep in the arc (depth > 0.55) above 9 m/s: +2 to +4 m/s along the arc (the full 4 with Forward held), an FOV kick of 5 and a whoosh.
 
-**Speed cap:** 38 m/s on and off the line.
+**Speed cap:** 50 m/s on and off the line (see section 10 for the assists that keep you near it).
 
 **Cost:** no allocations in the per-frame swing (module scratch vectors), one 2.4 m downward ray per frame while falling.
 
@@ -111,7 +111,7 @@ Web Zip (the kit's fourth ability) aims where you look, 60 m:
 
 **Off the line (after a swing, zip or launch):**
 - Forward turns your horizontal velocity toward the camera at 1.6 rad/s, speed kept.
-- **Dive:** looking down (pitch < −0.55) with Forward held while falling adds 16 m/s² of extra fall. You hit the 38 m/s cap in about a second, and the next web turns it into swing speed (section 3).
+- **Dive:** looking down (pitch < −0.55) with Forward held while falling adds 16 m/s² of extra fall. You hit the 50 m/s cap in about a second, and the next web turns it into swing speed (section 3).
 - **Tap Jump:** an air trick and +2.5 m/s up.
 
 ---
@@ -158,3 +158,23 @@ Landing uses the existing `land_spider` crouch.
 - **Shoot-out:** a new web grows from the hand over 0.08 s (zip 0.06 s). Letting go fades it over 0.3 s.
 - **Splat** where it sticks (6 s). Other players get the line every 0.1 s, plus the splat, through `visQ`.
 - **Wind streaks** at swing speeds over 20 m/s; wall-run dust.
+
+## 10. Speed and swing assists (`swingAssist`, `pushOff`, the auto-release rules)
+
+A study of what the big open-city swing games say they do (developer interviews), rebuilt in our own way:
+the swing is physics, but the game quietly helps so momentum keeps flowing.
+
+- **Faster tuning:** cap 50 m/s, pump 15, idle pump 6, bottom kick 6, longer lines at speed (ideal length `13 + 0.5·speed`, up to 36 m).
+- **Momentum floor:** with Forward held on a taut line you never drop below 17 m/s.
+- **One arc per web:** a held swing lets go 0.55 s after the bottom of the arc, at the top of the arc, or once you're level with the anchor, and the next web takes over (chain gap 0.1 s). No hanging off one web and stalling.
+- **Forward, not up:** climbing faster than 15 m/s while holding swing turns the extra climb into forward speed (on the line it lets go; off it, the climb is folded forward). A held run stays at street height, roughly 4–25 m up.
+- **Arcs bottom out about 8 m up** (the target length leaves 10 m between pivot and floor), and the ground-skim shortening starts at 3.5 m.
+- **Anchor height:** anchors above 28 m are scored down, so you don't climb into open sky.
+- **Tuck-dive height keeping:** more than 28 m over the ground (or no anchor in reach) with swing held → no web, a tuck-dive (30 m/s² extra fall, `webdive` pose) until you're back in range, then the next web turns the dive into speed.
+- **Street centring:** buildings within 3.5 m beside you push you back toward the middle of the street (up to 26 m/s²).
+- **Corner push-off:** clipping a facade at a glance (into-wall share < 0.45, ≥ 12 m/s) pushes you off it, keeping 97% of your speed and the line. Head-on hits are still wall runs.
+- **Perfect launch:** Jump inside the release window (past the anchor, still rising) gives ×1.18 speed and a higher launch, with a white ring and a chime.
+- **Release lift** stops when you're already level with the anchor.
+- **Camera:** FOV kick `(speed − 10) × 0.55` up to 22°, speed lines grow with speed, and the third-person camera trails up to 1.6 m behind along your velocity, then catches up (`powers.camLag`, added in `updateCamera` in main.js).
+
+Measured on a straight test street (10 s, Forward + swing held): average about 40 m/s, peak 50 m/s, stays centred in the street.

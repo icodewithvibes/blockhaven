@@ -2190,6 +2190,7 @@ function updateCamera() {
     if (!(G.camD >= 0) || d < G.camD) G.camD = d; else G.camD += (d - G.camD) * 0.12;
     d = G.camD;
     camera.position.set(tmpV.x + dirV.x * sign * d, tmpV.y + dirV.y * sign * d, tmpV.z + dirV.z * sign * d);
+    if (sign < 0 && powers.camLag && d > 2.5) camera.position.add(powers.camLag); // swinging: the camera trails with speed (spiderkit.js)
     if (sign < 0 && combat.shoulder > 0.01) { const sh = combat.shoulder * Math.min(1, d / 2); camera.position.x += Math.cos(p.yaw) * 0.85 * sh; camera.position.z -= Math.sin(p.yaw) * 0.85 * sh; camera.position.y += 0.3 * sh; }
     if (sign > 0) camera.rotation.set(-p.pitch, p.yaw + Math.PI, 0);
   }

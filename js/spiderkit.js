@@ -13,16 +13,20 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const G = 28; // game gravity (player.js)
 
 export const SWING = {
-  maxSpeed: 38,      // m/s, hard cap on the line and off it
-  minLen: 5, maxLen: 34,
-  pump: 10,          // m/s² along the arc with Forward held (scaled by depth in the arc)
-  idlePump: 4,       // m/s² with nothing held, so a swing never dies
-  bottomBoost: 4,    // m/s kick as you pass the bottom of the arc
-  steer: 2.4,        // 1/s, how fast the arc turns toward the camera
+  maxSpeed: 50,      // m/s, hard cap on the line and off it
+  minLen: 5, maxLen: 40,
+  pump: 15,          // m/s² along the arc with Forward held (scaled by depth in the arc)
+  idlePump: 6,       // m/s² with nothing held, so a swing never dies
+  bottomBoost: 6,    // m/s kick as you pass the bottom of the arc
+  minSwing: 17,      // m/s: holding Forward on a taut line, you never drop below this (momentum assist)
+  steer: 3.2,        // 1/s, how fast the arc turns toward the camera
+  push: 26,          // m/s²: buildings close beside you push you back toward the middle of the street
+  tuck: 30,         // m/s²: extra pull down in a tuck-dive when you're above swing range
+  maxRise: 15,       // m/s: climbing faster than this on a held swing turns the extra into forward speed
   strafe: 10,        // m/s² sideways lean of the arc
   reel: 14,          // m/s reel-in with Sneak
-  releaseUp: 6, releaseFwd: 0.12, // a well-timed release: +6 up, +12% along
-  chainGap: 0.14,    // s between letting go at the top and the next web while the button is held
+  releaseUp: 6, releaseFwd: 0.15, // a well-timed release: +6 up, +15% along
+  chainGap: 0.1,     // s between letting go at the top and the next web while the button is held
   zipSpeed: 40,
 };
 const TRICKS = ['flip', 'corkscrew', 'backflip', 'twist'];
@@ -45,7 +49,7 @@ export function installSpider(proto) {
     const hs = Math.hypot(p.vel.x, p.vel.z);
     const fwd = hs > 5 ? V(p.vel.x / hs, 0, p.vel.z / hs).lerp(lf, 0.75) : lf.clone(); // mostly where you look: the camera is your intent
     if (fwd.lengthSq() < 1e-3) fwd.copy(lf); fwd.normalize();
-    const right = V(-fwd.z, 0, fwd.x), ideal = Math.min(30, 11 + Math.max(hs, 8) * 0.45);
+    const right = V(-fwd.z, 0, fwd.x), ideal = Math.min(36, 13 + Math.max(hs, 8) * 0.5); // faster = longer, sweeping lines
     const dir = V(0, 0, 0), pt = V(0, 0, 0);
     let best = null, bs = -1e9;
     for (const el of [0.55, 0.8, 1.05, 1.3]) for (const az of [0, -0.18, 0.18, -0.45, 0.45, -0.8, 0.8]) {
@@ -56,7 +60,7 @@ export function installSpider(proto) {
       const rx = pt.x - o.x, ry = pt.y - o.y, rz = pt.z - o.z; if (ry < 3) continue;
       const ahead = rx * fwd.x + rz * fwd.z, lat = rx * right.x + rz * right.z; if (ahead < -1) continue;
       const L = Math.hypot(rx, ry, rz), th = Math.atan2(Math.hypot(ahead, lat), ry); // angle off vertical
-      const sc = -Math.abs(L - ideal) * 0.5 - Math.abs(th - 0.65) * 10 + Math.min(ry, 26) * 0.3 - Math.abs(lat) * 0.4 + dir.dot(look) * 5;
+      const sc = -Math.abs(L - ideal) * 0.5 - Math.abs(th - 0.55) * 10 + Math.min(ry, 28) * 0.35 - Math.max(0, ry - 28) * 0.6 - Math.abs(lat) * 0.4 + dir.dot(look) * 5;
       if (sc > bs) { bs = sc; best = { point: pt.clone(), normal: V(h.nx, h.ny, h.nz), cell: [h.x, h.y, h.z] }; }
     }
     return best;
@@ -65,10 +69,10 @@ export function installSpider(proto) {
   proto.startSwing = function () {
     const c = this.ctx, p = c.player(), w = c.world(), look = c.dir();
     const lf = V(look.x, 0, look.z); if (lf.lengthSq() < 1e-4) lf.set(-Math.sin(p.yaw), 0, -Math.cos(p.yaw)); lf.normalize();
-    let a = this.findAnchor(); const sky = !a;
+    let a = this.findAnchor(); const sky = !a; this.noAnchor = false;
     if (!a) { // nothing to stick to: a web to the clouds, so swinging always works (a little cheat, like the comics)...
       // ...but only near the ground. High up with nothing above, you drop until a building comes into reach.
-      if (!p.onGround && !w.raycast(V(p.pos.x, p.pos.y, p.pos.z), V(0, -1, 0), 14)) { this.chainT = 0.1; return; }
+      if (!p.onGround && !w.raycast(V(p.pos.x, p.pos.y, p.pos.z), V(0, -1, 0), 14)) { this.chainT = 0.1; this.noAnchor = true; return; }
       const hs = Math.hypot(p.vel.x, p.vel.z), f = hs > 5 ? V(p.vel.x / hs, 0, p.vel.z / hs).lerp(lf, 0.5).normalize() : lf;
       a = { point: p.pos.clone().addScaledVector(f, 16).add(V(0, 14, 0)), normal: V(0, -1, 0), cell: null };
     }
@@ -82,7 +86,7 @@ export function installSpider(proto) {
     const dist = Math.max(3, chest.distanceTo(pivot));
     // The lowest point of the arc must clear the ground: look straight down under the pivot.
     const g = w.raycast(V(pivot.x, pivot.y - 0.6, pivot.z), V(0, -1, 0), 64), floor = g ? g.y + 1 : -1e9;
-    const target = clamp(Math.min(dist, pivot.y - floor - 2.6), SWING.minLen, SWING.maxLen);
+    const target = clamp(Math.min(dist, pivot.y - floor - 10), SWING.minLen, SWING.maxLen); // the arc bottoms out ~8 m up: swinging, not skimming
     // Speed into the web becomes swing speed: the part pulling away from the anchor (a fall or a dive) is turned
     // along the arc instead of being eaten by the rope.
     const n = chest.clone().sub(pivot).divideScalar(dist), v = p.vel, rad = v.dot(n);
@@ -117,7 +121,7 @@ export function installSpider(proto) {
     if (input.sneak) r.len = Math.max(3, r.len - SWING.reel * dt);
     else if (r.len > r.target) r.len = Math.max(r.target, r.len - 10 * dt);
     // Ground coming up under the arc: shorten so you skim over it instead of scraping.
-    if (p.vel.y < 0 && w.raycast(V(p.pos.x, p.pos.y + 0.2, p.pos.z), V(0, -1, 0), 2.4)) r.len = Math.max(3, r.len - 14 * dt);
+    if (p.vel.y < 0 && w.raycast(V(p.pos.x, p.pos.y + 0.2, p.pos.z), V(0, -1, 0), 3.5)) r.len = Math.max(3, r.len - 18 * dt);
     const v = p.vel;
     r.taut = dist >= r.len - 0.05;
     if (r.taut) {
@@ -138,6 +142,8 @@ export function installSpider(proto) {
         }
         // Strafe leans the arc sideways.
         if (input.strafe) { const side = _d.copy(n).cross(vt).normalize(); v.addScaledVector(side, -input.strafe * SWING.strafe * dt); }
+        // Momentum assist: with Forward held the swing never bogs down below minSwing.
+        if (fwdIn > 0.1 && r.t > 0.2 && ts < SWING.minSwing) v.addScaledVector(vt, Math.min(SWING.minSwing - ts, 25 * dt));
         // Through the bottom of the arc: a kick of speed and a rush of wind.
         if (r.vyPrev < 0 && v.y >= 0 && bottom > 0.55 && ts > 9) {
           v.addScaledVector(vt, SWING.bottomBoost * (0.5 + 0.5 * fwdIn)); c.fovKick(5);
@@ -145,20 +151,24 @@ export function installSpider(proto) {
         }
       }
     }
+    // Forward, not up: rising faster than maxRise, the extra goes into forward speed (keeps a fast run at street height).
+    // (On the line that's done by letting go: the off-line assist in swingAssist turns the extra climb forward.)
+    if (v.y > SWING.maxRise && r.t > 0.3 && r.taut) { r.vyPrev = v.y; this.releaseSwing('top'); return; }
+    if (r.taut && r.vyPrev < 0 && v.y >= 0 && r.bottomT === undefined) r.bottomT = r.t; // passed the bottom of this arc
     r.vyPrev = v.y;
     const sp = v.length(); if (sp > SWING.maxSpeed) v.multiplyScalar(SWING.maxSpeed / sp);
     // Holding on: let go by yourself at the top of the forward arc (past the anchor, still rising, high or slowing).
     const ahead = (chest.x - r.pivot.x) * v.x + (chest.z - r.pivot.z) * v.z > 0, ang = Math.acos(clamp(-n.y, -1, 1));
-    if (r.t > 0.35 && r.taut && v.y > 0 && ahead && (ang > 0.95 || v.y < 3)) { this.releaseSwing('top'); return; }
+    if (r.t > 0.35 && r.taut && v.y > 0 && (ahead && (ang > 0.95 || v.y < 3) || chest.y > r.pivot.y - 5 || (r.bottomT !== undefined && r.t - r.bottomT > 0.55))) { this.releaseSwing('top'); return; } // the top of the arc, level with the anchor, or one arc done
     if (r.t > 5) { this.releaseSwing('top'); return; }
     // Camera: wider with speed, rolling a little with the line's lean.
-    c.fovKick(clamp((sp - 12) * 0.45, 0, 16));
+    c.fovKick(clamp((sp - 10) * 0.55, 0, 22));
     const cr = Math.cos(p.yaw), sr = -Math.sin(p.yaw); this.camRollT = clamp((n.x * cr + n.z * sr) * 0.12, -0.1, 0.1);
     p.ballistic = true; p.keepBallistic = true;
     const h = this.webHandPos(r.anchor, r.hand);
     if (r.web) r.web.set(h, r.anchor, r.taut ? 0 : 0.35);
     r.visT -= dt; if (r.visT <= 0) { r.visT = 0.1; this.visQ.push(['web', h.x, h.y, h.z, r.anchor.x, r.anchor.y, r.anchor.z, 0.13, 0]); }
-    if (sp > 20 && Math.random() < dt * 30) { const s = 3 + Math.random() * 5; c.fx.emit({ x: p.pos.x + v.x * 0.12 + (Math.random() - 0.5) * s, y: p.pos.y + 1 + (Math.random() - 0.5) * s, z: p.pos.z + v.z * 0.12 + (Math.random() - 0.5) * s, vx: -v.x * 0.6, vy: -v.y * 0.6, vz: -v.z * 0.6, life: 0.18, color: [1, 1, 1], grav: 0, drag: 0, glow: false }); }
+    if (sp > 18 && Math.random() < dt * (20 + sp * 1.5)) { const s = 3 + Math.random() * 5; c.fx.emit({ x: p.pos.x + v.x * 0.12 + (Math.random() - 0.5) * s, y: p.pos.y + 1 + (Math.random() - 0.5) * s, z: p.pos.z + v.z * 0.12 + (Math.random() - 0.5) * s, vx: -v.x * 0.6, vy: -v.y * 0.6, vz: -v.z * 0.6, life: 0.18, color: [1, 1, 1], grav: 0, drag: 0, glow: false }); }
   };
 
   proto.releaseSwing = function (why = 'let go') {
@@ -169,13 +179,15 @@ export function installSpider(proto) {
     if (why === 'snap' || why === 'ground' || why === 'wall' || why === 'zip') return;
     const v = p.vel, sp = v.length();
     const ahead = (p.pos.x - r.pivot.x) * v.x + (p.pos.z - r.pivot.z) * v.z > 0;
-    if (why === 'jump') { // kick off the line: a web-launch up and on
+    const inWin = v.y > 0.5 && ahead && sp > 8; // the release window: past the pivot, still rising
+    if (why === 'jump') { // kick off the line: a web-launch up and on; timed in the window it's a perfect launch
       const hs = Math.hypot(v.x, v.z), look = c.dir(), f = hs > 4 ? V(v.x / hs, 0, v.z / hs) : V(look.x, 0, look.z).normalize();
-      v.addScaledVector(f, 6); v.y = Math.max(v.y + 6, 12);
-      this.trick(); c.fovKick(12); playTone(520, 0.12, 'sine', 0.05); playTone(880, 0.16, 'sine', 0.04);
-    } else if (v.y > 0.5 && ahead && sp > 8) { // let go in the window: carried up and on (auto-chains get less lift, so a run holds its height)
-      const k = why === 'top' ? 0.35 : 1;
-      v.addScaledVector(_d.copy(v).normalize(), sp * SWING.releaseFwd * k); v.y += SWING.releaseUp * k;
+      if (inWin) { v.multiplyScalar(1.18); v.addScaledVector(f, 4); v.y = Math.max(v.y + 8, 15); this.vis('ring', [p.pos.x, p.pos.y + 1, p.pos.z, [1, 1, 1], 2.5, 0.25]); c.fovKick(16); playTone(1040, 0.12, 'sine', 0.04); }
+      else { v.addScaledVector(f, 6); v.y = Math.max(v.y + 6, 12); c.fovKick(12); }
+      this.trick(); playTone(520, 0.12, 'sine', 0.05); playTone(880, 0.16, 'sine', 0.04);
+    } else if (inWin) { // let go in the window: carried up and on (auto-chains get less lift, so a run holds its height)
+      const k = why === 'top' ? 0.35 : 1, high = p.pos.y + 1.3 > r.pivot.y - 3; // already up level with the anchor: no more lift
+      v.addScaledVector(_d.copy(v).normalize(), sp * SWING.releaseFwd * (why === 'top' ? 0.6 : 1)); v.y += high ? 0 : SWING.releaseUp * k;
       if (why !== 'top' || Math.random() < 0.3) this.trick(); // chained releases flip now and then; your own always do
       c.fovKick(8); playTone(520, 0.1, 'sine', 0.04); playTone(780, 0.14, 'sine', 0.03);
     } else v.y += 1.5;
@@ -315,6 +327,51 @@ export function installSpider(proto) {
     if (Math.random() < dt * 12) c.fx.emit({ x: p.pos.x - n.x * 0.3, y: p.pos.y + 0.2, z: p.pos.z - n.z * 0.3, vx: n.x * 2, vy: -1, vz: n.z * 2, life: 0.35, color: [0.7, 0.68, 0.64], grav: 6, drag: 1, glow: false });
   };
 
+  // The wall you just bumped: outward normal from probing along last frame's velocity, or null.
+  proto.bumpNormal = function () {
+    const p = this.ctx.player(), w = this.ctx.world(), d = this.prevV;
+    let nx = 0, nz = 0;
+    if (d.x && p.collides(w, p.pos.x + Math.sign(d.x) * 0.12, p.pos.y + 0.1, p.pos.z, 1.6)) nx = -Math.sign(d.x);
+    if (d.z && p.collides(w, p.pos.x, p.pos.y + 0.1, p.pos.z + Math.sign(d.z) * 0.12, 1.6)) nz = -Math.sign(d.z);
+    if (nx && nz) { if (Math.abs(d.x) > Math.abs(d.z)) nz = 0; else nx = 0; }
+    return nx || nz ? V(nx, 0, nz) : null;
+  };
+  // Clipping a building at a glance in the air at speed: push off the facade and keep going.
+  proto.pushOff = function () {
+    const c = this.ctx, p = c.player(), d = this.prevV, hs = Math.hypot(d.x, d.z);
+    if (p.onGround || hs < 12 || !(this.rope || this.swungAir)) return false;
+    const n = this.bumpNormal(); if (!n) return false;
+    const into = -(d.x * n.x + d.z * n.z); if (into / hs > 0.45) return false; // head-on: that's a wall run
+    const ax = d.x + n.x * into, az = d.z + n.z * into, al = Math.hypot(ax, az) || 1, keep = hs * 0.97;
+    const push = Math.min(7, 2 + into * 0.5);
+    p.vel.x = ax / al * Math.sqrt(Math.max(0, keep * keep - push * push)) + n.x * push; p.vel.z = az / al * Math.sqrt(Math.max(0, keep * keep - push * push)) + n.z * push;
+    p.vel.y = Math.max(p.vel.y, 2);
+    this.vis('burst', [p.pos.x - n.x * 0.4, p.pos.y + 0.6, p.pos.z - n.z * 0.4, [[0.75, 0.72, 0.68]], 6, 2, { glow: false, grav: 5, life: 0.4 }]);
+    playTone(240, 0.05, 'triangle', 0.04);
+    return true;
+  };
+  // Assists while airborne between webs (Forward held, moving fast):
+  //  - buildings close beside you push you back toward the middle of the street;
+  //  - above swing range with nothing to web, a tuck-dive drops you back down to where a web reaches.
+  proto.swingAssist = function (dt, input, held) {
+    const c = this.ctx, p = c.player(), w = c.world(), v = p.vel, hs = Math.hypot(v.x, v.z);
+    if (hs > 8 && (this.rope || this.swungAir) && !this.wallRun && !this.zip && !p.onGround) {
+      const fx = v.x / hs, fz = v.z / hs, o = _q.set(p.pos.x, p.pos.y + 1, p.pos.z);
+      for (const s of [1, -1]) {
+        const h = w.raycast(o, _d.set(-fz * s, 0, fx * s), 3.5);
+        if (h && h.t < 3.5) { const k = SWING.push * (1 - h.t / 3.5); v.x -= -fz * s * k * dt; v.z -= fx * s * k * dt; }
+      }
+    }
+    // Same rule off the line while the button is held (chaining).
+    if (held && !this.rope && this.swungAir && v.y > SWING.maxRise && !this.wallRun && !this.zip && this.flipT <= 0.3) { const hs0 = Math.max(hs, 1), ex = v.y - SWING.maxRise, add = Math.sqrt(hs0 * hs0 + ex * ex) / hs0; v.x *= add; v.z *= add; v.y = SWING.maxRise; }
+    this.tucking = false;
+    // Too high: nothing to web, or more than 28 m up with the button held. Tuck and dive back into swing range.
+    const high = held && this.swungAir && v.y < 6 && this.highUp;
+    if (held && (this.noAnchor || high) && !this.rope && !p.onGround && !p.inWater && !this.wallRun && !this.zip) {
+      this.tucking = true; v.y -= SWING.tuck * dt; c.fovKick(clamp((-v.y - 8) * 0.4, 0, 14));
+    }
+  };
+
   // Everything per frame for the spider kits (called from Powers.update).
   proto.spiderTick = function (dt, input = {}) {
     const c = this.ctx, p = c.player();
@@ -324,8 +381,10 @@ export function installSpider(proto) {
     const wasHS = Math.hypot(this.prevV.x, this.prevV.z);
     // Swinging or zipping into a wall at speed turns into a wall run.
     if (p.wallBump && wasHS > 2 && !this.wallRun && !this.zip && !p.inWater) {
-      if (this.rope && wasHS > 8) this.releaseSwing('wall');
-      if (!this.rope) this.wallHit();
+      if (!this.pushOff()) { // clipped a corner or a face at a glance: pushed off it, speed kept, still swinging
+        if (this.rope && wasHS > 8) this.releaseSwing('wall');
+        if (!this.rope) this.wallHit();
+      }
     }
     if (this.zip) this.zipTick(dt, input);
     else if (this.wallRun) this.wallRunTick(dt, input, jumpEdge);
@@ -333,7 +392,12 @@ export function installSpider(proto) {
     // Hold the button and the next web goes out by itself.
     const slot = this.kit.ab.indexOf('webSwing'), held = slot >= 0 && this.held[slot];
     if (this.chainT > 0) this.chainT -= dt;
-    if (held && !this.rope && !this.zip && !this.wallRun && this.chainT <= 0 && !p.inWater && !(c.canAct && !c.canAct())) this.startSwing();
+    // Height check (5 times a second): more than 28 m over the ground between webs?
+    if ((this.highT = (this.highT || 0) - dt) <= 0) { this.highT = 0.2; this.highUp = !p.onGround && !c.world().raycast(_q.set(p.pos.x, p.pos.y, p.pos.z), _d.set(0, -1, 0), 28); }
+    const tuckFirst = this.highUp && this.swungAir && p.vel.y > -14; // too high: tuck-dive down into range before the next web
+    if (held && !this.rope && !this.zip && !this.wallRun && this.chainT <= 0 && !tuckFirst && !p.inWater && !(c.canAct && !c.canAct())) this.startSwing();
+    if (!held || p.onGround) this.noAnchor = false;
+    this.swingAssist(dt, input, held);
     // Perched: Jump springs off (point-launch); walking or dropping off ends it.
     if (this.perch) {
       this.perch.t += dt;
@@ -355,6 +419,11 @@ export function installSpider(proto) {
       const sp = v.length(); if (sp > SWING.maxSpeed) v.multiplyScalar(SWING.maxSpeed / sp);
     }
     if (!this.rope) this.camRollT = 0;
+    // Camera lag: the third-person camera trails further behind the faster you go, then catches up.
+    if (!this.camLag) this.camLag = V(0, 0, 0);
+    const lagOn = (this.rope || this.swungAir || this.zip) && !p.onGround, sp = p.vel.length(), lk = lagOn ? Math.min(1.6, sp * 0.035) / Math.max(sp, 1e-3) : 0;
+    _d.set(-p.vel.x * lk, -p.vel.y * lk * 0.5, -p.vel.z * lk);
+    this.camLag.lerp(_d, Math.min(1, dt * 3));
     this.camRoll = (this.camRoll || 0) + ((this.camRollT || 0) - (this.camRoll || 0)) * Math.min(1, dt * 4);
     this.prevV.set(p.vel.x, 0, p.vel.z);
   };
@@ -366,13 +435,13 @@ export function installSpider(proto) {
     if (this.wallRun) return this.wallRun.up ? 'wallup' : this.wallRun.right ? 'wallrun' : 'wallrun2';
     if (this.flipT > 0 && this.trickPose) return this.trickPose;
     if (this.perch && p.onGround) return 'perch';
-    if (this.diving) return 'webdive';
+    if (this.diving || this.tucking) return 'webdive';
     if (this.swungAir && !p.onGround && !p.inWater && !p.onWall) return p.vel.y > -6 ? 'webfly' : 'webfall';
     return null;
   };
 
   proto.spiderReset = function () {
     if (this.zip && this.zip.web) this.zip.web.end(0.1);
-    this.zip = null; this.wallRun = null; this.perch = null; this.diving = false; this.swungAir = false; this.chainT = 0; this.camRoll = this.camRollT = 0; this.trickPose = null;
+    this.zip = null; this.wallRun = null; this.perch = null; this.diving = false; this.swungAir = false; this.chainT = 0; this.camRoll = this.camRollT = 0; this.trickPose = null; this.noAnchor = false; this.tucking = false; if (this.camLag) this.camLag.set(0, 0, 0);
   };
 }
