@@ -108,6 +108,57 @@ The bundled skins in `skins/` were made by their creators on The Skindex (minecr
 - Kid Flash (CW): https://www.minecraftskins.com/skin/13551076/
 - Reverse-Flash (Reverse Flash): https://www.minecraftskins.com/skin/16904880/
 - Quicksilver (Uncanny Avengers): https://www.minecraftskins.com/skin/14785165/
+- Venom (Symbiote): https://www.minecraftskins.com/skin/24423797/
+- Omni-Man (Classic): https://www.minecraftskins.com/skin/24270988/
+- Invincible (Classic): https://www.minecraftskins.com/skin/24212262/
+- Conquest (Classic): https://www.minecraftskins.com/skin/24182144/
+- Thragg (Grand Regent): https://www.minecraftskins.com/skin/24084761/
+- Cyborg (Titan): https://www.minecraftskins.com/skin/23365535/
+- Shazam (Champion): https://www.minecraftskins.com/skin/23357423/
+- Killer Frost (Ice Queen): https://www.minecraftskins.com/skin/20871761/
+- Rick Sanchez (Lab Coat): https://www.minecraftskins.com/skin/15728560/
+- Morty Smith (Yellow Shirt): https://www.minecraftskins.com/skin/24320390/
+- Nightwing (Blüdhaven): https://www.minecraftskins.com/skin/24274251/
+- Robin (Boy Wonder): https://www.minecraftskins.com/skin/24450656/
+- Vision (Synthezoid): https://www.minecraftskins.com/skin/23389803/
+- Silver Surfer (Herald): https://www.minecraftskins.com/skin/24444578/
+- Doctor Doom (Latverian Armour): https://www.minecraftskins.com/skin/24239962/
+- Loki (God of Mischief): https://www.minecraftskins.com/skin/24438609/
+- Raven (Hooded Cloak): https://www.minecraftskins.com/skin/23553231/
+- The Wasp (Classic): https://www.minecraftskins.com/skin/20218380/
+- Namor (King of Atlantis): https://www.minecraftskins.com/skin/23415975/
+- Monkey D. Luffy (Straw Hat): https://www.minecraftskins.com/skin/20047802/
+- Monkey D. Luffy (Gear 4: Boundman): https://www.minecraftskins.com/skin/21953761/
+- Monkey D. Luffy (Gear 5): https://www.minecraftskins.com/skin/22710952/
+- Naruto Uzumaki (Shippuden): https://www.minecraftskins.com/skin/15000991/
+- Naruto Uzumaki (Sage Mode): https://www.minecraftskins.com/skin/24421489/
+- Naruto Uzumaki (Six Paths Sage Mode): https://www.minecraftskins.com/skin/21509991/
+- Naruto Uzumaki (Baryon Mode): https://www.minecraftskins.com/skin/21986651/
+- Ichigo Kurosaki (Thousand-Year Blood War): https://www.minecraftskins.com/skin/24318522/
+- Ichigo Kurosaki (Bankai): https://www.minecraftskins.com/skin/4343111/
+- Ichigo Kurosaki (Hollow Mask): https://www.minecraftskins.com/skin/22801705/
+- Ichigo Kurosaki (Vasto Lorde): https://www.minecraftskins.com/skin/7236384/
+- Ichigo Kurosaki (True Bankai): https://www.minecraftskins.com/skin/24104498/
+- Son Goku (Base): https://www.minecraftskins.com/skin/22411448/
+- Son Goku (Super Saiyan): https://www.minecraftskins.com/skin/20703565/
+- Son Goku (Super Saiyan 4 (Daima)): https://www.minecraftskins.com/skin/23060834/
+- Son Goku (Super Saiyan Blue): https://www.minecraftskins.com/skin/20470634/
+- Son Goku (Ultra Instinct): https://www.minecraftskins.com/skin/22943370/
+- Satoru Gojo (Blindfold): https://www.minecraftskins.com/skin/22765354/
+- Satoru Gojo (Six Eyes): https://www.minecraftskins.com/skin/22098181/
+- Tanjiro Kamado (Demon Slayer Corps): https://www.minecraftskins.com/skin/15605472/
+- Tanjiro Kamado (Demon Slayer Mark): https://www.minecraftskins.com/skin/20063003/
+- Izuku Midoriya (Hero Costume): https://www.minecraftskins.com/skin/16120781/
+- Izuku Midoriya (Vigilante Deku): https://www.minecraftskins.com/skin/22149598/
+- Izuku Midoriya (Full Cowl 100%): https://www.minecraftskins.com/skin/13870099/
+- Saitama (Hero Suit): https://www.minecraftskins.com/skin/23796456/
+- Saitama (Serious Mode): https://www.minecraftskins.com/skin/24086502/
+- Goku (Super Saiyan, world boss): https://www.minecraftskins.com/skin/24320964/
+- Viltrumite soldiers (the dead floating round Viltrum), battle damage added for Blockhaven:
+  - viltrumite_1: https://www.minecraftskins.com/skin/24329774/
+  - viltrumite_2: https://www.minecraftskins.com/skin/24108112/
+  - viltrumite_3: https://www.minecraftskins.com/skin/24137280/
+  - viltrumite_4 (hair greyed): https://www.minecraftskins.com/skin/24248249/
 
 Pixel font: [Pixelify Sans](https://fonts.google.com/specimen/Pixelify+Sans) (SIL Open Font License).
 
