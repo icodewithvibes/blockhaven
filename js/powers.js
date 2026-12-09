@@ -40,7 +40,7 @@ const A = {
   // Speedster
   speedForce: { name: 'Speed Force', type: 'toggle', cd: 0.3, icon: '⚡', desc: 'Run at super-speed: lightning trail, run up walls, across water.' },
   phase: { name: 'Phase', type: 'hold', cd: 0.5, icon: '≋', desc: 'Vibrate your molecules and walk straight through walls.' },
-  timeSlow: { name: 'Time Slow', type: 'timed', dur: 8, cd: 20, icon: '◷', desc: 'Flash Time: the world crawls. Every hit you land is stored and they all land at once when time comes back.' },
+  timeSlow: { name: 'Time Slow', type: 'timed', dur: 15, cd: 8, icon: '◷', desc: 'Flash Time: the world crawls. Every hit you land is stored and they all land at once when time comes back.' },
   lightningThrow: { name: 'Lightning Throw', type: 'tap', cd: 2.5, icon: '↯', desc: 'Spin up a bolt of Speed Force lightning and hurl it.' },
   // Spider
   webSwing: { name: 'Web Swing', type: 'hold', cd: 0.2, icon: '🕸', desc: 'Hold to swing from a web line. Let go to fly off with your momentum.' },
@@ -604,6 +604,8 @@ export class Powers {
     this.reset();
     this.hero = kitId(id); this.kit = KITS[this.hero]; this.id = this.kit.base || this.hero; // a hero kit moves like its base kit
     this.applyToPlayer();
+    // Speedsters start with the Speed Force on: the lightning, trail and speed are who they are.
+    const sf = this.kit.ab.indexOf('speedForce'); if (sf >= 0 && !this.on[sf]) this.press(sf);
   }
   reset() {
     const p = this.ctx.player();
@@ -627,6 +629,7 @@ export class Powers {
     p.runSpeed = null; p.flySpeed = null; p.waterWalk = false; p.canFly = false; p.autoStep = false; p.noFall = false; p.glide = false; p.swimBoost = false; p.climb = false;
     if (this.isOn('speedForce')) { p.runSpeed = [12, 52]; p.waterWalk = true; p.autoStep = true; p.noFall = true; p.climb = true; } // climb: run up walls (speedkit.js sets the speed)
     p.speedster = this.isOn('speedForce'); // momentum physics (speedforce.js speedsterMove)
+    if (p.speedster) p.flySpeed = [16, 52]; // flying as a speedster is running on air, at running speed
     if (this.isOn('hellRide')) { p.runSpeed = [12, 22]; p.waterWalk = true; p.autoStep = true; p.noFall = true; }
     if (this.isOn('iceSlide')) { p.runSpeed = [8, 13]; p.noFall = true; }
     const flyAb = ['flight', 'windRide', 'jetFlight', 'hammerFlight', 'flameOn', 'binaryFlight', 'levitate', 'lanternFlight', 'surfBoard'].find(a => this.isOn(a));
@@ -1012,7 +1015,7 @@ export class Powers {
     if (this.flipT > 0) return 'flip';
     if (this.isOn('speedForce') && p.onGround && p.skid > 0.3 && p.speed > 5 && !p.onWall) return 'skid';
     if (this.isOn('speedForce') && p.onGround && p.speed > 7) return 'run';
-    if (this.isOn('speedForce') && !p.onGround && !p.onWall && !p.inWater && !p.flying && p.speed > 12) return 'airrun'; // running on air off a ramp, ledge or wall top
+    if (this.isOn('speedForce') && !p.onWall && !p.inWater && (p.flying || (!p.onGround && p.speed > 12))) return 'airrun'; // speedsters run on air: off a ramp, ledge or wall top, and in flight
     if (this.isOn('hellRide') && p.onGround && p.speed > 7) return 'run';
     if (p.flying && p.canFly) return this.takeoffT > 0 ? this.takeoffName : this.flyPose(p);
     if (p.flying) return this.flyPose(p, true); // plain creative flight gets its own easy-going poses

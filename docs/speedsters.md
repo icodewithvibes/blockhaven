@@ -13,6 +13,8 @@ Code map:
 | Flash Time (time slow), stacked hits, wall running | `js/speedkit.js` | hero-powers session |
 | Abilities (speed punches, tornado, remnants, sonic rush…) | `js/heroes.js`, `js/powers.js` | hero-powers session |
 
+Speedsters start with Speed Force switched on when the hero is picked (`Powers.setPower`).
+
 How it's wired: `Powers.trailKind()` returns `'speed'` for Flash (kit `speedster`) and `'speed:<hero>'` for the others (`speed:kidflash`, `speed:reverseflash`, `speed:quicksilver`). That string is also sent over the network as `tk`, so remote players get the same look. `PowerTrail.update` hands any `speed*` kind to one `SpeedForce` per runner. When Speed Force turns off, the trail left behind keeps fading out.
 
 ---
@@ -144,7 +146,7 @@ The `'run'` pose in skin.js is used when Speed Force is on, the runner is on the
 | Arms | opposite the legs: shoulder `−0.3 − 1.1 cos φ`, elbow 1.35–1.65 rad (locked near 90°), knife hands, 0.14 rad splay. |
 | Bounce | `0.05 |sin φ| − 0.05` m: two bounces per cycle, hips a little low. |
 
-**`'airrun'`** (Speed Force on, in the air above 12 m/s: off ramps, ledges, wall tops): the legs keep running on air, but slower and longer. Stride rate `1.6 + 0.08 v` cycles/s (max 5); hip swing `−0.35 + 1.35 cos φ`; the reaching leg nearly straight, the trailing one folded (knee `0.15 + 1.4 max(0, sin φ)`); body laid forward `0.65 + 0.004 v` rad (max +0.25); arms swept back like wings at +0.95 rad with a small flutter; 60% of the ground bank. Lightning keeps pouring off because the trail samples horizontal speed, on the ground or not.
+**`'airrun'`** (Speed Force on, in the air above 12 m/s off ramps, ledges and wall tops, and always while flying; a speedster flies at running speed, `flySpeed = [16, 52]`): the legs keep running on air, but slower and longer. Stride rate `1.6 + 0.08 v` cycles/s (max 5); hip swing `−0.35 + 1.35 cos φ`; the reaching leg nearly straight, the trailing one folded (knee `0.15 + 1.4 max(0, sin φ)`); body laid forward `0.65 + 0.004 v` rad (max +0.25); arms swept back like wings at +0.95 rad with a small flutter; 60% of the ground bank. Lightning keeps pouring off because the trail samples horizontal speed, on the ground or not.
 
 **Direction blending** (`'run'` and `'airrun'` share one case): three smoothed values drive everything so nothing snaps. `f` is the cosine of travel direction relative to the body (1 forward, −1 backward). `sd` is the sideways sine. `vv` is vertical speed / 14, clamped to ±1 (air only). A fourth value blends ground and air over about 0.15 s.
 - **Backward:** the stride cycle plays in reverse (a back-pedal sprint), strides are 30% shorter, and the body leans back by 0.42.
