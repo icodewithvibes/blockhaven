@@ -645,6 +645,7 @@ export class PlayerModel {
     const aim = (arm, dz = 0) => arm.rotation.set(-PI / 2 + hx, 0, dz);
     const pb = (kR, kL, eR, eL) => { a.poseBend = mir ? [kL, kR, eL, eR] : [kR, kL, eR, eL]; }; // knee/elbow bends for this pose, mirror-aware
     const ease = x => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
+    const mixv = (p, q, f) => p + (q - p) * f;
     // Landing crouch: drop fast, hold, then rise back up over the second half.
     const landCurve = (k, dur) => k < 0.07 ? ease(k / 0.07) : 1 - ease((k - dur * 0.5) / (dur * 0.45));
     switch (pose) {
@@ -1347,17 +1348,34 @@ export class PlayerModel {
         P.rightLeg.rotation.set(-0.7 + fl(4, 0.35), 0, 0.2); P.leftLeg.rotation.set(-0.3 + fl(6, 0.35), 0, -0.2);
         P.head.rotation.set(0.45 * sg + fl(8, 0.15), 0, 0); P.body.rotation.x = 0.1 * sg;
         a.poseBend = [0.7 + fl(5, 0.2), 0.95, 0.5, 0.7]; break; }
-      case 'downed': { // landed: flat on the back, limbs splayed, a bounce on impact settling out
-        const b = Math.exp(-k * 9) * Math.abs(Math.sin(k * 22));
-        this.tilt.rotation.set(-PI / 2 * sg, 0, 0.12); this.tilt.position.y = 0.2 + b * 0.25;
-        P.rightArm.rotation.set(-2.6 + b, 0, -0.9); P.leftArm.rotation.set(-2.2 - b, 0, 0.7);
-        P.rightLeg.rotation.set(-0.15 + b * 0.4, 0, 0.35); P.leftLeg.rotation.set(0.1, 0, -0.25); P.head.rotation.set(-0.3 * sg + b * 0.5, 0.4, 0); break; }
-      case 'ko': { // knocked out cold: thrown flat, bounces once or twice, then lies limp with the head lolled over
+      case 'downed': { // beaten: slams down and bounces, then stays down and struggles (writhing, clutching, rolling
+        // onto a side, curling up, trying to push up on the arms and collapsing again), never quite still
+        const b = Math.exp(-k * 9) * Math.abs(Math.sin(k * 22)), on = ease((k - 0.45) / 0.8), u = k + (a.dSeed ?? (a.dSeed = Math.random() * 9));
+        const roll = Math.sin(u * 0.55) * Math.abs(Math.sin(u * 0.55)), curl = 0.5 + 0.5 * Math.sin(u * 1.25 + 1), wr = Math.sin(u * 2.3);
+        const c = (u % 6.2), push = (c > 3.4 ? ease((c - 3.4) / 1.0) : 0) * (1 - ease((c - 4.75) / 0.16)) * on; // the slow push up and the sudden collapse
+        const fall = c > 4.75 && c < 5.3 ? Math.exp(-(c - 4.75) * 10) * Math.abs(Math.sin((c - 4.75) * 26)) : 0;
+        const tr = Math.sin(t * 47) * 0.04 * push, lift = 0.85 * push;
+        this.tilt.rotation.set((-PI / 2 + lift) * sg, roll * 0.95 * on * (1 - push), 0.12 + roll * 0.25 * on * (1 - push)); this.tilt.position.y = 0.2 + b * 0.25 + fall * 0.1 + push * 0.12;
+        const clutch = on * (1 - push) * (0.55 + 0.45 * curl); // hands drawn in to the gut
+        P.rightArm.rotation.set(mixv(-2.6 + b, -0.95, clutch) * (1 - push) + (0.35 + tr) * push, 0, mixv(-0.9, 0.55, clutch) * (1 - push) - 0.25 * push);
+        P.leftArm.rotation.set(mixv(-2.2 - b, -1.1, clutch) * (1 - push) + (0.35 - tr) * push, 0, mixv(0.7, -0.5, clutch) * (1 - push) + 0.25 * push);
+        const kn = on * (1 - push * 0.6);
+        P.rightLeg.rotation.set(-0.15 + b * 0.4 - (0.25 + 0.75 * curl + 0.2 * wr) * kn - lift, 0, 0.35 - 0.2 * kn);
+        P.leftLeg.rotation.set(0.1 - (0.15 + 0.6 * (1 - curl) - 0.2 * wr) * kn - lift, 0, -0.25 + 0.15 * kn);
+        P.head.rotation.set(-0.3 * sg + b * 0.5 + (0.55 * push + 0.15 * curl * on) * sg, 0.4 * (1 - on) + Math.sin(u * 0.9) * 0.45 * on * (1 - push), 0);
+        P.body.rotation.x = 0.1 * curl * on;
+        a.poseBend = [(0.3 + 1.3 * curl + 0.3 * wr) * kn + 0.4 * push, (0.3 + 1.0 * (1 - curl)) * kn + 0.5 * push, 1.5 * clutch + 0.25 * push, 1.4 * clutch + 0.25 * push];
+        break; }
+      case 'ko': { // knocked out cold: thrown flat, bounces once or twice, then lies limp with the head lolled over;
+        // every so often a groggy twitch, a hand flopping, a slow roll of the head as they half come round
         const b = Math.exp(-k * 6) * Math.abs(Math.sin(k * 16)), still = 1 - Math.exp(-k * 3), br = Math.sin(t * 1.6) * 0.02 * still;
-        this.tilt.rotation.set(-PI / 2 * sg, 0, 0.18 + b * 0.3); this.tilt.position.y = 0.16 + b * 0.35;
-        P.rightArm.rotation.set(-1.9 + b * 0.8, 0.2, -1.2 - b * 0.4); P.leftArm.rotation.set(-0.5 - b * 0.6, -0.2, 1.3 + b * 0.3);
-        P.rightLeg.rotation.set(-0.35 + b * 0.5, 0, 0.45); P.leftLeg.rotation.set(0.15 - b * 0.3, 0, -0.3);
-        P.head.rotation.set(-0.2 * sg + b * 0.4 + br, 0.95 * still, 0.25 * still); P.body.rotation.x = br; break; }
+        const u = k + (a.dSeed ?? (a.dSeed = Math.random() * 9)), c = u % 4.7, tw = c > 3.9 ? Math.sin(ease((c - 3.9) / 0.8) * PI) * still : 0;
+        const gro = Math.max(0, Math.sin(u * 0.45)) * still;
+        this.tilt.rotation.set(-PI / 2 * sg, 0, 0.18 + b * 0.3 + 0.06 * tw); this.tilt.position.y = 0.16 + b * 0.35;
+        P.rightArm.rotation.set(-1.9 + b * 0.8 + 0.35 * tw, 0.2, -1.2 - b * 0.4 + 0.2 * tw); P.leftArm.rotation.set(-0.5 - b * 0.6, -0.2, 1.3 + b * 0.3 - 0.15 * gro);
+        P.rightLeg.rotation.set(-0.35 + b * 0.5 - 0.3 * gro, 0, 0.45); P.leftLeg.rotation.set(0.15 - b * 0.3 - 0.12 * tw, 0, -0.3);
+        P.head.rotation.set(-0.2 * sg + b * 0.4 + br + 0.12 * gro * sg, 0.95 * still - 0.6 * gro, 0.25 * still); P.body.rotation.x = br;
+        a.poseBend = [0.15 + 0.6 * gro, 0.1 + 0.2 * tw, 0.25 + 0.6 * tw, 0.2]; break; }
       case 'getup': { // kip-up: legs swing, push off the hands, land in a crouch, stand
         const f = ease(Math.min(1, k / 0.36)), arc = Math.sin(f * PI);
         a.poseBend = [1.6 * arc, 1.6 * arc, 0.5 * arc, 0.5 * arc];
