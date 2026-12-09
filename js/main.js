@@ -54,6 +54,7 @@ import { SpaceView, PLANETS, SPACE_Y, GRAVITY, DIM_NAMES, alienPos, alienSpots, 
 import { Voyage } from './voyage.js';
 import { Xenos, SPECIES } from './xeno.js';
 import { Pirate } from './pirate.js';
+import { Flash } from './flash.js';
 
 THREE.ColorManagement.enabled = false;
 const $ = id => document.getElementById(id);
@@ -198,16 +199,16 @@ const powerCtx = {
   ghost: () => afterImages.spawn(localModel, myColor()),
   get model() { return localModel; }, // hero clones copy your model and skin
   scene,
-  mobRay: (o, d, max) => { let best = null; for (const h of [mobs.raycast(o, d, max), bosses.raycast(o, d, max), arena.ray(o, d, max), ufos.raycast(o, d, max), xenos.raycast(o, d, max), pirate.raycast(o, d, max)]) if (h && (!best || h.dist < best.dist)) best = h; return best; },
+  mobRay: (o, d, max) => { let best = null; for (const h of [mobs.raycast(o, d, max), bosses.raycast(o, d, max), arena.ray(o, d, max), ufos.raycast(o, d, max), xenos.raycast(o, d, max), pirate.raycast(o, d, max), cityFlash.raycast(o, d, max)]) if (h && (!best || h.dist < best.dist)) best = h; return best; },
   mobsNear: (x, y, z, r) => {
     const out = [];
     for (const m of mobs.mobs.values()) if (m.deadT < 0 && Math.hypot(m.pos.x - x, m.pos.y + (m.h || 1) / 2 - y, m.pos.z - z) < r + 0.4) out.push(m);
-    return out.concat(bosses.near(x, y, z, r), arena.near(x, y, z, r), ufos.near(x, y, z, r), xenos.near(x, y, z, r), pirate.near(x, y, z, r));
+    return out.concat(bosses.near(x, y, z, r), arena.near(x, y, z, r), ufos.near(x, y, z, r), xenos.near(x, y, z, r), pirate.near(x, y, z, r), cityFlash.near(x, y, z, r));
   },
   hitMob: (m, dmg, knock, from) => { const r = powerCtx.hitMobRaw(m, dmg, knock, from); impact.hit(m, dmg, knock, from); return r; },
-  hitMobRaw: (m, dmg, knock, from) => (combat.noteHit(m), m.ufoCrew) ? ufos.hit(m, dmg, from) : m.opFoe ? pirate.hit(m, dmg, knock, from) : m.xeno ? xenos.hit(m, dmg, from, knock) : m.isPlayer ? arena.hit(m, dmg, knock, from) : (m.isBoss ? bossAct : mobAct)(m, 'hit', { dmg, knock, from }),
-  statusMob: (m, st, t) => m.ufoCrew || m.xeno || m.opFoe ? null : m.isPlayer ? arena.status(m, st, t) : (m.isBoss ? bossAct : mobAct)(m, 'status', { s: st, t }),
-  pullMob: (m, to) => { if (m.isPlayer) arena.pull(m, to); else if (!m.isBoss && !m.ufoCrew && !m.xeno && !m.opFoe) mobAct(m, 'pull', { to: [to.x, to.y, to.z] }); },
+  hitMobRaw: (m, dmg, knock, from) => (combat.noteHit(m), m.ufoCrew) ? ufos.hit(m, dmg, from) : m.opFoe ? pirate.hit(m, dmg, knock, from) : m.flFoe ? cityFlash.hit(m, dmg, knock, from) : m.xeno ? xenos.hit(m, dmg, from, knock) : m.isPlayer ? arena.hit(m, dmg, knock, from) : (m.isBoss ? bossAct : mobAct)(m, 'hit', { dmg, knock, from }),
+  statusMob: (m, st, t) => m.ufoCrew || m.xeno || m.opFoe || m.flFoe ? null : m.isPlayer ? arena.status(m, st, t) : (m.isBoss ? bossAct : mobAct)(m, 'status', { s: st, t }),
+  pullMob: (m, to) => { if (m.isPlayer) arena.pull(m, to); else if (!m.isBoss && !m.ufoCrew && !m.xeno && !m.opFoe && !m.flFoe) mobAct(m, 'pull', { to: [to.x, to.y, to.z] }); },
   canAct: () => arena.canAct(),
   hurtMobsNear: (x, y, z, r, dmg, knock) => { for (const m of powerCtx.mobsNear(x, y, z, r)) powerCtx.hitMob(m, dmg, knock, [x, y, z]); },
   timeScale: v => { G.timeScale = v; },
@@ -1094,7 +1095,7 @@ const pad = new Pad({
   setBreak: v => { G.mouseL = v; if (v) G.breakCD = 0; },
   setPlace: v => { G.mouseR = v; if (v) G.placeCD = 0; },
   slot: d => selectSlot((G.inv.sel + (d > 0 ? 1 : 8)) % 9),
-  inventory: () => { if (junk.tipText) junk.key(); else if (pirate.tipText) pirate.key(); else if (ufos.tipText) ufos.key(); else openInventory(); },
+  inventory: () => { if (junk.tipText) junk.key(); else if (pirate.tipText) pirate.key(); else if (cityFlash.tipText) cityFlash.key(); else if (ufos.tipText) ufos.key(); else openInventory(); },
   transform: () => powers.transform(),
   camera: () => cycleCamera(),
   map: () => { minimap.big = !minimap.big; minimap.setSize(); minimap.center = null; },
@@ -1516,7 +1517,7 @@ document.addEventListener('keydown', e => {
     if (k === 'e') { openInventory(); e.preventDefault(); return; }
     if (k === 't' || k === '/') { openChat(k === '/' ? '/' : ''); e.preventDefault(); return; }
     if (k === 'v') cycleCamera();
-    if (k === 'h' && !junk.key() && !pirate.key()) ufos.key();
+    if (k === 'h' && !junk.key() && !pirate.key() && !cityFlash.key()) ufos.key();
     if (k === 'j') { emotes.toggle(); e.preventDefault(); return; }
     if (k === 'p') { agents.openChat(agents.chatTo || 'both', true); e.preventDefault(); return; } // phone Rick & Morty from anywhere
     if (k === 'b') doomBolt();
@@ -2407,7 +2408,7 @@ function frame(now, bg) {
     const active = G.state === 'playing' && (document.pointerLockElement === canvas || G.testInput || pad.active || tc.active);
     const input = arena.filterInput(active && !combat.helpless() && !cutscene.active ? (G.testKeys || withPad(readInput())) : { fwd: 0, strafe: 0, jump: false, sneak: false, sprint: false });
     arena.update(dt);
-    if (G.state === 'playing') { junk.drive(dt, input); pirate.drive(dt, input); ufos.drive(dt, input); } // driving Rick's ship; walking around inside a UFO, or flying one
+    if (G.state === 'playing') { junk.drive(dt, input); pirate.drive(dt, input); cityFlash.drive(dt, input); ufos.drive(dt, input); } // driving Rick's ship; walking around inside a UFO, or flying one
     const inSpace = G.dim === 'space'; // no ground in space: powers and combat still run, voyage.fly moves you
     if ((inSpace || w.isLoaded(p.pos.x, p.pos.z)) && G.state === 'playing') {
       if (G.mode !== 'creative' && !p.canFly && !inSpace) p.flying = false;
@@ -2451,14 +2452,14 @@ function frame(now, bg) {
   // goes to friends in one message.
   G.world.flushRemesh(p.pos.x, p.pos.z);
   if (debrisOut.length) { if (net.online) net.sendCustom({ t: 'fx', k: 'vb', l: debrisOut.splice(0, 12) }); if (debrisOut.length > 24) debrisOut.length = 24; }
-  updateCamera(); ufos.camera(camera, G.camMode, eyePos); junk.camera(camera, G.camMode, eyePos); pirate.camera(camera, G.camMode); cutscene.camera(camera);
+  updateCamera(); ufos.camera(camera, G.camMode, eyePos); junk.camera(camera, G.camMode, eyePos); pirate.camera(camera, G.camMode); cutscene.camera(camera); cityFlash.camera(camera);
   camera.rotation.z += combat.roll + (powers.camRoll || 0); combat.draw(dt); // camRoll: the web line's lean (spiderkit.js)
   updateSky(dt);
   spaceView.update(dt, camera, G.dim, { alt: G.dim === 'earth' ? G.alt || 0 : 0 });
-  ufos.update(dt, camera, { alt: G.dim === 'earth' ? G.alt || 0 : 0, night: dayAmount() < 0.25 }); junk.update(dt); pirate.update(dt, camera.position);
+  ufos.update(dt, camera, { alt: G.dim === 'earth' ? G.alt || 0 : 0, night: dayAmount() < 0.25 }); junk.update(dt); pirate.update(dt, camera.position); cityFlash.update(dt, camera.position);
   updateSpaceHud();
   // Local model (visible in 3rd person, always animated so it's ready).
-  localModel.root.visible = G.camMode !== 0 || cutscene.active || !!(pirate.at && pirate.at.piloting);
+  localModel.root.visible = (G.camMode !== 0 || cutscene.active || !!(pirate.at && pirate.at.piloting) || cityFlash.showMe) && !cityFlash.hideMe;
   localModel.root.position.copy(p.pos);
   if (combat.dodging()) localModel.anim.bodyYaw = p.yaw; // dodges keep facing the way you look
   localModel.animate(dt, { yaw: p.yaw, pitch: p.pitch, speed: combat.dodging() ? 0 : p.speed, moveYaw: p.moveYaw, sneak: p.sneak, swinging: G.wantSwing, pose: G.riding || junk.aboard ? 'sit' : combat.pose() || emotes.pose() || powers.pose(p), prop: powers.prop(), mask: !!G.mask, stretch: powers.stretchState(), eyes: powers.eyes() });
@@ -2916,6 +2917,19 @@ const pirate = new Pirate(scene, {
   hear: text => { for (const k of ['rick', 'morty']) if (agents.runs(k)) agents.agents[k].hear('(event)', text, false); },
 });
 window.__bh.pirate = pirate;
+// Central City (flash.js): Barry Allen's story from the schoolyard to the Flash, with its own dialogue, clues and villains.
+const cityFlash = new Flash(scene, {
+  dim: () => G.dim, world: () => G.world, player: () => G.player, playing: () => G.state === 'playing', cine: () => cutscene.active,
+  flags: () => talk.state.flags, save: () => saveSoon(), fx, after: afterImages, toast, cutscene, keyLabel: () => (tc.active ? 'Tap' : pad.active ? '△' : 'H'),
+  hurt: (n, from, knock) => hurtLocal(n, from, knock), give: (name, n) => giveOrDrop({ id: IT[name] ?? B[name], count: n }),
+  shake: a => powerCtx.shake(a), flash: a => { fx.flash = Math.max(fx.flash || 0, a); },
+  hold: on => { agents.hold = on; $('hud').classList.toggle('cine', on); G.mouseL = G.mouseR = false; },
+  setScale: v => localModel.root.scale.setScalar(v), setSkin: c => setMySkin(c, false, false), travel: travelTo,
+  restoreSkin: () => { const s = JSON.parse(localStorage.getItem('bh_skin') || 'null'); if (s && s.data) loadImage(s.data).then(img => setMySkin(processSkin(img).canvas, !!s.slim, false)).catch(() => { }); else setMySkin(defaultSkinCanvas(), false, false); },
+  powerId: () => powers.id, setPower: id => { powers.setPower(id); refreshPowerUI(); }, restorePower: () => { powers.setPower(settings.power || 'none'); refreshPowerUI(); },
+  unlock: () => { settings.heroSkin = 'the-flash.png'; settings.power = 'speedster'; saveSettings(); powers.setPower('speedster'); refreshPowerUI(); loadImage('skins/the-flash.png').then(processSkin).then(r => setMySkin(r.canvas, r.slim, true)).catch(() => { }); },
+});
+window.__bh.flash = cityFlash;
 // Rick's workshop (workshop.js): when nobody's giving them orders, Rick and Morty get on with their work.
 let wsFxT = 0;
 const workshop = new Workshop({

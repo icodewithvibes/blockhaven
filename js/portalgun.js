@@ -15,10 +15,10 @@ const ARRIVALS = {
 };
 const sampleCh = (c, t, fps) => { if (!c) return null; const f = Math.max(0, t) * fps, i = Math.floor(f); if (i >= c.length - 1) return c[c.length - 1]; return c[i] + (c[i + 1] - c[i]) * (f - i); };
 
-const DESTS = ['pair', 'earth', 'c137', 'cronen', 'rick', 'moon', 'rubra', 'amora', 'glacia', 'verdant', 'ember', 'velorum', 'kessa', 'tumble', 'halo', 'grand'];
+const DESTS = ['pair', 'earth', 'c137', 'cronen', 'rick', 'moon', 'rubra', 'amora', 'glacia', 'verdant', 'ember', 'velorum', 'kessa', 'tumble', 'halo', 'grand', 'central'];
 // What the gun's little screen reads for each place.
-const CODE = { pair: 'LINK', earth: 'EARTH', c137: 'C-137', cronen: 'CRNBG', rick: 'J-HALO', moon: 'LUMEN', rubra: 'CNDRL', amora: 'AMORE', glacia: 'FROST', verdant: 'MOSS', ember: 'EMBER', velorum: 'NMBRA', kessa: 'KESSA', tumble: 'TMBLE', halo: 'RING', grand: 'GRAND' };
-const ABOUT = { pair: 'Two portals right here, linked to each other', earth: 'Back home, where you left', c137: 'Rick and Morty\'s real home street', cronen: 'The same street... gone very wrong', rick: 'Rick\'s garage', moon: 'Earth\'s moon', rubra: 'The red planet', amora: 'Pink island planet', glacia: 'Ice planet', verdant: 'Giant mushroom planet', ember: 'Volcano planet', velorum: 'Floating sky islands', kessa: 'Amber moon', tumble: 'Tiny lumpy moon', halo: 'Nimbara\'s ring', grand: 'Open sea, islands and the Straw Hat Pirates' };
+const CODE = { pair: 'LINK', earth: 'EARTH', c137: 'C-137', cronen: 'CRNBG', rick: 'J-HALO', moon: 'LUMEN', rubra: 'CNDRL', amora: 'AMORE', glacia: 'FROST', verdant: 'MOSS', ember: 'EMBER', velorum: 'NMBRA', kessa: 'KESSA', tumble: 'TMBLE', halo: 'RING', grand: 'GRAND', central: 'CCITY' };
+const ABOUT = { pair: 'Two portals right here, linked to each other', earth: 'Back home, where you left', c137: 'Rick and Morty\'s real home street', cronen: 'The same street... gone very wrong', rick: 'Rick\'s garage', moon: 'Earth\'s moon', rubra: 'The red planet', amora: 'Pink island planet', glacia: 'Ice planet', verdant: 'Giant mushroom planet', ember: 'Volcano planet', velorum: 'Floating sky islands', kessa: 'Amber moon', tumble: 'Tiny lumpy moon', halo: 'Nimbara\'s ring', grand: 'Open sea, islands and the Straw Hat Pirates', central: 'Central City: STAR Labs, and Barry Allen\'s story' };
 const W = 2.2, H = 2.5;           // portal size (blocks): nearly round, like the show's
 const LIFE = { pair: 150, world: 60, blink: 2.4 };
 // Animation curves keyframed in Blender (models/portal_anim.blend → portal_anim.json, sampled at 60 fps):

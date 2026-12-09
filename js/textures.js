@@ -3,6 +3,7 @@
 // clustered noise instead of white noise, and bevels/outlines on bricks, ores and planks.
 import { TILES, BLOCKS, TYPE, PLANT } from './blocks.js';
 import { mulberry32 } from './noise.js';
+import { FLASH_PAINT } from './flashtex.js';
 
 const S = 16;
 
@@ -594,6 +595,7 @@ for (const [n, c] of Object.entries(WOOL)) {
   };
 }
 
+Object.assign(PAINT, FLASH_PAINT); // Central City (the Flash world)
 let cache = null;
 export function buildTiles() {
   if (cache) return cache;

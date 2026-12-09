@@ -1,4 +1,5 @@
 // Block registry. Add new blocks here (and a painter in textures.js for any new tile).
+import { FLASH_TILES } from './flashtex.js';
 export const TILES = [
   'grass_top', 'grass_side', 'dirt', 'stone', 'cobble', 'sand', 'log_side', 'log_top', 'leaves', 'planks',
   'glass', 'water', 'bedrock', 'brick', 'snow', 'snow_side', 'gravel', 'coal_ore', 'iron_ore',
@@ -24,6 +25,8 @@ export const TILES = [
   'roof_red', 'roof_slate', 'plaster', 'window', 'fence', 'fence_top', 'doom_brick', 'doom_glass', 'banner_doom',
   // working blocks: doors, trapdoors, ladders, beds, gates
   'door_lo', 'door_hi', 'trapdoor', 'ladder', 'bed_head', 'bed_foot', 'bed_side', 'bed_foot_blue', 'bed_side_blue', 'gate',
+  // Central City, the Flash world (flashtex.js)
+  ...FLASH_TILES,
 ];
 const T = Object.fromEntries(TILES.map((n, i) => [n, i]));
 
@@ -47,6 +50,9 @@ export const B = {
   ROOF_RED: 92, ROOF_SLATE: 93, PLASTER: 94, WINDOW: 95, FENCE: 96, DOOM_BRICK: 97, DOOM_GLASS: 98, BANNER_DOOM: 99,
   // Working blocks live at 200+ (items skip those ids). A door is 8 ids: DOOR + axis + 2*open + 4*upper half.
   DOOR: 200, TRAPDOOR: 208, TRAPDOOR_OPEN: 209, LADDER: 210, BED: 214, BED_HEAD: 215, BED_BLUE: 216, BED_HEAD_BLUE: 217, GATE: 218,
+  // Central City (the Flash world): 240-254.
+  ASPHALT: 240, ROAD_LINE: 241, SIDEWALK: 242, CITY_BRICK: 243, OFFICE_GLASS: 244, OFFICE_LIT: 245, CONCRETE: 246, STAR_STEEL: 247,
+  STAR_GLASS: 248, LAB_FLOOR: 249, LAB_SCREEN: 250, PIPE_CELL: 251, TREADMILL: 252, CAFE_SIGN: 253, ACCEL_RING: 254,
 };
 
 export const BLOCKS = [];
@@ -170,6 +176,23 @@ def(B.DOOM_BRICK, 'Doom Bricks', 'doom_brick', { hardness: 8 });
 def(B.DOOM_GLASS, 'Doom Glass', 'doom_glass', { hardness: 3, emissive: true, sound: 'glass' });
 def(B.BANNER_DOOM, 'Doom Banner', 'banner_doom', { hardness: 0.8, sound: 'cloth' });
 
+// Central City (flashworld.js): streets, towers and STAR Labs.
+def(B.ASPHALT, 'Asphalt', 'asphalt', { hardness: 2 });
+def(B.ROAD_LINE, 'Road Line', ['asphalt_line', 'asphalt', 'asphalt'], { hardness: 2 });
+def(B.SIDEWALK, 'Sidewalk', ['sidewalk', 'concrete', 'concrete'], { hardness: 2.2 });
+def(B.CITY_BRICK, 'City Brick', 'city_brick', { hardness: 3 });
+def(B.OFFICE_GLASS, 'Office Glass', 'office_glass', { hardness: 1.2, sound: 'glass' });
+def(B.OFFICE_LIT, 'Lit Office Window', 'office_lit', { hardness: 1.2, emissive: true, sound: 'glass' });
+def(B.CONCRETE, 'Concrete', 'concrete', { hardness: 3 });
+def(B.STAR_STEEL, 'STAR Labs Cladding', 'star_steel', { hardness: 5 });
+def(B.STAR_GLASS, 'STAR Labs Glass', 'star_glass', { type: TRANSLUCENT, hardness: 1, sound: 'glass' });
+def(B.LAB_FLOOR, 'Lab Floor', 'lab_floor', { hardness: 2 });
+def(B.LAB_SCREEN, 'Lab Monitor', ['star_steel', 'star_steel', 'lab_screen'], { hardness: 1, emissive: true, sound: 'glass' });
+def(B.PIPE_CELL, 'Pipeline Cell Field', 'pipe_cell', { type: CUTOUT, hardness: 6, emissive: true, sound: 'glass' });
+def(B.TREADMILL, 'Speed Lab Treadmill', ['treadmill', 'star_steel', 'star_steel'], { hardness: 4 });
+def(B.CAFE_SIGN, 'Cafe Sign', 'cafe_sign', { hardness: 1, emissive: true, sound: 'wood' });
+def(B.ACCEL_RING, 'Accelerator Ring', 'accel_ring', { hardness: 8, emissive: true });
+
 // ----- Working blocks: doors, trapdoors, ladders, beds and gates -----
 // Each is drawn as a few boxes, given in 16ths of a block: [x0, y0, z0, x1, y1, z1]. Ids that only differ by state
 // (open, facing, which half) are 'variants': they drop and show in the block index as their base block.
@@ -226,5 +249,5 @@ for (const [mat, ids] of Object.entries({
   sand: [B.MARS_SAND],
   gravel: [B.GRAVEL],
   snow: [B.SNOW, B.SNOW_BLOCK],
-  metal: [B.GOLD_BLOCK, B.DIAMOND_BLOCK, B.DOOM_STEEL, B.DOOM_TRIM, B.ALIEN_METAL, B.LANTERN],
+  metal: [B.GOLD_BLOCK, B.DIAMOND_BLOCK, B.DOOM_STEEL, B.DOOM_TRIM, B.ALIEN_METAL, B.LANTERN, B.STAR_STEEL, B.ACCEL_RING, B.TREADMILL],
 })) for (const id of ids) if (id !== undefined && BLOCKS[id]) BLOCKS[id].sound = mat;

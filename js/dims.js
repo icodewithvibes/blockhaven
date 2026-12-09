@@ -5,6 +5,7 @@ import { B, BLOCKS, SOLID } from './blocks.js';
 import { hash3 } from './noise.js';
 import { generatePirate, pirateHeight } from './pirateworld.js';
 import { generateViltrum, viltrumHeight } from './viltrum.js';
+import { generateCentral, centralHeight } from './flashworld.js';
 
 const CS = 16, H = 80, G0 = 34;             // ground level
 const ROAD = [10, 16], WALK = [[8, 9], [17, 18]]; // the street runs east-west through the landing spot (0.5, 13.5)
@@ -20,6 +21,9 @@ export const DIMS = {
   // Viltrum (viltrum.js): the ruined Viltrumite capital. Only the Thragg fight takes you there.
   viltrum: { name: 'Viltrum', sky: 0xc0583a, sun: [1.2, 0.78, 0.6], g: 1.3, day: 0.85, gen: generateViltrum, height: viltrumHeight,
     hello: 'Viltrum. The heart of the old empire, in ruins. Something is watching from the arena.' },
+  // Central City (flashworld.js / flash.js): the Flash's home town, STAR Labs, and a story from Barry's childhood on.
+  central: { name: 'Central City', sky: 0x8ab8e6, sun: [1.04, 1.0, 0.96], g: 1, gen: generateCentral, height: centralHeight,
+    hello: 'Central City. Home of STAR Labs... and, one day, of the fastest man alive.' },
 };
 
 export function dimHeight(world, x, z) {
