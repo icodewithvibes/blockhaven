@@ -123,6 +123,12 @@ export class FX {
   }
   // A comic-book sound effect (THWIP! SNIKT! BAMF!) that punches out at the impact and floats up.
   word(x, y, z, text, color = [1, 0.9, 0.2], size = 1.4) {
+    // Kept small, brief and out of the way: at most one every half second (big titles always show), never
+    // over the middle of the screen where you aim.
+    const now = performance.now(); if (size < 1.8 && now - (this.wordAt || 0) < 500) return; this.wordAt = now;
+    size *= 0.45;
+    const cam = this.viewCam;
+    if (cam) { const n = new THREE.Vector3(x, y, z).project(cam); if (n.z < 1 && Math.abs(n.x) < 0.3 && Math.abs(n.y) < 0.3) { n.x = (n.x < 0 ? -1 : 1) * 0.36; n.y = Math.max(n.y, 0.12); n.unproject(cam); x = n.x; y = n.y; z = n.z; } }
     if (this.words.length >= 12) { const o = this.words.shift(); this.scene.remove(o.s); o.s.material.map.dispose(); o.s.material.dispose(); }
     const cv = document.createElement('canvas'); cv.width = 512; cv.height = 192; const g = cv.getContext('2d');
     g.font = 'italic 900 118px Impact, "Arial Black", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -132,7 +138,7 @@ export class FX {
     g.lineWidth = 10; g.strokeStyle = '#fff'; g.strokeText(text, 0, 0); g.fillStyle = c; g.fillText(text, 0, 0);
     const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false })); s.position.set(x, y, z); s.renderOrder = 9; this.scene.add(s);
-    this.words.push({ s, t: 0, dur: 0.9, size });
+    this.words.push({ s, t: 0, dur: 0.55, size });
   }
   updateFxSprites(dt, camera) {
     // soft smoke
@@ -154,8 +160,8 @@ export class FX {
     // comic words: punch in big, settle, float up and fade
     for (let i = this.words.length - 1; i >= 0; i--) { const w = this.words[i]; w.t += dt; const k = w.t / w.dur;
       if (k >= 1) { this.scene.remove(w.s); w.s.material.map.dispose(); w.s.material.dispose(); this.words.splice(i, 1); continue; }
-      const pop = k < 0.12 ? 0.4 + 1.0 * (k / 0.12) : 1.4 - 0.4 * Math.min(1, (k - 0.12) / 0.15); w.s.scale.set(w.size * 2.6 * pop, w.size * pop, 1);
-      w.s.position.y += dt * 0.8; w.s.material.opacity = k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3; }
+      const pop = k < 0.12 ? 0.5 + 0.6 * (k / 0.12) : 1.1 - 0.1 * Math.min(1, (k - 0.12) / 0.15); w.s.scale.set(w.size * 2.6 * pop, w.size * pop, 1);
+      w.s.position.y += dt * 0.5; w.s.material.opacity = k < 0.6 ? 0.9 : 0.9 * (1 - (k - 0.6) / 0.4); }
   }
   makePoints(size, blending) {
     const geo = new THREE.BufferGeometry();

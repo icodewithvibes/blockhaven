@@ -49,8 +49,8 @@ export class Impact {
     if (tier === 3) { const side = V3(-dir.z, 0, dir.x); fx.slash(contact, dir, side.clone().add(V3(0, rnd(0.8), 0)), W, 2.8, 0.16); fx.puffs(m.pos.x, m.pos.y + 0.3, m.pos.z, [[0.62, 0.58, 0.5], [0.5, 0.46, 0.4]], 6, 3, { size: 1, life: 0.9 }); }
 
     // Comic words on the big ones (not every hit, or the screen fills up).
-    if (this.wordT <= 0 && (tier === 3 || (tier === 2 && Math.random() < 0.3))) {
-      this.wordT = tier === 3 ? 0.35 : 0.6;
+    if (this.wordT <= 0 && tier === 3 && Math.random() < 0.5) { // only some of the biggest hits
+      this.wordT = 1.2;
       const L = tier === 3 ? HEAVY_WORDS : MID_WORDS, w = L[(Math.random() * L.length) | 0];
       fx.word(contact.x + rnd(0.4), contact.y + 0.9, contact.z + rnd(0.4), w, tier === 3 ? [1, 0.85, 0.15] : [1, 1, 1], tier === 3 ? 1.3 : 0.9);
     }

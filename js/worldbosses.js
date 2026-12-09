@@ -249,12 +249,74 @@ export function installWorldBosses(M, minimap, opt = {}) {
         W.carry = null; p.vel.set(0, 6, 0);
         const at = p.pos.clone(); vis('slam', [at.x, at.y, at.z, 1.4]); vis('ring', [at.x, at.y + 0.2, at.z, ROSTER[C.k].col, 9, 0.6]); vis('boom', [at.x, at.y + 1, at.z, 0, 1, 0]);
         M.ctx.shake(1.2); sfx('boss_slam', { at }); if (opt.hurt) opt.hurt(C.dmg, V3(at.x, at.y + 3, at.z), 0);
+        smash(at.x, at.y - 1, at.z, 3, { flat: true }); // driven into the ground: it caves in under you
       }
     }
   }
   const fx = () => M.fx;
   const vis = (k, a) => M.vis(k, a);
   const local = () => M.ctx.localPos();
+
+  // ---------- the world takes the hits ----------
+  // Everything here goes through the normal synced block edits, plus flying debris and dust everyone sees.
+  const TREE = id => IS_LEAVES(id) || !!(BLOCKS[id] && / Log$/.test(BLOCKS[id].name || ''));
+  const breakable = id => id && id !== B.BEDROCK && BLOCKS[id] && BLOCKS[id].hardness !== Infinity && TYPE[id] !== LIQUID;
+  W.budget = 240; // blocks a second at most, however wild the fight gets
+  // Smash a rough ball of blocks (flat: a wide shallow crater). Capped at 3.2 blocks across.
+  function smash(x, y, z, r, o = {}) {
+    const world = M.ctx.world(); if (!world) return 0;
+    r = Math.min(3.2, r); const R = Math.ceil(r), cx = Math.floor(x), cy = Math.floor(y), cz = Math.floor(z), cells = [];
+    for (let dy = R; dy >= -R; dy--) for (let dx = -R; dx <= R; dx++) for (let dz = -R; dz <= R; dz++) {
+      if (W.budget <= 0 || cells.length >= 480) break;
+      if (dx * dx + dy * dy * (o.flat ? 2.4 : 1) + dz * dz > r * r + Math.random() * 0.8) continue;
+      const X = cx + dx, Y = cy + dy, Z = cz + dz; if (Y < 1) continue;
+      const id = world.getBlock(X, Y, Z); if (!breakable(id)) continue;
+      M.ctx.setBlock(X, Y, Z, 0); cells.push(X, Y, Z, id); W.budget--;
+    }
+    if (cells.length) vis('debris', [x, y, z, r, cells, []]);
+    if (!o.quiet) vis('puffs', [x, y + 0.5, z, [[0.62, 0.58, 0.5], [0.5, 0.46, 0.4]], Math.round(Math.min(28, 8 + r * 6)), 1 + r, { size: 1.1, life: 1.1 }]);
+    return cells.length / 4;
+  }
+  // Bodies don't get caught in trees: leaves in the way just break, and so do trunks when it's hit hard.
+  // pos: feet. v: how it's moving (looks ahead along it).
+  function clearBody(world, pos, w, h, v, hard) {
+    const sp = Math.hypot(v.x, v.y, v.z), cells = [], hw = w / 2 + 0.2;
+    const ahead = sp > 1 ? [0, Math.min(1.8, 0.45 + sp * 0.05)] : [0];
+    for (const a of ahead) {
+      const ox = pos.x + (sp > 1 ? v.x / sp * a : 0), oy = pos.y + (sp > 1 ? v.y / sp * a : 0), oz = pos.z + (sp > 1 ? v.z / sp * a : 0);
+      for (let y = Math.floor(oy); y <= Math.floor(oy + h - 0.01); y++) for (let z = Math.floor(oz - hw); z <= Math.floor(oz + hw); z++) for (let x = Math.floor(ox - hw); x <= Math.floor(ox + hw); x++) {
+        if (W.budget <= 0) break;
+        const id = world.getBlock(x, y, z); if (!id || !TREE(id) || (!hard && !IS_LEAVES(id))) continue;
+        M.ctx.setBlock(x, y, z, 0); cells.push(x, y, z, id); W.budget--;
+      }
+    }
+    if (cells.length) { vis('debris', [pos.x, pos.y + h / 2, pos.z, 1, cells, []]); if (cells.length > 8 || hard) sfx('slam', { at: pos, k: 0.3, vol: 0.5 }); }
+    return cells.length;
+  }
+  // Fighting near a boss (or being carried): you crash through trees, and getting thrown into a wall or the
+  // ground leaves a mark where you hit.
+  function playerWorld(dt, world, p) {
+    const me = p.pos;
+    let near = !!W.carry;
+    if (!near) for (const b of M.list.values()) if (b.info.wb && !b.calm && b.deadT < 0 && b.pos.distanceTo(me) < 45) { near = true; break; }
+    if (!near) { W.fling = null; return; }
+    const v = p.vel, hs = Math.hypot(v.x, v.z);
+    clearBody(world, me, 0.6, 1.8, v, hs > 12 || v.y < -18 || !!W.carry);
+    const F = W.fling;
+    if (F) {
+      F.t -= dt;
+      const now = Math.hypot(v.x, v.z), stopped = now < F.s * 0.4;
+      if (stopped && F.s > 15) { // slammed into something: a wall, a tree, a cliff
+        const ux = F.x / F.s, uz = F.z / F.s, hx = me.x + ux * 0.9, hz = me.z + uz * 0.9;
+        if (SOLID[world.getBlock(Math.floor(hx), Math.floor(me.y + 0.9), Math.floor(hz))] || SOLID[world.getBlock(Math.floor(hx), Math.floor(me.y + 0.2), Math.floor(hz))]) {
+          smash(hx + ux * 0.4, me.y + 1, hz + uz * 0.4, clamp(F.s / 11, 1.3, 2.6)); M.ctx.shake(0.6); sfx('boss_slam', { at: me, vol: 0.6 });
+        }
+        W.fling = null;
+      } else if (F.y < -24 && p.onGround) { smash(me.x, me.y - 0.8, me.z, clamp(-F.y / 14, 1.4, 2.4), { flat: true }); M.ctx.shake(0.6); sfx('boss_slam', { at: me, vol: 0.6 }); W.fling = null; }
+      else if (F.t <= 0) W.fling = null;
+    }
+    if (!W.carry && !p.runSpeed && (hs > 15 || v.y < -24)) { const G2 = W.fling || (W.fling = { t: 0 }); G2.t = 0.5; G2.x = v.x; G2.y = Math.min(v.y, G2.y ?? 0); G2.z = v.z; G2.s = Math.max(hs, 0.01); }
+  }
 
   // Model: the hero's own skin on the game's player rig, scaled up. Until the skin loads, a default one.
   BOSS_HOOKS.model = (type, b) => {
@@ -271,8 +333,9 @@ export function installWorldBosses(M, minimap, opt = {}) {
 
   // ---------- spawning, despawning, markers (every frame) ----------
   BOSS_HOOKS.tick = (Mg, dt, world, players) => {
-    W.scanT -= dt;
+    W.scanT -= dt; W.budget = Math.min(240, W.budget + dt * 160);
     carryTick(dt);
+    { const p = opt.player && opt.player(); if (p) playerWorld(dt, world, p); }
     const me = local(), T = wbTerritories(world);
     if (world.dim === 'viltrum' && me) {
       // Beat him and you're thrown home; or fly straight up out of the arena to run.
@@ -394,6 +457,12 @@ export function installWorldBosses(M, minimap, opt = {}) {
   }
   BOSS_HOOKS.think = (Mg, b, dt, world, players) => {
     think(Mg, b, dt, world, players);
+    b.poise = Math.max(0, (b.poise || 0) - dt * b.maxHp * 0.025); b.poiseCd = Math.max(0, (b.poiseCd || 0) - dt);
+    if (!b.calm && b.deadT < 0) { // in a fight it never gets caught in a tree: it goes through
+      const lp = b.thinkP || (b.thinkP = b.pos.clone()), mv = V3((b.pos.x - lp.x) / Math.max(dt, 1e-3), (b.pos.y - lp.y) / Math.max(dt, 1e-3), (b.pos.z - lp.z) / Math.max(dt, 1e-3)); lp.copy(b.pos);
+      const v = b.vel.lengthSq() > mv.lengthSq() ? b.vel : mv;
+      clearBody(world, b.pos, b.w, b.h, v, v.length() > 10 || (b.stuckT || 0) > 0.25 || !!b.flying);
+    }
     const c = b.calm ? 0 : b.state === 'intro' ? MOVES.indexOf('intro') << 4 : b.act ? (b.mvCode || 0) : b.openT > 0 ? MOVES.indexOf('open') << 4 : 0;
     b.netAnim = (b.netAnim & 63) | (c << 6);
   };
@@ -406,7 +475,7 @@ export function installWorldBosses(M, minimap, opt = {}) {
     b.stuckT = wants && !moved ? (b.stuckT || 0) + dt : 0;
     if (b.stuckT > 0.5 && b.onGround !== false && b.vel.y <= 0.1 && !b.hopped) { b.vel.y = 10; b.hopped = true; }
     if (b.stuckT < 0.5) b.hopped = false;
-    if (b.stuckT > 1.4) {
+    if (b.stuckT > (fight ? 0.7 : 1.4)) {
       b.stuckT = 0;
       if (!fight) return true;
       const fw = V3(Math.sin(b.yaw), 0, Math.cos(b.yaw)), q = b.pos;
@@ -540,6 +609,8 @@ export function installWorldBosses(M, minimap, opt = {}) {
     if (A.k === 'roar') { stop(b); if (A.t > A.end) done(0); return; }
     if ((b.mvCode >> 4) === MOVES.indexOf(A.k)) setMv(b, A.k, A.k === 'dive' ? ['wind', 'up', 'hang', 'down', 'land'][A.stage] : A.k === 'carry' ? ['wind', 'go', 'catch', 'down'][A.stage] : (A.stage > 0 || A.t >= A.wind) ? 'go' : 'wind');
     const tg = A.tg, tp = tg.pos;
+    // The tell: a white glint at its eyes a beat before the blow lands. Hit it in the wind-up to break it.
+    if (!A.gl && A.stage === 0 && A.wind > 0.3 && A.t >= A.wind - 0.25 && A.k !== 'bomb') { A.gl = true; vis('sigil', [q.x + Math.sin(b.yaw) * 0.5, q.y + b.h * 0.88, q.z + Math.cos(b.yaw) * 0.5, 'sigil_star', WHITE, 1.4, { n: [Math.sin(b.yaw), 0, Math.cos(b.yaw)], dur: 0.25, spin: 3, grow: 1.5 }]); sfx('boss_charge', { at: q, vol: 0.3, pitch: 1.6 }); }
     switch (A.k) {
       case 'combo': {
         // Three or four blows, a step forward with each. Back off and they miss.
@@ -563,7 +634,10 @@ export function installWorldBosses(M, minimap, opt = {}) {
         if (A.stage === 1) {
           const spd = mv.ground ? 30 : 48; b.vel.set(A.dir.x * spd, b.flying ? (A.from.y + 0.6 - q.y) * 6 : b.vel.y, A.dir.z * spd); b.yaw = Math.atan2(A.dir.x, A.dir.z);
           if (Math.random() < dt * 30) vis('burst', [q.x, q.y + 0.3, q.z, [[0.55, 0.5, 0.45], d.col], 3, 3, { glow: false, grav: 8 }]);
-          for (const p of players) if (!A.hit.has(p.id) && p.pos.distanceTo(V3(q.x, q.y + b.h * 0.4, q.z)) < b.w + 1.6) { A.hit.add(p.id); hurtP(Mg, b, p, mv.dmg, q.clone().addScaledVector(A.dir, -2), 30); vis('word', [p.pos.x, p.pos.y + 2, p.pos.z, mv.word || 'WHAM!', d.col, 1.3]); if (!mv.ground) vis('boom', [p.pos.x, p.pos.y + 1, p.pos.z, A.dir.x, 0, A.dir.z]); Mg.ctx.shake(0.6); }
+          // A wall in the way doesn't stop it: it goes through, and leaves a hole.
+          if ((A.walls || 0) < 4 && A.lq && A.lq.distanceTo(q) < spd * dt * 0.3 && A.t > 0.05) { A.walls = (A.walls || 0) + 1; smash(q.x + A.dir.x * (b.w / 2 + 0.9), q.y + b.h * 0.45, q.z + A.dir.z * (b.w / 2 + 0.9), 1.7); Mg.ctx.shake(0.5); sfx('boss_slam', { at: q, vol: 0.7 }); }
+          (A.lq ||= q.clone()).copy(q);
+          for (const p of players) if (!A.hit.has(p.id) && p.pos.distanceTo(V3(q.x, q.y + b.h * 0.4, q.z)) < b.w + 1.6) { A.hit.add(p.id); hurtP(Mg, b, p, mv.dmg, q.clone().addScaledVector(A.dir, -2), 30); if (mv.word) vis('word', [p.pos.x, p.pos.y + 2, p.pos.z, mv.word, d.col, 1]); if (!mv.ground) vis('boom', [p.pos.x, p.pos.y + 1, p.pos.z, A.dir.x, 0, A.dir.z]); Mg.ctx.shake(0.6); }
           if (q.distanceTo(A.from) > A.len || A.t > 1.0) {
             stop(b); b.vel.y = 0; b.flying = false;
             // Phase 3: it turns and comes again (each one telegraphed, shorter).
@@ -576,7 +650,7 @@ export function installWorldBosses(M, minimap, opt = {}) {
       case 'wave': {
         // A shockwave rolls out along the ground: be in the air when it passes you.
         stop(b);
-        if (A.stage === 0) { if (A.t < A.wind) return; A.stage = 1; A.t = 0; b.netAnim = PC('land_smash'); vis('slam', [q.x, q.y, q.z, 1.2]); Mg.ctx.shake(1); sfx('boss_slam', { at: q }); }
+        if (A.stage === 0) { if (A.t < A.wind) return; A.stage = 1; A.t = 0; b.netAnim = PC('land_smash'); vis('slam', [q.x, q.y, q.z, 1.2]); Mg.ctx.shake(1); sfx('boss_slam', { at: q }); smash(q.x + Math.sin(b.yaw) * 1.2, q.y - 1, q.z + Math.cos(b.yaw) * 1.2, mv.kneel ? 2.4 : 1.8, { flat: true, quiet: true }); }
         const r = 2 + A.t * 18;
         if (Math.floor(A.t / 0.09) !== A.n) { A.n = Math.floor(A.t / 0.09); vis('ring', [q.x, q.y + 0.25, q.z, [1, 0.5, 0.25], r + 0.5, 0.12]); }
         for (const p of players) { if (A.hit.has(p.id)) continue; const dd = Math.hypot(p.pos.x - q.x, p.pos.z - q.z); if (Math.abs(dd - r) < 1.6 && grounded(world, p) && Math.abs(p.pos.y - q.y) < 2.5) { A.hit.add(p.id); if (mv.kneel) { hurtP(Mg, b, p, mv.dmg, V3(p.pos.x, p.pos.y + 5, p.pos.z), 4); vis('ring', [p.pos.x, p.pos.y + 0.1, p.pos.z, [0.6, 0.55, 0.5], 2.5, 0.4]); vis('burst', [p.pos.x, p.pos.y + 0.2, p.pos.z, [[0.5, 0.42, 0.3], [0.35, 0.3, 0.22]], 16, 3, { glow: false, grav: 8, life: 0.7 }]); } else hurtP(Mg, b, p, mv.dmg, V3(q.x, q.y - 2, q.z), 14); } }
@@ -626,7 +700,7 @@ export function installWorldBosses(M, minimap, opt = {}) {
         if (A.stage === 0) {
           A.stage = 1; b.netAnim = PC('superpunch');
           const reach = (mv.reach || 4.5) + b.w * 0.5, fw = V3(Math.sin(b.yaw), 0, Math.cos(b.yaw)); let got = false;
-          for (const p of players) { const v = p.pos.clone().sub(q); v.y = 0; if (v.length() < reach && v.normalize().dot(fw) > 0.3 && Math.abs(p.pos.y - q.y) < 3) { got = true; hurtP(Mg, b, p, mv.dmg, V3(p.pos.x, p.pos.y - 3, p.pos.z), 34); vis('word', [p.pos.x, p.pos.y + 2.4, p.pos.z, mv.say || 'GOT YOU!', d.col, 1.5]); vis('explode', [p.pos.x, p.pos.y + 1, p.pos.z, d.col]); Mg.ctx.shake(0.8); } }
+          for (const p of players) { const v = p.pos.clone().sub(q); v.y = 0; if (v.length() < reach && v.normalize().dot(fw) > 0.3 && Math.abs(p.pos.y - q.y) < 3) { got = true; hurtP(Mg, b, p, mv.dmg, V3(p.pos.x, p.pos.y - 3, p.pos.z), 34); smash(p.pos.x, p.pos.y - 0.8, p.pos.z, 1.6, { flat: true, quiet: true }); vis('explode', [p.pos.x, p.pos.y + 1, p.pos.z, d.col]); Mg.ctx.shake(0.8); } }
           sfx(got ? 'boss_slam' : 'pw_whoosh', { at: q });
           A.missed = !got;
         }
@@ -715,7 +789,7 @@ export function installWorldBosses(M, minimap, opt = {}) {
         // "Think, Mark!": straight down with you, into the ground
         const g = gy(world, tp.x, tp.y + 1, tp.z), to = V3(tp.x, g, tp.z); b.netAnim = PC('fly_dive');
         const dv = to.clone().sub(q), l = dv.length();
-        if (l < 1.4 || A.t > 2.4) { q.copy(to); b.vel.set(0, 0, 0); b.flying = false; b.netAnim = PC('land_smash'); vis('slam', [to.x, to.y, to.z, 1.6]); vis('ring', [to.x, to.y + 0.2, to.z, d.col, 10, 0.7]); Mg.ctx.shake(1); sfx('boss_slam', { at: to }); done(1.4); }
+        if (l < 2.2 || tp.y < to.y + 0.6 || A.t > 2.4) { q.copy(to); b.vel.set(0, 0, 0); b.flying = false; b.netAnim = PC('land_smash'); vis('slam', [to.x, to.y, to.z, 1.6]); vis('ring', [to.x, to.y + 0.2, to.z, d.col, 10, 0.7]); Mg.ctx.shake(1); sfx('boss_slam', { at: to }); done(1.4); }
         else b.vel.copy(dv.normalize().multiplyScalar(Math.max(40, l * 8)));
         return;
       }
@@ -739,7 +813,7 @@ export function installWorldBosses(M, minimap, opt = {}) {
             vis('proj', ['orb', o.x, o.y, o.z, v.x, v.y, v.z, [0.6, 0.85, 1], 0, v.length() / time, 0, 3, 6]);
             setTimeout(() => {
               if (b.deadT >= 0) return; const g = gy(world, L.x, L.y + 1, L.z);
-              vis('explode', [L.x, g + 1, L.z, [0.6, 0.85, 1]]); vis('shell', [L.x, g + 1, L.z, [0.7, 0.9, 1], 10, 0.6, 0.6]); vis('ring', [L.x, g + 0.3, L.z, WHITE, 14, 0.8]); Mg.ctx.shake(1.3); sfx('explosion', { at: [L.x, g, L.z] });
+              vis('explode', [L.x, g + 1, L.z, [0.6, 0.85, 1]]); vis('shell', [L.x, g + 1, L.z, [0.7, 0.9, 1], 10, 0.6, 0.6]); vis('ring', [L.x, g + 0.3, L.z, WHITE, 14, 0.8]); Mg.ctx.shake(1.3); sfx('explosion', { at: [L.x, g, L.z] }); smash(L.x, g - 0.5, L.z, 3.2);
               for (const p of Mg.ctx.players()) { const dd = p.pos.distanceTo(V3(L.x, g, L.z)); if (dd < 9.5) hurtP(Mg, b, p, mv.dmg * (1 - dd / 20), V3(L.x, g - 1, L.z), 26); }
             }, time * 1000);
           }
@@ -821,19 +895,21 @@ export function installWorldBosses(M, minimap, opt = {}) {
     vis('slam', [at.x, at.y, at.z, 1.6]); vis('ring', [at.x, at.y + 0.2, at.z, d.col, 10, 0.7]); vis('shell', [at.x, at.y + 0.5, at.z, [1, 0.9, 0.7], 5, 0.4, 0.4]);
     vis('burst', [at.x, at.y + 0.5, at.z, [[0.55, 0.5, 0.45], [0.4, 0.33, 0.25]], 60, 10, { glow: false, grav: 14, life: 1.1, up: 7 }]);
     Mg.ctx.shake(1.3); sfx('boss_slam', { at }); sfx('explosion', { at, k: 0.6 });
-    // The ground caves in a little where it lands.
-    for (let x = -2; x <= 2; x++) for (let z = -2; z <= 2; z++) for (let y = -1; y <= 0; y++) {
-      if (x * x + z * z > 5 || (y === -1 && x * x + z * z > 2)) continue;
-      const bx = Math.floor(at.x) + x, by = Math.floor(at.y) - 1 + y, bz = Math.floor(at.z) + z, id = world.getBlock(bx, by, bz);
-      if (id && id !== B.BEDROCK && BLOCKS[id] && BLOCKS[id].hardness !== Infinity && TYPE[id] !== LIQUID && Math.random() < 0.7) Mg.ctx.setBlock(bx, by, bz, 0);
-    }
+    smash(at.x, at.y - 1, at.z, 2.8, { flat: true, quiet: true }); // the ground caves in where it lands
     for (const p of Mg.ctx.players()) { const dd = p.pos.distanceTo(at); if (dd < 6.5) hurtP(Mg, b, p, dmg * (1 - dd / 13), V3(at.x, at.y - 1.5, at.z), 24); }
   }
 
   // ---------- damage ----------
   BOSS_HOOKS.hurt = (Mg, b, dmg, from) => {
     if (b.calm) { startFight(Mg, b); return 0; } // hitting it wakes it up (no free damage while it roars)
-    return dmg * b.def.armor * (b.openT > 0 ? 1.6 : 1);
+    const n = dmg * b.def.armor * (b.openT > 0 ? 1.6 : 1);
+    // Poise: hit it hard enough while it's winding up (or between moves) and it staggers, the move broken.
+    b.poise = (b.poise || 0) + n; const A = b.act;
+    if (Mg.authority && b.poise > b.maxHp * 0.06 && !(b.poiseCd > 0) && b.state === 'fight' && (!A || (A.k !== 'roar' && A.k !== 'carry' && A.stage === 0 && A.t < A.wind))) {
+      b.poise = 0; b.poiseCd = 7; b.act = null; b.cd = 1.2; b.openT = 0.9; b.vel.x *= 0.2; b.vel.z *= 0.2;
+      const q = b.pos; vis('ring', [q.x, q.y + b.h * 0.6, q.z, [1, 0.95, 0.4], 3, 0.3]); vis('burst', [q.x, q.y + b.h * 0.7, q.z, [[1, 0.95, 0.4], WHITE], 14, 5, { grav: 2, life: 0.35 }]); sfx('boss_slam', { at: q, vol: 0.5, pitch: 1.3 });
+    }
+    return n;
   };
   BOSS_HOOKS.kill = (Mg, b) => {
     const d = b.def, q = b.pos, world = Mg.ctx.world();
@@ -860,8 +936,20 @@ export function installWorldBosses(M, minimap, opt = {}) {
   BOSS_HOOKS.animate = (Mg, b, dt) => {
     const d = b.def, pm = b.pm;
     if (!b.skinReady && skins[b.info.wb]) { b.skinReady = true; const sk = skins[b.info.wb]; pm.setSkin(sk.canvas, sk.slim); }
+    // Everyone getting snapshots: carry it on along the way it was going between snapshots, so a fast boss
+    // (a 50 m/s dash, the climb to space) stays where it really is instead of trailing behind.
+    if (!Mg.authority) {
+      const T = b.target; if (!b.nT) { b.nT = T.clone(); b.nV = V3(0, 0, 0); b.nAge = 0; }
+      if (!T.equals(b.nT)) { if (T.distanceTo(b.nT) > 25) { b.nV.set(0, 0, 0); b.pos.copy(T); } else { b.nV.subVectors(T, b.nT).divideScalar(Math.max(0.05, b.nAge)); if (b.nV.length() > 90) b.nV.setLength(90); } b.nT.copy(T); b.nAge = 0; }
+      else b.nAge += dt;
+      const pred = b.nT.clone().addScaledVector(b.nV, Math.min(b.nAge, 0.18)); b.pos.lerp(pred, Math.min(1, dt * 16));
+    }
+    // Carried off: on your own screen he's right there in front of you, face to face, the whole way.
     const C = W.carry;
-    if (!Mg.authority && C && C.k === b.info.wb && C.mode === 'space' && (!C.float || (C.throw && C.t2 < 0.6))) { const p = opt.player && opt.player(); if (p) b.pos.set(p.pos.x - Math.sin(b.yaw) * 0.9, p.pos.y - 0.3, p.pos.z - Math.cos(b.yaw) * 0.9); }
+    if (C && C.k === b.info.wb && (C.mode === 'slam' || (C.mode === 'space' && (!C.float || (C.throw && C.t2 < 0.6))))) {
+      const p = opt.player && opt.player();
+      if (p) { const fx2 = -Math.sin(p.yaw || 0), fz2 = -Math.cos(p.yaw || 0), up = C.mode === 'slam' && C.down ? 0.9 : -0.15; b.pos.set(p.pos.x + fx2 * 1.25, p.pos.y + up, p.pos.z + fz2 * 1.25); b.yaw = Math.atan2(-fx2, -fz2); if (Mg.authority) b.target.copy(b.pos); }
+    }
     b.root.position.copy(b.pos); b.root.rotation.set(0, 0, 0);
     // Speed from how it actually moved (works the same for the lead and for everyone getting snapshots).
     const lp = b.lastP || (b.lastP = b.pos.clone()), mvx = (b.pos.x - lp.x) / Math.max(dt, 1e-3), mvz = (b.pos.z - lp.z) / Math.max(dt, 1e-3); lp.copy(b.pos);
