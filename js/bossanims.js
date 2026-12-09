@@ -140,7 +140,7 @@ const HEROES = {
       if (stage === 'go') { const k = ramp(t, 0, 0.12); arms(w, -0.9, -0.15, 1, 0.1); heroLand(w, k); set(w, RA, -0.9, 0, 0.12); set(w, LA, -0.9, 0, -0.12); w[TX] += 0.35 * k; return; }
       const k = 1 - ramp(t, 0.2, 0.9); heroLand(w, k); return;
     }
-    if (kind === 'dive' || kind === 'space') return VILTRUM_SKY(w, st, c);
+    if (kind === 'dive' || kind === 'space' || kind === 'carry') return VILTRUM_SKY(w, st, c);
     return COMMON(w, st, c);
   },
 
@@ -178,7 +178,7 @@ const HEROES = {
       if (stage === 'go') { const k = ramp(t, 0, 0.06); set(w, RA, -1.5, 0, 0.32 * k - 1.9 * (1 - k)); set(w, LA, -1.5, 0, -0.32 * k + 1.9 * (1 - k)); w[TX] += 0.3 * k; bend(w, w[KR], w[KL], 0.1, 0.1); }
       return;
     }
-    if (kind === 'dive') return VILTRUM_SKY(w, st, c);
+    if (kind === 'dive' || kind === 'carry') return VILTRUM_SKY(w, st, c);
     if (kind === 'combo') { w[TX] += 0.05; return; }
     return COMMON(w, st, c);
   },
@@ -363,7 +363,12 @@ const HEROES = {
 // Viltrumites in the sky: Planet Breaker / Sky Fall dives and Thragg's grab into space.
 function VILTRUM_SKY(w, st, c) {
   const { t, kind, stage, T } = c;
-  if (kind === 'space') { // fist locked on you, flying straight up, the other fist pulled back to pound you on the way
+  if (kind === 'carry') { // seize you and haul you away: a coiled crouch, the grab, flying off with you, then the slam
+    if (stage === 'wind') { const k = ramp(t, 0, 0.35); crouch(w, 0.3 * k); set(w, LA, 0.5, 0, 0.3, k); set(w, RA, 0.5, 0, -0.3, k); w[H] += 0.15 * k; return; }
+    if (stage === 'catch') { const k = ramp(t, 0, 0.1); set(w, LA, -1.65, 0, 0.1, k); w[EL] = mixv(w[EL], 0.2, k); set(w, RA, 0.45, 0, -0.3, k); w[TX] += 0.2 * k; return; }
+    if (stage === 'down') { set(w, LA, -PI + 0.3, 0, -0.1); w[EL] = 0.2; set(w, RA, -PI + 0.3, 0, 0.1); w[ER] = 0.3; w[TX] = mixv(w[TX], PI - 0.5, ramp(t, 0, 0.2)); set(w, RL, 0.1, 0, 0.04); set(w, LL, 0.2, 0, -0.04); return; }
+  }
+  if (kind === 'space' || kind === 'carry') { // fist locked on you, flying straight up, the other fist pulled back to pound you on the way
     launch(w, 1, 0); set(w, LA, -PI + 0.25, 0, -0.1); w[EL] = 0.2;
     const beat = (t * 2.6) % 1, hit = beat < 0.3 ? ease(beat / 0.3) : 1 - ease((beat - 0.3) / 0.6);
     set(w, RA, mixv(0.6, -2.6, hit), 0, -0.3); w[ER] = mixv(1.8, 0.2, hit); return;
