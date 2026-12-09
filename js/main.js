@@ -1518,6 +1518,7 @@ document.addEventListener('keydown', e => {
     if (k === 'j') { emotes.toggle(); e.preventDefault(); return; }
     if (k === 'p') { agents.openChat(agents.chatTo || 'both', true); e.preventDefault(); return; } // phone Rick & Morty from anywhere
     if (k === 'b') doomBolt();
+    if (k === 'l' && powers.id === 'surfer' && G.player.flying && G.player.canFly) { powers.surfLie = !powers.surfLie; toast(powers.surfLie ? '🏄 Lying down on the board (L to stand)' : '🏄 Back on your feet'); }
     if (k === 'q') { G.keyPlace = true; G.placeCD = 0; }
     const slot = ABIL_KEYS[k]; if (slot !== undefined) powers.press(slot);
     if (k === 'y') powers.transform();

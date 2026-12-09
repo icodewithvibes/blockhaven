@@ -170,7 +170,7 @@ export const KITS = {
   cryo: { name: 'Cryo', ab: ['iceSlide', 'freezeBeam', 'iceWall', 'frostNova'], passive: 'Walks on ice without slipping.', trail: 'ice' },
   teleporter: { name: 'Teleporter', ab: ['blink', 'blinkStrike', 'cutlass', 'bamfBarrage'], passive: 'Bamf! Clings to walls and ceilings.' },
   gadgets: { name: 'Gadgets', ab: ['grapple', 'batarang', 'smokeBomb', 'detective'], passive: 'Cape glide: hold Space while falling.' },
-  surfer: { name: 'Power Cosmic', ab: ['surfBoard', 'cosmicBlast', 'boardRam', 'cosmicStorm'], passive: 'Living chrome: no fall damage. The fastest thing in the cosmos.', trail: 'surf', prop: 'surfboard' },
+  surfer: { name: 'Power Cosmic', ab: ['surfBoard', 'cosmicBlast', 'boardRam', 'cosmicStorm'], passive: 'Living chrome: no fall damage. The fastest thing in the cosmos. Press L on the board to lie down and cruise.', trail: 'surf', prop: 'surfboard' },
   cosmic: { name: 'Cosmic Binary', ab: ['binaryFlight', 'photon', 'absorb', 'binaryNova'], passive: 'Glows with cosmic energy.', trail: 'cosmic' },
   mystic: { name: 'Mystic Arts', ab: ['levitate', 'eldritch', 'portal', 'mysticShield'], passive: 'Rune circles at your fingertips.', trail: 'mystic' },
   claws: { name: 'Healing Factor', ab: ['berserker', 'clawSlash', 'feralCharge', 'clawSpin'], passive: 'Healing factor: you regenerate fast.' },
@@ -997,6 +997,7 @@ export class Powers {
     if (this.landT > 0 && !this.leaping) { if (p.vel.y < -9 || p.vel.y > 4) this.landT = 0; else return this.landName; }
     if (this.leaping) { const k = this.leapKind; if (k === 'pounce') return 'pounce'; if (k === 'ninja') return 'ninja'; if (k === 'sea') return p.vel.y > -4 ? 'sealeap' : 'fly_dive'; return p.vel.y > 3 ? 'leap' : 'slam'; }
     if (this.blocking || this.beamHeld) { const h = this.kit.ab.find((n, i) => this.held[i] && HOLD_POSE[n]); return h ? HOLD_POSE[h] : 'beam'; }
+    if (this.id === 'surfer' && !(p.flying && p.canFly)) this.surfLie = false; // stepping off the board stands you up
     if (this.id === 'surfer' && p.flying && p.canFly) { if (this.ramT > 0) return 'surf_fast'; if (this.castT > 0) return this.lastAbility === 'cosmicStorm' ? 'surf_raise' : 'surf_blast'; }
     if (this.castT > 0) return this.castPose || 'cast';
     if (this.rope) return 'swing';
@@ -1036,6 +1037,7 @@ export class Powers {
     const v = p.vel, sy = Math.sin(p.yaw), cy = Math.cos(p.yaw), vf = -v.x * sy - v.z * cy, hs = Math.hypot(v.x, v.z), sp = v.length();
     const space = performance.now() - (p.spaceFlyAt || 0) < 300;
     let want;
+    if (this.surfLie) return 'surf_lie'; // lying on the board (L): stays put however he flies
     if (space) want = this.input && this.input.fwd < 0 ? 'surf_back' : sp > 120 ? 'surf_fast' : sp > 6 ? 'surf_ride' : 'surf_hover';
     else if (v.y > 6 && v.y > hs * 0.9) want = 'surf_up';
     else if (v.y < -6 && -v.y > hs * 0.9) want = 'surf_dive';

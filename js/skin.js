@@ -168,6 +168,7 @@ function blendTime(from, to) {
   if (to === 'flinch' || to === 'stagger') return 0.05; // getting hit lands at once
   if (to === 'tech') return 0.1;                          // the recovery flip eases in from however you landed
   if (from === 'flinch' || from === 'stagger') return 0.2;
+  if (from && to && from.startsWith('surf_') && to.startsWith('surf_')) return to === 'surf_blast' ? 0.12 : 0.45; // the board stances flow into each other
   if (STRIKES.has(to)) return 0.07;                                          // combo blows chain snappily
   if (isFlyPose(from) !== isFlyPose(to)) return 0.38;
   if (isFlyPose(to)) return 0.3;
@@ -596,7 +597,7 @@ export class PlayerModel {
   // Power / riding poses layered on top of the base animation. Every hero has its own flight and action
   // poses; pose changes cross-fade so nothing snaps. A trailing '2' mirrors the pose (left-hand version).
   applyPose(dt, st, s, m) {
-    const MOVE_TILT = { surf_ride: 0.1, surf_fast: 0.28, surf_hover: 0, surf_up: -0.12, surf_dive: 0.32, surf_back: -0.18, surf_blast: 0.05, surf_raise: -0.05, ninja: 0.75, glide: 1.15, pounce: 1.0, sealeap: 1.25, leap: 0.25, fall: -0.15, climb: 0, surf: 0, takeoff: 0, takeoff_jet: 0, takeoff_float: 0, land_hero: 0, land_smash: 0, land_crouch: 0, land_spider: 0, land_soft: 0 };
+    const MOVE_TILT = { surf_ride: 0.1, surf_fast: 0.28, surf_hover: 0, surf_up: -0.12, surf_dive: 0.32, surf_back: -0.18, surf_blast: 0.05, surf_raise: -0.05, surf_lie: 0, ninja: 0.75, glide: 1.15, pounce: 1.0, sealeap: 1.25, leap: 0.25, fall: -0.15, climb: 0, surf: 0, takeoff: 0, takeoff_jet: 0, takeoff_float: 0, land_hero: 0, land_smash: 0, land_crouch: 0, land_spider: 0, land_soft: 0 };
     const P = this.parts, a = this.anim, PI = Math.PI;
     a.poseBend = null; // a pose may set [kneeR, kneeL, elbowR, elbowL] (radians, positive = bent)
     let pose = st.pose || null, mir = false;
@@ -606,8 +607,9 @@ export class PlayerModel {
     const t = a.t, k = a.pt, sg = mir ? -1 : 1;
     // Riding the board: the whole body turns side-on to it (left foot forward), eased in and out.
     const surf = !!pose && pose.startsWith('surf_');
-    a.stance = (a.stance || 0) + ((surf ? -1.25 : 0) - (a.stance || 0)) * Math.min(1, dt * 9);
-    this.inner.rotation.y = a.stance;
+    a.stance = (a.stance || 0) + ((surf && pose !== 'surf_lie' ? -1.25 : 0) - (a.stance || 0)) * Math.min(1, dt * (pose === 'surf_lie' || a.lastPose === 'surf_lie' ? 3 : 9));
+    this.inner.rotation.order = 'YXZ'; this.inner.rotation.set(0, a.stance, 0); this.inner.position.x = this.inner.position.z = 0;
+    if (!surf) a.sLie = a.sFlex = a.sSpr = undefined;
     const fly = !!pose && (pose.startsWith('fly') || pose === 'float');
     const hover = !!pose && (pose.startsWith('hover') || pose === 'meditate');
     // Body tilt: flat out when flying fast (steeper when climbing or diving), upright when hovering.
@@ -1292,25 +1294,59 @@ export class PlayerModel {
         P.body.rotation.x = -0.1; P.head.rotation.x = hx - 0.3; break; }
       // ---------- Silver Surfer on his board (the comics' look: side-on, knees bent, one arm reaching ahead and
       // the other trailing; a deep crouch with a hand near the board at full speed; a fist raised to the sky) ----------
-      case 'surf_hover': case 'surf_ride': case 'surf_fast': case 'surf_up': case 'surf_dive': case 'surf_back': case 'surf_blast': case 'surf_raise': {
-        const sway = Math.sin(t * 1.7), bob = pose === 'surf_hover' ? Math.sin(t * 1.8) * 0.035 : Math.sin(t * 3.1) * 0.012;
-        const crouch = { surf_fast: 0.2, surf_dive: 0.15, surf_hover: 0.02, surf_up: 0.05, surf_raise: 0.03, surf_blast: 0.08 }[pose] ?? 0.08;
-        const spread = Math.max(0.2, Math.acos(Math.max(0.3, (0.75 - crouch) / 0.75)) + 0.12);
-        this.tilt.position.y += bob - crouch;
-        P.head.rotation.y += 1.15; P.head.rotation.x = hx * 0.7;
-        P.leftLeg.rotation.set(-0.05, 0, spread); P.rightLeg.rotation.set(0.05, 0, -spread);
-        if (pose === 'surf_hover') { L.rotation.set(-0.1, 0, 0.3 + sway * 0.06); R.rotation.set(0.05, 0, -0.3 - sway * 0.06); }
-        else if (pose === 'surf_ride') { L.rotation.set(-0.35, 0, 1.25 + sway * 0.05); R.rotation.set(0.25, 0, -0.85 - sway * 0.05); }
-        else if (pose === 'surf_fast') { L.rotation.set(-0.6, 0, 0.55); R.rotation.set(0.6, 0, -1.45 + sway * 0.04); P.body.rotation.x = 0.25; }
-        else if (pose === 'surf_up') { L.rotation.set(-2.9, 0, 0.25); R.rotation.set(0.3, 0, -0.7); }
-        else if (pose === 'surf_dive') { L.rotation.set(0.5, 0, 0.5); R.rotation.set(0.5, 0, -0.9); P.body.rotation.x = 0.2; }
-        else if (pose === 'surf_back') { L.rotation.set(-1.2, 0, 0.6); R.rotation.set(-0.6, 0, -0.5); }
-        else if (pose === 'surf_blast') { const th = ease(k / 0.08); L.rotation.set(-0.15, 0, (1.0 + 0.6 * th) - hx * th); R.rotation.set(0.3, 0, -0.95); }
-        else { const up = ease(k / 0.15); L.rotation.set(-2.95 * up, 0, 0.15); R.rotation.set(-2.6 * up, 0, -0.35); }
+      case 'surf_hover': case 'surf_ride': case 'surf_fast': case 'surf_up': case 'surf_dive': case 'surf_back': case 'surf_blast': case 'surf_raise': case 'surf_lie': {
+        // Everything is driven by smoothed values (knee flex, hip hinge, lying down) so he flows from one stance into
+        // the next like a real rider: knees soak up the ride, hips hinge over the toes, arms drift and answer the turns.
+        const lie = pose === 'surf_lie', sm = f => Math.min(1, dt * f);
+        const flexT = lie ? 0.3 : { surf_hover: 0.3, surf_ride: 0.5, surf_fast: 0.95, surf_up: 0.55, surf_dive: 0.75, surf_back: 0.62, surf_blast: 0.55, surf_raise: 0.2 }[pose];
+        a.sFlex = (a.sFlex ?? flexT) + (flexT - (a.sFlex ?? flexT)) * sm(3);
+        a.sLie = (a.sLie ?? (lie ? 1 : 0)) + ((lie ? 1 : 0) - (a.sLie ?? 0)) * sm(2.2);
+        const fx = a.sFlex, lk = ease(a.sLie), bank = a.bank || 0;
+        const drift = Math.sin(t * 0.9) * 0.6 + Math.sin(t * 1.63 + 1) * 0.4, sway = Math.sin(t * 1.7);
+        const bob = pose === 'surf_hover' ? Math.sin(t * 1.8) * 0.03 : Math.sin(t * 2.6) * 0.012;
+        const absorb = Math.sin(t * 2.6 + 0.9) * 0.05 * (0.4 + fx);            // knees pump softly with the ride
+        const th = fx * 0.72 + absorb, dth = Math.max(-0.25, Math.min(0.25, bank * 0.4)), sp = 0.3 + 0.1 * fx, lam = 0.06 + fx * 0.26;
+        const thF = Math.max(0.05, th + dth), thB = Math.max(0.05, th - dth);    // the front knee sinks into a turn
+        // Standing: thighs forward, shins back (feet stay under the hips), the whole body hinged forward over the toes.
+        const m = (p, q) => mixv(p, q, lk), kick = Math.sin(t * 1.4);
+        P.leftLeg.rotation.set(m(-(thF + lam), 0.02), 0, m(sp, 0.07)); P.rightLeg.rotation.set(m(-(thB + lam), 0.06), 0, m(-sp, -0.07));
+        const kF = m(thF * 2, 0.75 + kick * 0.35), kB = m(thB * 2, 1.05 - kick * 0.35); // lying: lazy kicks, feet in the air
+        // Arms: [x, z, elbow] for the front (left, toward the nose) and back arm, plus drift and the turn.
+        const ARM = {
+          surf_hover: [[-0.15, 0.35 + sway * 0.06, 0.35], [0.05, -0.35 - sway * 0.06, 0.35]],
+          surf_ride: [[-0.4, 1.2 + sway * 0.05, 0.3], [0.3, -0.8 - sway * 0.05, 0.45]],
+          surf_fast: [[-0.8, 0.55, 0.55], [0.55, -1.35 + sway * 0.04, 0.2]],
+          surf_up: [[-2.85, 0.2, 0.08], [0.35, -0.7, 0.4]],
+          surf_dive: [[0.55, 0.55, 0.3], [0.6, -0.9, 0.3]],
+          surf_back: [[-1.15, 0.6, 0.6], [-0.6, -0.5, 0.7]],
+          surf_blast: [[-0.15, (1.0 + 0.6 * ease(k / 0.08)) - hx * ease(k / 0.08), 0], [0.3, -0.95, 0.4]],
+          surf_raise: [[-2.95 * ease(k / 0.15), 0.15, 0.05], [-2.6 * ease(k / 0.15), -0.35, 0.1]],
+          surf_lie: [[-1.5, 0.3, 1.55], [-1.5, -0.3, 1.55]],
+        }[pose];
+        const free = pose !== 'surf_blast' && pose !== 'surf_raise' ? 1 : 0;
+        // Follow-through: limbs chase their targets on soft springs (sub-stepped), so they lag, overshoot a touch
+        // and settle; the hands trail the shoulders, the knees soak up each change. Blasts stay crisp.
+        const SP = a.sSpr || (a.sSpr = {}), stiff = free ? 55 : 400, damp = 2 * 0.72 * Math.sqrt(stiff), nSub = Math.max(1, Math.ceil(dt / 0.008));
+        const spr = (key, tg, kMul = 1) => {
+          const o = SP[key] || (SP[key] = { x: tg, v: 0 }), K = stiff * kMul, D = damp * Math.sqrt(kMul), h = dt / nSub;
+          for (let i = 0; i < nSub; i++) { o.v += ((tg - o.x) * K - o.v * D) * h; o.x += o.v * h; }
+          return o.x;
+        };
+        L.rotation.set(spr('lx', m(ARM[0][0] + drift * 0.06 * free, -1.5)), 0, spr('lz', m(ARM[0][1] + bank * 0.45 * free, 0.3), 0.8));
+        R.rotation.set(spr('rx', m(ARM[1][0] - drift * 0.05 * free, -1.5), 0.9), 0, spr('rz', m(ARM[1][1] + bank * 0.3 * free, -0.3), 0.7));
+        pb(Math.max(0, spr('kb', kB, 1.6)), Math.max(0, spr('kf', kF, 1.6)), Math.max(0, spr('er', m(ARM[1][2], 1.55) + drift * 0.05 * free, 0.6)), Math.max(0, spr('el', m(ARM[0][2], 1.55), 0.6)));
+        // Head: looks down the board toward the nose; lying, the chin comes up to see ahead.
+        P.head.rotation.y -= a.stance * 0.92; P.head.rotation.x = m(hx * 0.7, -1.0 + hx * 0.3);
+        // Lean: hinged in his own frame about the feet, shifted back so the feet stay on the centre line;
+        // lying, he lies along the board, propped on his elbows, centred on it.
+        const lean = m(lam, 1.38), back = m(0.7 * Math.sin(lam), 0.92);
+        this.inner.rotation.x = lean; this.inner.position.x = -Math.sin(a.stance) * back; this.inner.position.z = -Math.cos(a.stance) * back;
+        const feet = 0.7 * Math.cos(lam) - 0.7 * Math.cos(th) * Math.cos(sp); // how high the feet sit above the board's pivot
+        this.tilt.position.y = 0.9 + m(bob - feet - 0.035, 0.02 + bob * 0.4);
         if (this.board) {
           const bp = { surf_up: -0.28, surf_dive: 0.3, surf_back: -0.12, surf_fast: 0.04 }[pose] || 0;
-          a.bp = (a.bp || 0) + (bp - (a.bp || 0)) * Math.min(1, dt * 6);
-          this.board.rotation.set(a.bp, 0, a.bank * 0.9); this.board.position.y = -0.045 + bob;
+          a.bp = (a.bp || 0) + (bp - (a.bp || 0)) * sm(4);
+          this.board.rotation.set(a.bp, 0, bank * 0.9); this.board.position.y = -0.045 + bob;
         }
         break; }
       case 'surf': // ice slide: side-on stance, knees bent, arms out for balance

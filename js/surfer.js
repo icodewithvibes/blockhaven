@@ -1,5 +1,4 @@
-// The Silver Surfer: his board (a Blender model, models/surfboard.blend exported to models/surfboard.json)
-// and the mirror-chrome look for his body and board.
+// The Silver Surfer: his board (built here, see boardGeometry) and the mirror-chrome look for his body and board.
 import * as THREE from '../vendor/three.module.min.js';
 
 // A soft studio "room" reflected in the chrome: bright sky above, a white horizon band, cool dark floor, and a
@@ -25,15 +24,44 @@ export function chromeSkin(tex) {
   return { base: new THREE.MeshStandardMaterial(o), over: new THREE.MeshStandardMaterial({ ...o, alphaTest: 0.5, side: THREE.DoubleSide }) };
 }
 
-let MODEL = null; const waiting = [];
-fetch(new URL('../models/surfboard.json', import.meta.url)).then(r => r.json()).then(j => {
-  MODEL = j.parts.map(p => {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(p.pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(p.nor, 3));
-    g.setIndex(p.idx); g.computeBoundingSphere(); return { kind: p.kind, color: new THREE.Color(...p.color), geo: g };
-  });
-  for (const f of waiting.splice(0)) f();
-}).catch(() => { });
+// The board, built to match the comics: a long smooth oval (rounded at both ends, the nose a touch fuller), thickest
+// down the middle and tapering to a fine edge like a lens, with a gentle upward curve (rocker) toward each end,
+// more at the nose. A bright rolled rim traces the outline so the silhouette reads sharp against the sky.
+const BL = 1.08, BW = 0.34, BT = 0.075, NU = 72, NV = 18;
+function outline(u) { // half-width at u in -1..1 (tail..nose): a superellipse, fuller toward the nose
+  const p = u > 0 ? 2.35 : 2.6, au = Math.min(1, Math.abs(u));
+  return BW * Math.pow(Math.max(0, 1 - Math.pow(au, p)), 1 / p) * (1 + 0.04 * u);
+}
+const rocker = u => (u > 0 ? 0.13 : 0.08) * Math.pow(Math.abs(u), 3.2);
+function boardGeometry() {
+  const pos = [], idx = [], row = NV + 1;
+  for (let side = 0; side < 2; side++) { // 0 = deck (top), 1 = hull (bottom)
+    for (let i = 0; i <= NU; i++) {
+      const u = -1 + 2 * (0.5 - 0.5 * Math.cos(Math.PI * i / NU)), w = outline(u), z = u * BL, y0 = rocker(u);
+      const tl = BT * Math.sqrt(Math.max(0, 1 - Math.pow(Math.abs(u), 2.4))); // thinner toward the ends
+      for (let j = 0; j <= NV; j++) {
+        const v = -1 + 2 * j / NV, x = v * w, lens = Math.sqrt(Math.max(0, 1 - v * v));
+        const y = side === 0 ? y0 - tl * 0.35 + tl * 0.35 * lens : y0 - tl * 0.35 - tl * 0.65 * lens;
+        pos.push(x, y, z);
+      }
+    }
+  }
+  const off = (NU + 1) * row;
+  for (let i = 0; i < NU; i++) for (let j = 0; j < NV; j++) {
+    const a0 = i * row + j, a1 = a0 + 1, b0 = a0 + row, b1 = b0 + 1;
+    idx.push(a0, b0, a1, a1, b0, b1); // deck faces up
+    idx.push(off + a0, off + a1, off + b0, off + a1, off + b1, off + b0); // hull faces down
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
+  g.computeVertexNormals(); g.computeBoundingSphere(); return g;
+}
+function rimGeometry() {
+  const pts = [];
+  for (let i = 0; i < 120; i++) { const th = i / 120 * Math.PI * 2, u = Math.cos(th), tl = BT * Math.sqrt(Math.max(0, 1 - Math.pow(Math.abs(u), 2.4))); pts.push(new THREE.Vector3(Math.sign(Math.sin(th)) * outline(u), rocker(u) - tl * 0.35, u * BL)); }
+  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 160, 0.011, 6, true);
+}
+let GEO = null;
+const geos = () => GEO || (GEO = { hull: boardGeometry(), rim: rimGeometry() });
 
 let MATS = null;
 function mats() {
@@ -47,15 +75,10 @@ function mats() {
   return MATS;
 }
 // A board (in metres, nose toward +Z, deck at y = 0). Shared geometry and materials: never dispose them.
-// It fills itself in when the model finishes loading.
 export function makeBoard() {
   const root = new THREE.Group(); root.userData.shared = true;
-  const fill = () => {
-    const M = mats();
-    for (const p of MODEL) { const m = new THREE.Mesh(p.geo, M[p.kind] || M.chrome); m.userData.shared = true; root.add(m); }
-    root.rotation.y = Math.PI; // the export points the nose at -Z
-  };
-  if (MODEL) fill(); else waiting.push(fill);
+  const M = mats(), G = geos();
+  for (const [geo, mat] of [[G.hull, M.chrome], [G.rim, M.bright]]) { const m = new THREE.Mesh(geo, mat); m.userData.shared = true; root.add(m); }
   const holder = new THREE.Group(); holder.add(root); holder.userData.shared = true;
   return holder;
 }
