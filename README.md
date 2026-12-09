@@ -112,7 +112,7 @@ The bundled skins in `skins/` were made by their creators on The Skindex (minecr
 - Omni-Man (Classic): https://www.minecraftskins.com/skin/24270988/
 - Invincible (Classic): https://www.minecraftskins.com/skin/24212262/
 - Conquest (Classic): https://www.minecraftskins.com/skin/24182144/
-- Thragg (Grand Regent): https://www.minecraftskins.com/skin/24084761/
+- Thragg (Grand Regent): https://www.minecraftskins.com/skin/24084761/ (suit recoloured red and grey)
 - Cyborg (Titan): https://www.minecraftskins.com/skin/23365535/
 - Shazam (Champion): https://www.minecraftskins.com/skin/23357423/
 - Killer Frost (Ice Queen): https://www.minecraftskins.com/skin/20871761/

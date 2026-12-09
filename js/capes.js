@@ -1,56 +1,46 @@
 // Capes and trophies worn on the player model's body, in pixel units (the same units as the skin boxes).
 // buildCape(kind) -> { cape, extras }:
-//   cape: a Group pivoting at the top of the back. Its children hang down -y and sit just behind the body (-z).
-//         cape.userData.lower is the lower panel, pivoting where the two panels meet, so it can swing on its own.
-//   extras: things fixed to the body (collars, clasps, a trophy head on the shoulder).
-// 'battlebeast': Thragg's trophy after he killed Battle Beast. The beast's striped orange hide as a cape, its pale
-// mane as a collar, a gold Viltrum clasp at the throat, and the lion's head draped over his left shoulder.
+//   cape: a Group pivoting at the top of the back, at rest (rotation 0). It's cloth made of a chain:
+//     cape.userData.segs: SEGS Groups, each a child of the one above, pivoting at its own top edge, each SEG_H px
+//       tall; seg.userData.cols = [left, center, right] Groups, each pivoting at the top of its column strip.
+//     Anything else riding on the cape (collar, clasp, the trophy head) is a child of cape too.
+//   extras: things fixed straight to the body (none for now).
+// 'battlebeast': Thragg, Grand Regent: a long crimson cape, a white fur collar, a gold Viltrum clasp, and the head
+// of Battle Beast, whom he killed, draped over his left shoulder.
 import * as THREE from '../vendor/three.module.min.js';
 
 const box = (w, h, d, mat, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); return m; };
 const lam = color => new THREE.MeshLambertMaterial({ color });
 
-// The hide: 12 x 12 pixels per panel. Tan fur, dark tiger-ish stripes, a lighter belly streak, and on the upper
-// panel a gold Viltrum emblem. The lower panel ends in a ragged edge (cut out with alphaTest).
-function hideTexture(lower) {
-  const c = document.createElement('canvas'); c.width = 12; c.height = 12;
-  const g = c.getContext('2d'), rnd = mulberry(lower ? 7 : 3);
-  for (let y = 0; y < 12; y++) for (let x = 0; x < 12; x++) {
-    const n = rnd() * 0.12 - 0.06;
-    const base = [0.79 + n, 0.53 + n, 0.27 + n * 0.5];
-    // Stripes: bands slanting down from each side, darker toward the edges.
-    const s = Math.sin((y + (lower ? 12 : 0)) * 0.9 + Math.abs(x - 5.5) * 0.55);
-    const k = s > 0.55 && Math.abs(x - 5.5) > 1 ? 0.45 : 1;
-    const belly = Math.abs(x - 5.5) < 1.5 ? 1.12 : 1;
-    g.fillStyle = rgb(base.map(v => v * k * belly));
-    g.fillRect(x, y, 1, 1);
+export const SEGS = 5, SEG_H = 4, CAPE_W = 11;
+const COLS = [[-3.75, 3.5], [0, 4], [3.75, 3.5]]; // [center x, width] of the left, middle and right strips
+
+// The cloth: 12 x 20 pixels of deep crimson with soft vertical folds, a darker hem and a thin gold edge at the top.
+function clothTexture() {
+  const W = 12, H = SEGS * SEG_H, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d'), rnd = mulberry(11);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const fold = 0.82 + 0.18 * Math.sin(x * 1.15 + y * 0.08), n = rnd() * 0.05;
+    const down = 1 - y / H * 0.18, edge = x === 0 || x === W - 1 ? 0.78 : 1, hem = y >= H - 2 ? 0.6 : 1;
+    const k = fold * down * edge * hem + n;
+    g.fillStyle = rgb([0.66 * k, 0.07 * k, 0.08 * k]); g.fillRect(x, y, 1, 1);
   }
-  if (!lower) {
-    // The gold emblem of the Viltrum Empire: a ring with a bar through it.
-    g.fillStyle = '#e3b341';
-    for (const [x, y] of [[4, 3], [5, 3], [6, 3], [7, 3], [3, 4], [8, 4], [3, 5], [8, 5], [3, 6], [8, 6], [4, 7], [5, 7], [6, 7], [7, 7]]) g.fillRect(x, y, 1, 1);
-    g.fillStyle = '#ffd866'; g.fillRect(5, 4, 2, 3);
-    g.fillStyle = '#9c7420'; g.fillRect(5, 8, 2, 1);
-  } else {
-    // Ragged bottom: torn, uneven tufts.
-    const cut = [2, 1, 3, 2, 0, 2, 3, 1, 2, 0, 3, 2];
-    for (let x = 0; x < 12; x++) g.clearRect(x, 12 - cut[x], 1, cut[x]);
-  }
+  g.fillStyle = '#c99a2e'; g.fillRect(0, 0, W, 1);
   const t = new THREE.CanvasTexture(c); t.magFilter = t.minFilter = THREE.NearestFilter; t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
 const rgb = v => `rgb(${v.map(x => Math.round(Math.max(0, Math.min(1, x)) * 255)).join(',')})`;
 function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 
-function panel(lower) {
-  const fur = new THREE.MeshLambertMaterial({ map: hideTexture(lower), alphaTest: 0.5, side: THREE.DoubleSide });
-  const inside = new THREE.MeshLambertMaterial({ color: 0x5a3a24, alphaTest: 0.5 });
-  inside.map = fur.map; inside.color.setRGB(0.55, 0.4, 0.3); // the raw underside of the hide
-  const edge = lam(0x6b4423);
-  // BoxGeometry face order: +x, -x, +y, -y, +z (toward the body: the inside), -z (the outside, the fur).
-  const m = new THREE.Mesh(new THREE.BoxGeometry(11, 12, 0.7), [edge, edge, edge, edge, inside, fur]);
-  m.position.set(0, -6, 0);
-  return m;
+// One strip of cloth: a plane SEG_H tall hanging down from its group's origin, its UVs cut from the cloth texture.
+function strip(mat, k, col) {
+  const [cx, w] = COLS[col], u0 = (cx - w / 2 + CAPE_W / 2) / CAPE_W, u1 = (cx + w / 2 + CAPE_W / 2) / CAPE_W;
+  const v1 = 1 - k * SEG_H / (SEGS * SEG_H), v0 = 1 - (k + 1) * SEG_H / (SEGS * SEG_H);
+  const geo = new THREE.PlaneGeometry(w, SEG_H), uv = geo.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) ? u1 : u0, uv.getY(i) ? v1 : v0);
+  const m = new THREE.Mesh(geo, mat); m.position.y = -SEG_H / 2;
+  const g = new THREE.Group(); g.position.x = cx; g.add(m);
+  return g;
 }
 
 // Battle Beast's head, dead and draped: tan face, a huge pale mane, the snout, fangs, eyes shut.
@@ -89,26 +79,30 @@ function clasp() {
 export function buildCape(kind) {
   if (kind !== 'battlebeast') return null;
   const cape = new THREE.Group(); cape.name = 'cape';
-  cape.position.set(0, -0.3, -2.7); // top of the back, just behind the body
-  cape.add(panel(false));
-  const lower = new THREE.Group(); lower.position.y = -12; lower.add(panel(true)); cape.add(lower);
-  cape.userData.lower = lower;
-  cape.rotation.x = 0.06; // hangs just off the back at rest
-
-  const extras = [];
-  // The mane collar wrapped round the neck and over the shoulders.
-  const mane = lam(0xeee2c4), maneShade = lam(0xcbbb98), col = new THREE.Group(); col.name = 'mane-collar';
-  col.add(box(11, 3, 2, mane, 0, 0.9, -3));         // across the back
-  col.add(box(3.4, 2.6, 6.2, maneShade, -4.6, 1, -0.2));    // over the right shoulder
-  col.add(box(3.4, 2.6, 6.2, maneShade, 4.6, 1, -0.2));     // over the left shoulder
-  col.add(box(2.8, 2.4, 1.6, mane, -2.7, 0.6, 2.7));      // front, either side of the clasp
-  col.add(box(2.8, 2.4, 1.6, mane, 2.7, 0.6, 2.7));
-  for (const [x, z] of [[-5, -2.6], [5, -2.6], [-1.8, -3.4], [1.8, -3.4], [0, -3.2]]) col.add(box(1.4, 1.2, 1.2, maneShade, x, 1.9, z)); // tufts
-  extras.push(col);
-  const c = clasp(); c.position.set(0, -0.6, 2.7); extras.push(c);
-  // The head over his left shoulder, tipped forward and outward like a pauldron.
+  const at = [0, -0.3, -2.75]; cape.position.set(...at); // top of the back, just behind the body
+  const mat = new THREE.MeshLambertMaterial({ map: clothTexture(), side: THREE.DoubleSide });
+  const segs = []; let parent = cape;
+  for (let k = 0; k < SEGS; k++) {
+    const seg = new THREE.Group(); seg.name = 'cape-seg' + k; seg.position.y = k ? -SEG_H : 0;
+    seg.userData.cols = [0, 1, 2].map(c => { const g = strip(mat, k, c); seg.add(g); return g; });
+    parent.add(seg); segs.push(seg); parent = seg;
+  }
+  cape.userData.segs = segs;
+  // Things that ride on the cape are placed in body space, then shifted into the cape's frame.
+  const ride = o => { o.position.x -= at[0]; o.position.y -= at[1]; o.position.z -= at[2]; cape.add(o); };
+  // The white fur collar round his neck and over his shoulders.
+  const fur = lam(0xf1ede4), furShade = lam(0xd6d0c4), col = new THREE.Group(); col.name = 'fur-collar';
+  col.add(box(11, 3, 2, fur, 0, 0.9, -3));
+  col.add(box(3.4, 2.6, 6.2, furShade, -4.6, 1, -0.2));
+  col.add(box(3.4, 2.6, 6.2, furShade, 4.6, 1, -0.2));
+  col.add(box(2.8, 2.4, 1.6, fur, -2.7, 0.6, 2.7));
+  col.add(box(2.8, 2.4, 1.6, fur, 2.7, 0.6, 2.7));
+  for (const [x, z] of [[-5, -2.6], [5, -2.6], [-1.8, -3.4], [1.8, -3.4], [0, -3.2]]) col.add(box(1.4, 1.2, 1.2, furShade, x, 1.9, z));
+  ride(col);
+  const c = clasp(); c.position.set(0, -0.6, 2.7); ride(c);
+  // Battle Beast's head over his left shoulder, tipped forward and outward like a pauldron.
   const head = lionHead(); head.name = 'battlebeast-head';
   head.scale.setScalar(0.82); head.position.set(6, 3.2, 0.4); head.rotation.set(0.35, 0.35, -0.35);
-  extras.push(head);
-  return { cape, extras };
+  ride(head);
+  return { cape, extras: [] };
 }

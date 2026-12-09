@@ -202,7 +202,7 @@ export class PlayerModel {
   }
   // A cape worn on the body ('battlebeast': Thragg's Battle Beast hide, mane collar, gold clasp and the lion's
   // head on his left shoulder). this.cape is the cape group, pivoting at the top of the back: rotation.x > 0
-  // flares it back; this.cape.userData.lower is the lower panel, which can swing on its own. null takes it off.
+  // flares it back; this.cape.userData.segs is the cloth chain (see capes.js), left at rest for the animator. null takes it off.
   setCape(kind) {
     kind = kind || null;
     if (kind === this.capeKind) return;
