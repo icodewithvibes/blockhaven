@@ -29,6 +29,7 @@ import { Clones } from './clones.js';
 import { installCanon, CANON_FLY_POSE } from './canon.js';
 import { installSurfer, SurfStreak, flyBoard } from './surfkit.js';
 import { installSpeedster } from './speedkit.js';
+import { installSpider } from './spiderkit.js';
 import { SpeedForce } from './speedforce.js';
 import { ANIME_AB, ANIME_KITS, ANIME_SHAPES, ANIME_ORIENT, ANIME_SPIN, ANIME_TOGGLE, ANIME_HOLD_POSE, ANIME_FLY_POSE, animeTrail, animeAura, installAnime } from './anime.js';
 
@@ -611,6 +612,7 @@ export class Powers {
     const p = this.ctx.player();
     for (let i = 0; i < 4; i++) { if (this.on[i]) this.toggleOff(i); this.on[i] = false; this.held[i] = false; this.cds[i] = 0; this.timedT[i] = 0; }
     if (this.rope && this.rope.web) this.rope.web.end(0.1);
+    if (this.spiderReset) this.spiderReset();
     this.rope = null; this.dome = null; this.propHideT = 0; this.castPose = null; this.flipT = 0; this.leaping = false; this.blocking = false; this.beamHeld = false;
     if (this.form) { this.form = 0; this.ctx.setFormSkin && this.ctx.setFormSkin(null, false); }
     this.form = 0; this.formCd = 0; this.formScale = 1; this.tfT = 0; this.voidPos = null;
@@ -635,6 +637,7 @@ export class Powers {
     const flyAb = ['flight', 'windRide', 'jetFlight', 'hammerFlight', 'flameOn', 'binaryFlight', 'levitate', 'lanternFlight', 'surfBoard'].find(a => this.isOn(a));
     if (flyAb) { p.canFly = true; p.noFall = true; p.flySpeed = flyAb === 'levitate' ? [8, 16] : flyAb === 'surfBoard' ? [30, 85] : flyAb === 'flight' && k === 'kryptonian' ? [16, 48] : flyAb === 'windRide' ? [15, 40] : [14, 34]; }
     if (k === 'surfer') p.noFall = true;
+    if (k === 'spider') p.runSpeed = [4.6, 8.5]; // quick on his feet: sprinting into a wall runs up it, into a low one vaults it
     if (['kryptonian', 'amazon', 'armor', 'hulk', 'thunder', 'storm', 'pyro', 'cosmic', 'lantern', 'panther', 'spider', 'claws', 'mystic'].includes(k)) p.noFall = true;
     if (k === 'captain') p.runSpeed = this.isOn('speedForce') ? p.runSpeed : [5, 8];
     if (k === 'claws' && this.isOn('berserker')) p.runSpeed = [7, 11];
@@ -874,7 +877,7 @@ export class Powers {
     if (this.dashT <= 0) this.dashDmg = 0;
     if (this.ramT > 0) this.ramTick(dt);
     if (this.fluxT > 0) { this.fluxT -= dt; const q = p.pos, t = performance.now() / 90, cols = this.breathCol(); for (let i = 0; i < 3; i++) this.vis('burst', [q.x + Math.cos(t + i * 2) * 0.7, q.y + 1 + Math.sin(t + i * 2) * 0.7, q.z, cols, 2, 1, { grav: this.form ? -1 : 1, life: 0.6, drag: 2 }]); }
-    this.ropeTick(dt, input);
+    this.spiderTick(dt, input);
     if (this.flipT > 0) this.flipT -= dt;
     this.passives(dt);
     this.heroTick(dt); this.canonTick(dt); this.clones.update(dt, c); if (this.cages.length) this.cageTick(dt);
@@ -1011,7 +1014,7 @@ export class Powers {
     if (this.id === 'surfer' && !(p.flying && p.canFly)) this.surfLie = false; // stepping off the board stands you up
     if (this.id === 'surfer' && p.flying && p.canFly) { if (this.ramT > 0) return 'surf_fast'; if (this.castT > 0) return this.lastAbility === 'cosmicStorm' ? 'surf_raise' : 'surf_blast'; }
     if (this.castT > 0) return this.castPose || 'cast';
-    if (this.rope) return 'swing';
+    { const sp = this.spiderPose(p); if (sp) return sp; } // swing, zip, wall run, perch, tricks, dive
     if (this.flipT > 0) return 'flip';
     if (this.isOn('speedForce') && p.onGround && p.skid > 0.3 && p.speed > 5 && !p.onWall) return 'skid';
     if (this.isOn('speedForce') && p.onGround && p.speed > 7) return 'run';
@@ -1288,7 +1291,7 @@ export class Powers {
     this.castT = 0.25;
     playTone(1700, 0.04, 'triangle', 0.05); playTone(1300, 0.05, 'triangle', 0.04);
   }
-  webZip() { return this.zipTo([1, 1, 1], 34, 50); }
+  webZip() { return this.id === 'spider' ? this.spiderZip() : this.zipTo([1, 1, 1], 34, 50); }
   grapple() { return this.zipTo([0.25, 0.25, 0.28], 30, 55); }
   zipTo(col, spd, max) {
     const c = this.ctx, p = c.player(), a = this.aim(max);
@@ -1301,91 +1304,6 @@ export class Powers {
     // Zipped at a creature: arrive feet-first and kick it.
     if (a.mob) { const m = a.mob; c.fx.after(0.22, () => { if (m.deadT >= 0 || m.pos.distanceTo(p.pos) > 3.5) return; c.hitMob(m, 6, 12, [p.pos.x, p.pos.y, p.pos.z]); c.statusMob(m, 'stun', 1); this.vis('burst', [m.pos.x, m.pos.y + 1, m.pos.z, [[1, 1, 1]], 14, 4, { life: 0.3 }]); c.shake(0.2); playSound('stone', 'hit'); }); }
     playTone(700, 0.15, 'sawtooth', 0.05); this.castT = 0.3;
-  }
-  // Aim assist: look for the best thing to stick a web to (tall, ahead of you, near where you aim).
-  findAnchor(maxD = 50) {
-    const c = this.ctx, o = c.eye(), d = c.dir(), p = c.player(), w = c.world();
-    const fwd = V3(d.x, 0, d.z); if (fwd.lengthSq() < 1e-4) fwd.set(-Math.sin(p.yaw), 0, -Math.cos(p.yaw)); fwd.normalize();
-    const right = V3(-fwd.z, 0, fwd.x);
-    const cands = [];
-    const direct = w.raycast(o, d, maxD); if (direct) cands.push([direct, d.clone(), 12]);
-    for (const el of [0.45, 0.7, 0.95, 1.2]) for (const side of [-0.55, -0.28, 0, 0.28, 0.55]) {
-      const dir = fwd.clone().multiplyScalar(Math.cos(el)).addScaledVector(right, side * Math.cos(el)).add(V3(0, Math.sin(el), 0)).normalize();
-      const h = w.raycast(o, dir, maxD); if (h) cands.push([h, dir, 0]);
-    }
-    let best = null, bs = -1e9;
-    for (const [h, dir, bonus] of cands) {
-      const pt = V3(h.x + 0.5 + h.nx * 0.5, h.y + 0.5 + h.ny * 0.5, h.z + 0.5 + h.nz * 0.5), rel = pt.clone().sub(o);
-      if (rel.y < 2.5 || h.ny > 0) continue; // must be above you, and not the top of a floor
-      const ahead = rel.dot(fwd), dist = rel.length();
-      const sc = ahead * 0.9 + Math.min(rel.y, 22) * 0.7 - Math.abs(dist - 20) * 0.35 + d.dot(dir) * 10 + bonus;
-      if (sc > bs) { bs = sc; best = { point: pt, normal: V3(h.nx, h.ny, h.nz) }; }
-    }
-    return best;
-  }
-  startSwing() {
-    const c = this.ctx, p = c.player();
-    let a = this.findAnchor();
-    let sky = false;
-    if (!a) { // Nothing around: web to the clouds (a little Spidey cheat so swinging always works).
-      const d = c.dir(), f = V3(d.x, 0, d.z).normalize();
-      a = { point: p.pos.clone().addScaledVector(f, 18).add(V3(0, 22, 0)), normal: V3(0, -1, 0) }; sky = true;
-    }
-    const chest = p.pos.clone().add(V3(0, 1.2, 0));
-    const len = Math.max(4, chest.distanceTo(a.point) * 0.9);
-    const h = c.handPos();
-    this.rope = { anchor: a.point, len, visT: 0, sky, t: 0, web: c.fx.web(h, a.point, { shoot: 0.1 }) };
-    if (!sky) { c.fx.webSplat(a.point, a.normal, 6, 0.5); this.visQ.push(['splat', a.point.x, a.point.y, a.point.z, a.normal.x, a.normal.y, a.normal.z]); }
-    this.visQ.push(['web', h.x, h.y, h.z, a.point.x, a.point.y, a.point.z, 0.25, 0.1]);
-    p.ballistic = true; p.keepBallistic = true; p.flying = false;
-    // Assist: a little hop and forward push so the first swing gets going.
-    if (p.onGround) { p.vel.y = 7; p.onGround = false; }
-    const f = V3(c.dir().x, 0, c.dir().z).normalize(); const hs = Math.hypot(p.vel.x, p.vel.z);
-    if (hs < 9) { p.vel.x += f.x * (9 - hs); p.vel.z += f.z * (9 - hs); }
-    playTone(1500, 0.05, 'triangle', 0.05); playTone(2300, 0.04, 'sine', 0.03);
-    this.castT = 0.15;
-  }
-  ropeTick(dt, input = {}) {
-    const r = this.rope; if (!r) return;
-    const c = this.ctx, p = c.player(), w = c.world();
-    r.t += dt;
-    const chest = p.pos.clone().add(V3(0, 1.2, 0));
-    const rel = chest.clone().sub(r.anchor), dist = rel.length() || 1, n = rel.clone().divideScalar(dist);
-    // Space reels in, so you can climb up to a rooftop.
-    if (input.jump) r.len = Math.max(3, r.len - dt * 14);
-    // Don't scrape the ground at the bottom of the arc: shorten the web.
-    const feetBlock = w.getBlock(Math.floor(p.pos.x), Math.floor(p.pos.y - 1.2), Math.floor(p.pos.z));
-    if (feetBlock && p.vel.y < 0) r.len = Math.max(3, r.len - dt * 9);
-    // Pendulum: the web can't stretch.
-    if (dist > r.len) {
-      p.pos.addScaledVector(n, -(dist - r.len));
-      const out = p.vel.dot(n); if (out > 0) p.vel.addScaledVector(n, -out);
-    }
-    // Pump along where you look (tangent to the swing), stronger near the bottom of the arc.
-    const look = c.dir(), tang = look.clone().addScaledVector(n, -look.dot(n));
-    if (tang.lengthSq() > 1e-4) { tang.normalize(); const bottom = Math.max(0, -n.y); p.vel.addScaledVector(tang, (10 + 12 * bottom) * dt); }
-    if (input.strafe) { const rt = V3(Math.cos(p.yaw), 0, -Math.sin(p.yaw)); p.vel.addScaledVector(rt, input.strafe * 8 * dt); }
-    const sp = p.vel.length(); if (sp > 42) p.vel.multiplyScalar(42 / sp);
-    p.ballistic = true; p.keepBallistic = true;
-    const h = c.handPos();
-    if (r.web) r.web.set(h, r.anchor, dist < r.len * 0.85 ? 0.4 : 0);
-    r.visT -= dt; if (r.visT <= 0) { r.visT = 0.1; this.visQ.push(['web', h.x, h.y, h.z, r.anchor.x, r.anchor.y, r.anchor.z, 0.13, 0]); }
-    if (Math.random() < dt * Math.min(1, sp / 20) * 20) c.fx.emit({ x: p.pos.x, y: p.pos.y + 1, z: p.pos.z, vx: -p.vel.x * 0.05, vy: -p.vel.y * 0.05, vz: -p.vel.z * 0.05, life: 0.25, color: [1, 1, 1], grav: 0, drag: 0, glow: false });
-    if (p.onGround && p.vel.y <= 0 && r.t > 0.4) p.keepBallistic = false;
-  }
-  releaseSwing() {
-    const r = this.rope, c = this.ctx, p = c.player(); if (!r) return;
-    this.rope = null;
-    if (r.web) r.web.end(0.35);
-    p.ballistic = true; p.keepBallistic = false;
-    // Sling: let go while rising and you get flung up and forward with a flip.
-    const sp = p.vel.length();
-    if (p.vel.y > 1 && sp > 8) {
-      const d = p.vel.clone().normalize();
-      p.vel.addScaledVector(d, 5); p.vel.y += 7;
-      this.flipT = 0.7; c.fovKick(8);
-      playTone(520, 0.12, 'sine', 0.05); playTone(780, 0.16, 'sine', 0.04);
-    } else p.vel.y += 3;
   }
   // ---- world reactions shared by the elemental powers ----
   get fire() { return getFire(this.ctx); }
@@ -2073,5 +1991,6 @@ installAnime(Powers.prototype, { breakSphere, SOFT, CRACK, OPQ_SAFE, playTone, p
 installCanon(Powers.prototype, { breakSphere, SOFT, CRACK, OPQ_SAFE, KITS });
 installSurfer(Powers.prototype, { breakSphere, SOFT });
 installSpeedster(Powers.prototype);
+installSpider(Powers.prototype); // web-swinging, zip, perch, wall runs (docs/spiderman.md)
 
 installHeroes(Powers);

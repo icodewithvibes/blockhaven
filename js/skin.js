@@ -597,7 +597,7 @@ export class PlayerModel {
   // Power / riding poses layered on top of the base animation. Every hero has its own flight and action
   // poses; pose changes cross-fade so nothing snaps. A trailing '2' mirrors the pose (left-hand version).
   applyPose(dt, st, s, m) {
-    const MOVE_TILT = { surf_ride: 0.1, surf_fast: 0.28, surf_hover: 0, surf_up: -0.12, surf_dive: 0.32, surf_back: -0.18, surf_blast: 0.05, surf_raise: -0.05, surf_lie: 0, ninja: 0.75, glide: 1.15, pounce: 1.0, sealeap: 1.25, leap: 0.25, fall: -0.15, climb: 0, surf: 0, takeoff: 0, takeoff_jet: 0, takeoff_float: 0, land_hero: 0, land_smash: 0, land_crouch: 0, land_spider: 0, land_soft: 0 };
+    const MOVE_TILT = { surf_ride: 0.1, surf_fast: 0.28, surf_hover: 0, surf_up: -0.12, surf_dive: 0.32, surf_back: -0.18, surf_blast: 0.05, surf_raise: -0.05, surf_lie: 0, ninja: 0.75, glide: 1.15, pounce: 1.0, sealeap: 1.25, leap: 0.25, fall: -0.15, climb: 0, surf: 0, takeoff: 0, takeoff_jet: 0, takeoff_float: 0, land_hero: 0, land_smash: 0, land_crouch: 0, land_spider: 0, land_soft: 0, webdive: 1.7, webfall: 0.85, webfly: 0.3, wallup: -1.2, perch: 0.15 };
     const P = this.parts, a = this.anim, PI = Math.PI;
     a.poseBend = null; // a pose may set [kneeR, kneeL, elbowR, elbowL] (radians, positive = bent)
     let pose = st.pose || null, mir = false;
@@ -1409,18 +1409,71 @@ export class PlayerModel {
         // Leap: both arms raised overhead, knees tucked.
         P.rightArm.rotation.set(-PI + 0.35, 0, -0.25); P.leftArm.rotation.set(-PI + 0.35, 0, 0.25);
         P.rightLeg.rotation.x = -0.9; P.leftLeg.rotation.x = -0.5; break;
-      case 'swing':
-        // Web swing: right arm locked up on the web line, left arm out for balance, knees tucked, body swaying with the arc.
-        P.rightArm.rotation.set(-PI + 0.25, 0, -0.15);
-        P.leftArm.rotation.set(-0.4 + Math.sin(t * 4) * 0.15, 0, 0.9);
-        P.rightLeg.rotation.set(-0.9 + Math.sin(t * 3) * 0.2, 0, 0.1); P.leftLeg.rotation.set(-0.3 + Math.sin(t * 3 + 1) * 0.2, 0, -0.1);
-        P.body.rotation.x = -0.1; P.head.rotation.x -= 0.2; break;
+      case 'swing': {
+        // Web swing (docs/spiderman.md, poses): the web arm locked up the line, the rest answers the arc, read from
+        // vertical speed. Dropping into the arc: laid out, legs together trailing, free arm swept back. Through the
+        // bottom: legs sweep forward. Climbing out: leaning back, knees tucked, the free hand reaching for the next web.
+        const sm = r => Math.min(1, dt * r);
+        a.swU = (a.swU ?? 0) + (Math.max(-1, Math.min(1, (a.vy || 0) / 12)) - (a.swU ?? 0)) * sm(6);
+        const u = a.swU, dn = Math.max(0, -u), up = Math.max(0, u), bot = 1 - Math.abs(u), spd = Math.min(1, (st.speed || 0) / 30);
+        this.tilt.rotation.x += 0.45 * dn - 0.5 * up - 0.15 * bot * spd;
+        this.tilt.rotation.z += -0.16 * sg;
+        R.rotation.set(-PI + 0.3 - 0.15 * up, 0, -0.22 * sg);
+        L.rotation.set(0.5 * dn - 1.3 * up - 0.2 * bot, 0, sg * (0.55 * dn + 0.25 * up + 0.5 * bot));
+        const lg = 0.35 * dn - 0.55 * bot * spd - 1.25 * up, fl = Math.sin(t * 3) * 0.06;
+        P.rightLeg.rotation.set(lg + fl, 0, 0.06); P.leftLeg.rotation.set(lg + 0.18 * up - 0.1 * dn - fl, 0, -0.06);
+        P.head.rotation.x = hx - 0.25 * up + 0.2 * dn;
+        pb(0.15 + 1.9 * up + 0.5 * bot, 0.4 + 1.6 * up + 0.3 * bot, 0.15, 0.4 + 0.6 * up); break; }
+      case 'webfly': { // just let go: one hand already reaching for the next web, the other out for balance, legs trailing
+        const fl = Math.sin(t * 5) * 0.06;
+        R.rotation.set(-2.1 + fl, 0, -0.45 * sg); L.rotation.set(-0.5 - fl, 0, 0.95 * sg);
+        P.rightLeg.rotation.set(0.25 + fl, 0, 0.08); P.leftLeg.rotation.set(-0.35 - fl, 0, -0.08); P.head.rotation.x = hx - 0.15;
+        pb(0.35, 1.1, 0.2, 0.5); break; }
+      case 'webfall': { // falling between swings: spread like a skydiver, limbs fluttering in the wind
+        const fl = Math.sin(t * 11) * 0.05;
+        P.rightArm.rotation.set(-0.35 + fl, 0, -1.25); P.leftArm.rotation.set(-0.35 - fl, 0, 1.25);
+        P.rightLeg.rotation.set(0.35 - fl, 0, 0.3); P.leftLeg.rotation.set(0.35 + fl, 0, -0.3); P.head.rotation.x = hx - 0.7;
+        pb(0.7, 0.7, 0.45, 0.45); break; }
+      case 'webdive': { // diving to build speed: head first, arms swept back along the body, legs together, buffeted
+        const fl = Math.sin(t * 17) * 0.03;
+        P.rightArm.rotation.set(0.35 + fl, 0, -0.22); P.leftArm.rotation.set(0.35 - fl, 0, 0.22);
+        P.rightLeg.rotation.set(0.06 + fl, 0, 0.03); P.leftLeg.rotation.set(0.1 - fl, 0, -0.03); P.head.rotation.x = -0.9;
+        pb(0.1, 0.2, 0.1, 0.1); break; }
+      case 'perch': { // crouched on a ledge: knees wide, one hand down on the edge, the other on a knee, head up scanning
+        const look = Math.sin(t * 0.7) * 0.35, br = Math.sin(t * 2) * 0.02;
+        this.tilt.position.y -= 0.48 + br;
+        P.rightLeg.rotation.set(-1.35, 0, 0.42); P.leftLeg.rotation.set(-1.25, 0, -0.42);
+        R.rotation.set(-0.55, 0, -0.12 * sg); L.rotation.set(-1.0, 0, 0.45 * sg);
+        P.head.rotation.x = hx - 0.35; P.head.rotation.y += look;
+        pb(2.3, 2.2, 0.5, 1.2); break; }
+      case 'wallup': case 'wallrun': { // running up (body laid back off the face) or along a wall (rolled toward it)
+        const ph = t * 2 * PI * 3.2, c1 = Math.cos(ph), s1 = Math.sin(ph), along = pose === 'wallrun';
+        if (along) { this.tilt.rotation.z += -0.6 * sg; this.tilt.rotation.x += 0.25; }
+        P.rightLeg.rotation.set(-0.5 + 1.0 * c1, 0, 0.04); P.leftLeg.rotation.set(-0.5 - 1.0 * c1, 0, -0.04);
+        P.rightArm.rotation.set(-0.3 - 0.9 * c1, 0, -0.2); P.leftArm.rotation.set(-0.3 + 0.9 * c1, 0, 0.2);
+        P.head.rotation.x = along ? hx : 0.5;
+        pb(0.2 + 1.7 * Math.max(0, s1), 0.2 + 1.7 * Math.max(0, -s1), 1.3, 1.3); break; }
+      case 'vault': { // over a low obstacle: hands planted ahead, legs tucked and swung through to the side
+        const f = Math.min(1, k / 0.4), s1 = Math.sin(f * PI);
+        this.tilt.rotation.x += 0.6 * s1; this.tilt.rotation.z += 0.45 * s1;
+        P.rightArm.rotation.set(-1.0 + 0.3 * f, 0, -0.15); P.leftArm.rotation.set(-1.0 + 0.3 * f, 0, 0.15);
+        P.rightLeg.rotation.set(-1.4 * s1, 0, 0.5 * s1); P.leftLeg.rotation.set(-1.2 * s1, 0, 0.35 * s1);
+        pb(2 * s1, 1.8 * s1, 0.2, 0.2); break; }
+      case 'corkscrew': case 'backflip': case 'twist': { // air tricks off a release
+        const f = Math.min(1, k / 0.6), e = f * f * (3 - 2 * f), tuck = Math.sin(f * PI);
+        if (pose === 'corkscrew') this.tilt.rotation.set(0.9, e * PI * 2, 0);
+        else if (pose === 'backflip') this.tilt.rotation.x = -e * PI * 2;
+        else { this.tilt.rotation.x = e * PI * 2; this.tilt.rotation.y = e * PI * 2; }
+        const arms = pose === 'corkscrew' ? 0.25 : -0.6;
+        P.rightArm.rotation.set(arms, 0, -0.35 - 0.4 * (1 - tuck)); P.leftArm.rotation.set(arms, 0, 0.35 + 0.4 * (1 - tuck));
+        P.rightLeg.rotation.x = -1.5 * tuck; P.leftLeg.rotation.x = -1.5 * tuck * (pose === 'corkscrew' ? 0.3 : 1);
+        pb(2.2 * tuck, 2.2 * tuck, 0.6, 0.6); break; }
       case 'flip': {
         // Release: tuck into a front flip.
         const f = Math.min(1, k / 0.6);
         this.tilt.rotation.x = f * PI * 2;
         P.rightArm.rotation.set(-0.6, 0, -0.5); P.leftArm.rotation.set(-0.6, 0, 0.5);
-        P.rightLeg.rotation.x = -1.6 * Math.sin(f * PI); P.leftLeg.rotation.x = -1.6 * Math.sin(f * PI); break; }
+        P.rightLeg.rotation.x = -1.6 * Math.sin(f * PI); P.leftLeg.rotation.x = -1.6 * Math.sin(f * PI); pb(2 * Math.sin(f * PI), 2 * Math.sin(f * PI), 0.5, 0.5); break; }
       // ---------- getting launched (js/combat.js) ----------
       case 'ragdoll': { // knocked flying: limp tumble, limbs flung by the spin and flailing, slowing as it goes
         // Tips over backwards from the blow (about a third of a turn, no endless cartwheel), the limbs trailing

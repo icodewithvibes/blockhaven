@@ -146,7 +146,7 @@ const G = {
 const SAVE_KEY = 'bh_world';
 
 // ---------------- Effects, powers, animals ----------------
-const fx = new FX(scene, () => G.world);
+const fx = new FX(scene, () => G.world); fx.viewCam = camera; // web ribbons turn to face it
 const afterImages = new AfterImages(scene, 8);
 const impact = new Impact({ fx, camera, hitstop: t => combat.hitstop(t), shake: a => powerCtx.shake(a), fovKick: a => { G.fovKick = Math.max(G.fovKick, a); }, color: () => myColor() }); // fighting-game hit feel
 const localTrail = new PowerTrail(scene, fx, afterImages, { local: true, shake: a => powerCtx.shake(a), fovKick: a => { G.fovKick = Math.max(G.fovKick, a); } });
@@ -2452,7 +2452,7 @@ function frame(now, bg) {
   G.world.flushRemesh(p.pos.x, p.pos.z);
   if (debrisOut.length) { if (net.online) net.sendCustom({ t: 'fx', k: 'vb', l: debrisOut.splice(0, 12) }); if (debrisOut.length > 24) debrisOut.length = 24; }
   updateCamera(); ufos.camera(camera, G.camMode, eyePos); junk.camera(camera, G.camMode, eyePos); pirate.camera(camera, G.camMode); cutscene.camera(camera);
-  camera.rotation.z += combat.roll; combat.draw(dt);
+  camera.rotation.z += combat.roll + (powers.camRoll || 0); combat.draw(dt); // camRoll: the web line's lean (spiderkit.js)
   updateSky(dt);
   spaceView.update(dt, camera, G.dim, { alt: G.dim === 'earth' ? G.alt || 0 : 0 });
   ufos.update(dt, camera, { alt: G.dim === 'earth' ? G.alt || 0 : 0, night: dayAmount() < 0.25 }); junk.update(dt); pirate.update(dt, camera.position);

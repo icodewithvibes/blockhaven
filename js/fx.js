@@ -7,6 +7,7 @@ const MAXP = 700;
 const TL = new THREE.TextureLoader(), FXT = {};
 export function fxTex(n) { if (!FXT[n]) { const t = TL.load(new URL('../textures/fx/' + n + '.png', import.meta.url).href); t.colorSpace = THREE.SRGBColorSpace; FXT[n] = t; } return FXT[n]; }
 
+const _wc = new THREE.Vector3(), _ws = new THREE.Vector3(), _wt = new THREE.Vector3(); // web ribbon scratch
 export class FX {
   constructor(scene, world) {
     this.scene = scene; this.getWorld = world;
@@ -265,7 +266,14 @@ export class FX {
     const N = 16, g = new THREE.Group(), mat = new THREE.LineBasicMaterial({ color: o.color ?? 0xf4f4f4, transparent: true, opacity: 0.95, fog: true });
     const lines = [];
     for (let k = 0; k < 3; k++) { const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3)); const l = new THREE.Line(geo, mat); l.frustumCulled = false; g.add(l); lines.push(l); }
-    const w = { g, lines, mat, a: a.clone(), b: b.clone(), t: 0, dur: o.dur ?? Infinity, sag: o.sag ?? 0, shoot: o.shoot ?? 0, seed: Math.random() * 10, N };
+    // A thin camera-facing ribbon down the middle so the line still reads at a distance (1px lines vanish).
+    const rg = new THREE.BufferGeometry(), idx = [];
+    rg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 6), 3));
+    for (let i = 0; i < N - 1; i++) { const q = i * 2; idx.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
+    rg.setIndex(idx);
+    const mat2 = new THREE.MeshBasicMaterial({ color: o.color ?? 0xf4f4f4, transparent: true, opacity: 0.95, side: THREE.DoubleSide, depthWrite: false, fog: true });
+    const rib = new THREE.Mesh(rg, mat2); rib.frustumCulled = false; g.add(rib);
+    const w = { g, lines, mat, mat2, rib, a: a.clone(), b: b.clone(), t: 0, dur: o.dur ?? Infinity, sag: o.sag ?? 0, shoot: o.shoot ?? 0, seed: Math.random() * 10, N };
     w.set = (a2, b2, sag) => { w.a.copy(a2); w.b.copy(b2); if (sag !== undefined) w.sag = sag; };
     w.end = (fade = 0.3) => { w.dur = w.t + fade; w.fadeFrom = w.t; };
     this.scene.add(g); this.webs.push(w); this.layoutWeb(w);
@@ -287,6 +295,21 @@ export class FX {
         arr[i * 3 + 2] = w.a.z + d.z * f + (u.z * Math.cos(ang) + v.z * Math.sin(ang)) * r;
       }
       w.lines[s].geometry.attributes.position.needsUpdate = true;
+    }
+    if (w.rib) { // ribbon along the centre line, turned to face the camera, thickest mid-span
+      const arr = w.rib.geometry.attributes.position.array, cam = this.viewCam ? this.viewCam.position : null, c = _wc, sd = _ws, tg = _wt;
+      for (let i = 0; i < w.N; i++) {
+        const f = i / (w.N - 1) * k, sag = w.sag * 4 * f * (1 - f) * Math.min(6, len * 0.12);
+        c.set(w.a.x + d.x * f, w.a.y + d.y * f - sag, w.a.z + d.z * f);
+        tg.copy(dn); if (w.sag) tg.y -= w.sag * 4 * (1 - 2 * f) * Math.min(6, len * 0.12) / len;
+        if (cam) sd.subVectors(cam, c).cross(tg); else sd.copy(u);
+        if (sd.lengthSq() < 1e-8) sd.copy(u);
+        const hw = 0.014 + 0.012 * Math.sin(f * Math.PI) + (cam ? Math.min(0.05, c.distanceTo(cam) * 0.0012) : 0);
+        sd.normalize().multiplyScalar(hw);
+        arr[i * 6] = c.x - sd.x; arr[i * 6 + 1] = c.y - sd.y; arr[i * 6 + 2] = c.z - sd.z;
+        arr[i * 6 + 3] = c.x + sd.x; arr[i * 6 + 4] = c.y + sd.y; arr[i * 6 + 5] = c.z + sd.z;
+      }
+      w.rib.geometry.attributes.position.needsUpdate = true;
     }
   }
   // A web splat stuck on a surface: spokes plus sagging rings.
@@ -312,9 +335,10 @@ export class FX {
     this.updateFxSprites(dt, this.camera || { fov: 75 });
     for (let i = this.webs.length - 1; i >= 0; i--) {
       const w = this.webs[i]; w.t += dt;
-      if (w.t >= w.dur) { this.scene.remove(w.g); for (const l of w.lines) l.geometry.dispose(); w.mat.dispose(); this.webs.splice(i, 1); continue; }
+      if (w.t >= w.dur) { this.scene.remove(w.g); for (const l of w.lines) l.geometry.dispose(); w.mat.dispose(); if (w.rib) { w.rib.geometry.dispose(); w.mat2.dispose(); } this.webs.splice(i, 1); continue; }
       const ff = w.fadeFrom ?? (w.dur - 0.25);
       w.mat.opacity = w.t > ff ? 0.95 * (1 - (w.t - ff) / Math.max(0.05, w.dur - ff)) : 0.95;
+      if (w.mat2) w.mat2.opacity = w.mat.opacity;
       if (!w.static) this.layoutWeb(w);
     }
     const world = this.getWorld(), pdt = dt * (this.worldScale ?? 1); // particles hang in the world's time (a speedster's Flash Time slows them)
