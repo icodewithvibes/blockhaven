@@ -126,9 +126,17 @@ export function centralProps(world) {
   PR = []; const s = world.seed, nop = () => {};
   for (let i = Math.floor(CITY.x0 / 48) - 1; i <= Math.ceil(CITY.x1 / 48) + 1; i++)
     for (let j = Math.floor(CITY.z0 / 48) - 1; j <= Math.ceil(CITY.z1 / 48) + 1; j++) lot(nop, i, j, i * 48, j * 48, s);
+  for (const st of structures()) st.draw(nop); // STAR Labs' rooms, the bridges, the prison
   const out = PR; PR = null; return out;
 }
 const box = (put, x0, y0, z0, x1, y1, z1, id) => { for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) put(x, y, z, id); };
+// A piece of furniture: the voxel model, and invisible solid blocks under its footprint (w blocks across its front,
+// d deep, h tall) so you bump into it and can stand on it. Facing (fx, fz) is where its front points.
+function fp(put, name, x, y, z, fx, fz, w = 1, d = 1, h = 1) {
+  pr(name, x, y, z, fx, fz); if (!w) return;
+  const sx = fz ? w : d, sz = fz ? d : w, yb = Math.floor(y + 0.01);
+  for (let cx = Math.floor(x - sx / 2 + 0.05); cx <= Math.floor(x + sx / 2 - 0.05); cx++) for (let cz = Math.floor(z - sz / 2 + 0.05); cz <= Math.floor(z + sz / 2 - 0.05); cz++) for (let k = 0; k < h; k++) put(cx, yb + k, cz, B.CC_PROP);
+}
 function lamp(put, x, z, y0 = G) { put(x, y0 + 1, z, B.CC_PROP); pr('lamp_park', x + 0.5, y0 + 1, z + 0.5); } // an iron lantern post
 // A street tree: a short trunk and a round crown, in an iron grate on the sidewalk.
 function streetTree(put, x, z, k) {
@@ -478,9 +486,11 @@ function jitters(put, cx, cz) {
   for (let z = z0 - 1; z <= z1 + 1; z++) put(x0 - 1, G + 5, z, (z & 1) ? B.TERRA_BROWN : B.WOOL_WHITE);
   box(put, x0 + 1, G, z0 + 1, x1 - 1, G, z1 - 1, B.PLANKS);
   for (let x = x0 + 2; x <= x1 - 2; x++) { put(x, G + 1, z0 + 3, B.PLANKS); } // the counter
-  put(x0 + 3, G + 2, z0 + 3, B.STAR_STEEL); put(x0 + 4, G + 2, z0 + 3, B.LANTERN); put(x1 - 3, G + 2, z0 + 3, B.CHEST); // espresso machine, register
-  for (let x = x0 + 2; x <= x1 - 2; x++) put(x, G + 3, z0 + 1, B.BOOKSHELF);
-  for (const [x, z] of [[x0 + 3, z1 - 3], [x0 + 8, z1 - 3], [x0 + 3, z0 + 7], [x0 + 8, z0 + 7], [x0 + 12, z1 - 3]]) { put(x, G + 1, z, B.FENCE); put(x, G + 2, z, B.PLANKS); }
+  pr('espresso', x0 + 4, G + 2, z0 + 3.5, 0, -1); put(x1 - 3, G + 2, z0 + 3, B.CHEST); // the espresso machine faces the barista; the till
+  for (const x of [x0 + 8, x0 + 9]) put(x, G + 1, z0 + 3, 0); fp(put, 'pastrycase', x0 + 9, G + 1, z0 + 3.5, 0, 1, 2);
+  pr('menuboard', x0 + 5.5, G + 3, z0 + 1, 0, 1); pr('menuboard', x0 + 11.5, G + 3, z0 + 1, 0, 1); fp(put, 'counter_coffee', x0 + 2.5, G + 1, z0 + 1.5, 0, 1); fp(put, 'sink', x0 + 3.5, G + 1, z0 + 1.5, 0, 1); fp(put, 'fridge', x1 - 1.5, G + 1, z0 + 1.5, 0, 1, 1, 1, 2);
+  for (const [x, z] of [[x0 + 3, z1 - 3], [x0 + 8, z1 - 3], [x0 + 3, z0 + 7], [x0 + 8, z0 + 7], [x0 + 12, z1 - 3]]) { fp(put, 'cafetable', x + 0.5, G + 1, z + 0.5, 0, 1); pr('stool', x - 0.4, G + 1, z + 0.5, 1, 0); pr('stool', x + 1.4, G + 1, z + 0.5, -1, 0); }
+  for (const z of [z0 + 6, z0 + 12]) fp(put, 'sofa_brown', x1 - 0.9, G + 1, z + 0.5, -1, 0, 3); fp(put, 'plant', x0 + 1.5, G + 1, z1 - 1.5, 0, 1, 0); pr('frame', x1 - 0.05, G + 3, z0 + 9.5, -1, 0);
   for (let x = x0 + 2; x <= x1 - 2; x += 5) put(x, y1, cz, B.GLOW);
   // the shop next door (a bookstore)
   for (let y = G + 1; y <= G + 8; y++) for (let z = z0; z <= z1; z++) for (let x = x1 + 2; x <= cx + 14; x++) {
@@ -515,19 +525,27 @@ function precinct(put, cx, cz) {
   for (let y = 1; y <= 9; y++) put(cx + 9, G + y, z1 + 4, B.FENCE); put(cx + 9, G + 9, z1 + 4, B.WOOL_BLUE); put(cx + 10, G + 9, z1 + 4, B.WOOL_WHITE);
   // ground floor: front desk, the bullpen
   for (let x = cx - 5; x <= cx + 5; x++) put(x, G + 1, z1 - 5, B.PLANKS);
-  for (let dz = -9; dz <= 3; dz += 4) for (const dx of [-9, -5, 5, 9]) { put(cx + dx, G + 1, cz + dz, B.PLANKS); put(cx + dx + 1, G + 1, cz + dz, B.PLANKS); put(cx + dx, G + 2, cz + dz, B.LAB_SCREEN); }
+  for (let dz = -9; dz <= 3; dz += 4) for (const dx of [-9, -5, 5, 9]) { fp(put, 'desk_office', cx + dx + 1, G + 1, cz + dz + 0.5, 0, 1, 2); pr('chair_desk', cx + dx + 1, G + 1, cz + dz + 1.7, 0, -1); }
+  for (const z of [cz - 10, cz - 8, cz - 6]) fp(put, 'filing', x0 + 1.5, G + 1, z + 0.5, 1, 0); fp(put, 'watercooler', x0 + 1.5, G + 1, cz + 6.5, 1, 0);
+  for (const x of [cx - 7, cx + 7]) fp(put, 'plant', x + 0.5, G + 1, z1 - 1.5, 0, -1, 0);
   for (let x = x0 + 2; x <= x1 - 2; x += 6) for (const y of [G + 4, G + 9, G + 14]) put(x, y, cz, B.GLOW);
   // stairs in the north-east corner, floor to floor
   for (let f = 0; f < 2; f++) for (let i = 0; i < 5; i++) { const y = G + 1 + f * 5 + i, z = z0 + 2 + i * 2; put(x1 - 3, y, z, B.PLANKS); put(x1 - 3, y, z + 1, B.PLANKS); put(x1 - 2, y, z, B.PLANKS); put(x1 - 2, y, z + 1, B.PLANKS); }
   // top floor: Barry's crime lab (east half): benches, a chalkboard, shelves of chemicals, a microscope, a sofa
   const ly = G + 11;
   for (let z = z0 + 1; z < z1; z++) put(cx, ly, z, z === cz - 6 || z === cz - 5 ? 0 : B.PLASTER), put(cx, ly + 1, z, z === cz - 6 || z === cz - 5 ? 0 : B.PLASTER), put(cx, ly + 2, z, B.PLASTER);
-  for (let x = cx + 3; x <= cx + 9; x++) { put(x, ly, cz - 4, B.LAB_FLOOR); put(x, ly, cz + 2, B.LAB_FLOOR); }
-  put(cx + 4, ly + 1, cz - 4, B.STAR_STEEL); put(cx + 7, ly + 1, cz + 2, B.LAB_SCREEN); put(cx + 8, ly + 1, cz - 4, B.GLASS);
-  for (let z = cz - 4; z <= cz + 4; z++) for (let y = ly + 1; y <= ly + 2; y++) put(x1 - 1, y, z, B.WOOL_BLACK); // the chalkboard
-  for (let z = cz - 4; z <= cz + 4; z += 2) put(x1 - 1, ly + 2, z, B.WOOL_WHITE);
-  for (let x = cx + 2; x <= cx + 11; x++) { put(x, ly, z1 - 1, B.BOOKSHELF); put(x, ly + 1, z1 - 1, x % 2 ? B.GLASS : B.BOOKSHELF); put(x, ly + 2, z1 - 1, x % 3 === 0 ? B.WOOL_GREEN : x % 3 === 1 ? B.WOOL_RED : B.WOOL_BLUE); }
-  for (let x = cx + 2; x <= cx + 4; x++) put(x, ly, z0 + 1, B.WOOL_RED);
+  // two rows of lab benches under the skylight, a microscope, glassware, a centrifuge and a workstation on them;
+  // the chalkboard of equations on the east wall, the evidence board (photos, red string) on the partition,
+  // shelves of reference books and files along the south wall, a desk, and the old sofa he sleeps on
+  for (const z of [cz - 3.5, cz + 2.5]) for (const x of [cx + 4, cx + 6, cx + 8]) fp(put, 'labbench', x, ly, z, 0, 1, 2);
+  pr('microscope', cx + 3.6, ly + 1, cz - 3.4, 0, 1); pr('glassware', cx + 6, ly + 1, cz - 3.5, 0, 1); pr('centrifuge', cx + 8.4, ly + 1, cz - 3.5, 0, 1);
+  pr('computer', cx + 6, ly + 1, cz + 2.6, 0, 1); pr('glassware', cx + 8.2, ly + 1, cz + 2.5, 0, 1); pr('microscope', cx + 3.6, ly + 1, cz + 2.6, 0, 1);
+  pr('chair_desk', cx + 6, ly, cz + 3.8, 0, -1); pr('chair_desk', cx + 4, ly, cz - 2.3, 0, -1);
+  pr('chalkboard', x1, ly + 0.4, cz + 0.5, -1, 0); pr('evidenceboard', cx + 1, ly + 0.6, cz + 5, 1, 0);
+  for (const x of [cx + 3, cx + 5, cx + 7]) fp(put, 'bookcase', x, ly, z1 - 0.6, 0, -1, 2, 1, 2);
+  for (const x of [cx + 8.5, cx + 9.5]) fp(put, 'filing', x, ly, z1 - 0.6, 0, -1);
+  fp(put, 'desk_office', cx + 11, ly, cz + 9.5, 0, 1, 2); pr('chair_desk', cx + 11, ly, cz + 10.7, 0, -1);
+  fp(put, 'sofa_brown', cx + 3.5, ly, z0 + 1.6, 0, 1, 3); fp(put, 'plant', cx + 12.5, ly, z1 - 1.5, 0, 1, 0); fp(put, 'watercooler', cx + 1.5, ly, cz - 8.5, 1, 0);
   for (let x = cx + 1; x <= x1 - 1; x += 4) put(x, ly + 3, cz + 6, B.GLOW);
 }
 
@@ -605,7 +623,17 @@ function house(put, cx, cz, id, s, west) {
   for (let r = 0; r <= 5; r++) for (let x = x0 - 1; x <= x1 + 1; x++) { put(x, y0 + 5 + r, z0 - 1 + r, roof); put(x, y0 + 5 + r, z1 + 1 - r, roof); if (r && x >= x0 && x <= x1 && (x === x0 || x === x1)) for (let z = z0 - 1 + r + 1; z < z1 + 1 - r; z++) put(x, y0 + 5 + r, z, walls); }
   for (let z = z1 + 1; z <= cz + 17; z++) put(cx, y0, z, B.PATH);
   for (let x = cx - 17; x <= cx + 17; x++) if (Math.abs(x - cx) > 1) put(x, y0 + 1, cz + 16, B.FENCE);
-  put(cx - 1, y0 + 1, z1 - 2, B.WOOL_BLUE); put(cx, y0 + 1, z1 - 2, B.WOOL_BLUE); put(cx + 3, y0 + 1, z0 + 2, B.CRAFTING_TABLE); put(cx - 5, y0 + 1, z0 + 2, B.WOOL_RED); put(cx - 5, y0 + 1, z0 + 3, B.WOOL_WHITE);
+  // inside: a living room at the front (sofa, TV, coffee table on a rug), the kitchen along the back, a dining table, a bed
+  const y = y0 + 1;
+  pr('rug', cx - 3.5, y, cz + 5, 0, 1);
+  fp(put, west ? 'sofa' : 'sofa_brown', cx - 3.5, y, cz + 3.5, 0, 1, 3);
+  fp(put, 'coffeetable', cx - 4, y, cz + 5.5, 0, 1, 2); fp(put, 'tv', cx - 4, y, z1 - 0.6, 0, -1, 2);
+  fp(put, 'floorlamp', cx - 1.5, y, cz + 3.5, 0, 1, 0); fp(put, 'plant', cx + 5.5, y, z1 - 1.5, 0, 1, 0);
+  fp(put, 'counter', cx + 1.5, y, z0 + 1.5, 0, 1); fp(put, 'sink', cx + 2.5, y, z0 + 1.5, 0, 1); fp(put, 'stove', cx + 3.5, y, z0 + 1.5, 0, 1);
+  fp(put, 'counter_coffee', cx + 4.5, y, z0 + 1.5, 0, 1); fp(put, 'fridge', cx + 5.5, y, z0 + 1.5, 0, 1, 1, 1, 2);
+  fp(put, 'table', cx + 4, y, cz + 2.5, 0, 1, 2); for (const dx of [-0.5, 0.5]) { pr('chair', cx + 4 + dx, y, cz + 1.6, 0, 1); pr('chair', cx + 4 + dx, y, cz + 3.4, 0, -1); }
+  fp(put, west ? 'bed' : 'bed_kid', cx - 5.5, y, cz - 2, 0, 1, 1, 2); fp(put, 'bookcase', cx - 3, y, z0 + 0.6, 0, 1, 2, 1, 2);
+  pr('frame', x1, y + 1.4, cz + 5.5, -1, 0); if (west) { pr('frame', x1, y + 1.4, cz + 3.5, -1, 0); fp(put, 'desk', cx - 1, y, z0 + 0.6, 0, 1, 2); pr('chair_desk', cx - 1, y, z0 + 1.8, 0, 1); }
   put(cx - 4, y0 + 4, cz + 2, B.GLOW); put(cx + 4, y0 + 4, cz + 2, B.GLOW);
   for (const [dx, dz] of [[-12, 12], [12, -12]]) wtree(put, cx + dx, cz + dz, hash3(cx + dx, 1, cz + dz, s));
   if (west) { put(cx + 3, y0 + 1, z1 + 3, B.CC_PROP); pr('mailbox', cx + 3.5, y0 + 1, z1 + 3.5, 0, 1); }
@@ -638,20 +666,23 @@ function allenHouse(put, cx, cz) {
   for (let x = cx - 17; x <= cx + 17; x++) if (Math.abs(x - (cx - 4)) > 1) put(x, y0 + 1, cz + 16, B.FENCE);
   put(cx - 7, y0 + 1, cz + 15, B.FENCE); put(cx - 7, y0 + 2, cz + 15, B.WOOL_RED);
   // living room (front-left): sofa, armchair, the fireplace on the west wall, a rug, a lamp
-  for (let z = cz + 1; z <= cz + 3; z++) put(cx + 1, y0 + 1, z, B.WOOL_BLUE);
-  put(cx - 3, y0 + 1, cz + 5, B.WOOL_RED);
-  for (let z = cz; z <= cz + 4; z++) for (let y = 1; y <= 4; y++) put(x0 + 1, y0 + y, z, y <= 2 && z >= cz + 1 && z <= cz + 3 ? (y === 1 && z === cz + 2 ? B.TORCH : 0) : B.BRICK);
-  for (let z = cz + 1; z <= cz + 3; z++) put(x0 + 1, y0, z, B.COBBLE);
-  for (let z = cz; z <= cz + 4; z++) for (let x = cx - 5; x <= cx - 1; x++) put(x, y0, z, B.WOOL_RED);
-  put(cx + 4, y0 + 1, cz + 7, B.FENCE); put(cx + 4, y0 + 2, cz + 7, B.LANTERN);
-  // kitchen at the back: counter, table
-  for (let x = cx + 2; x <= x1 - 1; x++) put(x, y0 + 1, z0 + 1, x === cx + 4 ? B.FURNACE : B.PLANKS);
-  for (const [x, z] of [[cx + 4, z0 + 4], [cx + 5, z0 + 4]]) { put(x, y0 + 1, z, B.FENCE); put(x, y0 + 2, z, B.PLANKS); }
+  const y1f = y0 + 1;
+  fp(put, 'fireplace', x0 + 1, y1f, cz + 3, 1, 0, 2, 1); pr('frame', x0 + 1, y1f + 2.6, cz + 0.5, 1, 0);
+  pr('rug', cx - 2.5, y1f, cz + 2.5, 1, 0);
+  fp(put, 'sofa', cx + 1.5, y1f, cz + 2.5, -1, 0, 3); fp(put, 'coffeetable', cx - 0.5, y1f, cz + 3, -1, 0, 2);
+  fp(put, 'armchair', cx - 3.5, y1f, cz + 5.5, -0.4, -1); fp(put, 'floorlamp', cx + 1.5, y1f, cz + 4.5, 0, 1, 0);
+  fp(put, 'bookcase', cx - 7, y1f, z1 - 0.6, 0, -1, 2, 1, 2); fp(put, 'plant', cx + 7.5, y1f, z1 - 1.5, 0, 1, 0); pr('frame', x1, y1f + 1.4, cz + 3.5, -1, 0);
+  // kitchen at the back: cabinets, the sink under the window, the stove, the fridge covered in Barry's drawings, the table
+  [['counter', 2.5], ['sink', 3.5], ['stove', 4.5], ['counter_coffee', 5.5], ['counter', 6.5], ['counter', 7.5]].forEach(([n, dx]) => fp(put, n, cx + dx, y1f, z0 + 1.5, 0, 1));
+  fp(put, 'fridge', cx + 8.5, y1f, z0 + 1.5, 0, 1, 1, 1, 2);
+  fp(put, 'table', cx + 5, y1f, z0 + 4.5, 0, 1, 2); for (const dx of [-0.5, 0.5]) { pr('chair', cx + 5 + dx, y1f, z0 + 3.6, 0, 1); pr('chair', cx + 5 + dx, y1f, z0 + 5.4, 0, -1); }
   // stairs up the west side (behind the fireplace wall)
   for (let i = 0; i < 5; i++) { put(x0 + 1, y0 + 1 + i, z0 + 2 + i, B.PLANKS); put(x0 + 2, y0 + 1 + i, z0 + 2 + i, B.PLANKS); for (let y = y0 + 2 + i; y <= y0 + 4; y++) { put(x0 + 1, y, z0 + 2 + i, 0); put(x0 + 2, y, z0 + 2 + i, 0); } }
   // upstairs: Barry's room (front), a bed, a desk, books
-  put(cx + 5, y0 + 6, z1 - 2, B.BED_BLUE); put(cx + 5, y0 + 6, z1 - 3, B.BED_HEAD_BLUE);
-  put(cx + 1, y0 + 6, z1 - 1, B.CRAFTING_TABLE); for (let x = cx - 2; x <= cx; x++) put(x, y0 + 6, z1 - 1, B.BOOKSHELF);
+  const y2f = y0 + 6; // upstairs: Barry's room, the red quilt, a desk under the window, his science books
+  fp(put, 'bed_kid', cx + 5.5, y2f, z1 - 2, 0, -1, 1, 2); fp(put, 'desk', cx + 1, y2f, z1 - 0.6, 0, -1, 2); pr('chair_desk', cx + 1, y2f, z1 - 1.8, 0, -1);
+  fp(put, 'bookcase', cx - 2, y2f, z1 - 0.6, 0, -1, 2, 1, 2); pr('rug', cx + 2.5, y2f, cz + 4, 0, 1); pr('frame', x1, y2f + 1.4, cz + 5.5, -1, 0);
+  fp(put, 'bed', cx + 5.5, y2f, z0 + 2, 0, 1, 1, 2); pr('frame', cx + 5.5, y2f + 1.6, z0 + 1, 0, 1); // Nora and Henry's room at the back
   put(cx, y0 + 9, cz + 4, B.GLOW); put(cx - 4, y0 + 4, cz + 2, B.GLOW); put(cx + 5, y0 + 4, z0 + 3, B.GLOW);
   for (const [dx, dz] of [[-14, 13], [13, -13], [14, 12]]) wtree(put, cx + dx, cz + dz, 0.6);
 }
@@ -701,7 +732,12 @@ function starLabs(put) {
     if (r > 8.5 && r < 9.5 && (a > -0.9 && a < 0.9 || a > 2.3 || a < -2.3)) for (let y = G + 9; y <= G + 10; y++) put(x, y, z, B.LAB_SCREEN); // the monitor wall, east and west
   }
   // the Cortex desks (a horseshoe of consoles) and the central hologram table
-  for (let a = -2.6; a <= -0.5; a += 0.12) { const x = Math.round(X + Math.cos(a) * 6), z = Math.round(Z + Math.sin(a) * 6); put(x, G + 8, z, B.STAR_STEEL); put(x, G + 9, z, B.LAB_SCREEN); }
+  for (const a of [-2.4, -1.9, -1.4, -0.9]) { // the horseshoe of consoles, operators on the inside looking out
+    const x = X + Math.cos(a) * 6.2, z = Z + Math.sin(a) * 6.2; fp(put, 'console', x, G + 8, z, -Math.cos(a), -Math.sin(a), 0);
+    put(Math.floor(x), G + 8, Math.floor(z), B.CC_PROP); pr('chair_desk', X + Math.cos(a) * 4.6, G + 8, Z + Math.sin(a) * 4.6, Math.cos(a), Math.sin(a));
+  }
+  for (const a of [1.35, 1.8]) fp(put, 'serverrack', X + Math.cos(a) * 9.5, G + 8, Z + Math.sin(a) * 9.5, -Math.cos(a), -Math.sin(a), 0);
+  fp(put, 'suitcase', Math.floor(X + Math.cos(1.0) * 8) + 0.5, G + 8, Math.floor(Z + Math.sin(1.0) * 8) + 0.5, -Math.cos(1.0), -Math.sin(1.0), 1, 1, 3); // the suit, lit in its case
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) put(X + dx, G + 8, Z + dz + 2, B.STAR_STEEL);
   put(X, G + 9, Z + 2, B.CRYSTAL);
   // L1: Speed Lab (east): treadmill on a raised steel deck, a screen wall; med bay (west): beds and monitors
@@ -713,9 +749,11 @@ function starLabs(put) {
   for (let dz = -6; dz <= 6; dz++) for (let y = 1; y <= 6; y++) if (Math.abs(dz) > 1 || y > 3) put(X + 6, G + y, Z + dz, B.STAR_GLASS);
   for (let dz = -6; dz <= 6; dz++) for (let y = 1; y <= 6; y++) if (Math.abs(dz) > 1 || y > 3) put(X - 6, G + y, Z + dz, B.STAR_GLASS);
   const [mx, mz] = SPOTS.medbay;
-  for (const dz of [-4, 0, 4]) { put(mx - 3, G + 1, mz + dz, B.BED); put(mx - 4, G + 1, mz + dz, B.BED_HEAD); put(mx - 5, G + 2, mz + dz, B.LAB_SCREEN); }
+  for (const dz of [-4, 0, 4]) { fp(put, 'medbed', mx - 3, G + 1, mz + dz + 0.5, 1, 0, 1, 2); pr('vitals', mx - 4.4, G + 1, mz + dz + 1.4, 1, 0); pr('ivstand', mx - 4.5, G + 1, mz + dz - 0.6, 1, 0); }
+  fp(put, 'serverrack', tx - 2.5, G + 1, tz + 7.5, 0, -1, 1, 1, 2); pr('vitals', tx - 2.4, G + 1, tz - 5, 1, 0);
   // lobby: reception desk and the logo wall behind it
   for (let dx = -4; dx <= 4; dx++) put(X + dx, G + 1, Z + 14, B.STAR_STEEL);
+  pr('computer', X - 2, G + 2, Z + 14.5, 0, 1); for (const dx of [-6, 6]) fp(put, 'plant', X + dx + 0.5, G + 1, Z + 15.5, 0, 1, 0);
   for (let dx = -3; dx <= 3; dx++) { put(X + dx, G + 3, Z + 8, B.STAR_STEEL); put(X + dx, G + 4, Z + 8, dx % 2 ? B.GLOW : B.STAR_STEEL); }
   // stairs: L1 → L2 (north-east), L1 → basement (north-west)
   for (let i = 0; i < 7; i++) { const z = Z - 15 + i; for (const x of [X + 8, X + 9]) { put(x, G + 1 + i, z, B.STAR_STEEL); for (let y = G + 2 + i; y <= G + 8; y++) put(x, y, z, 0); } put(X + 8, G + 7, z, 0); put(X + 9, G + 7, z, 0); }

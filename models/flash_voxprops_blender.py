@@ -295,6 +295,268 @@ def awning(name, col):
     V(-8, 13, 0, 8, 14, 1, IRON)
 for n, c in [('awning_red', RED), ('awning_green', GREEN), ('awning_blue', BLUE), ('awning_orange', (0.85, 0.42, 0.1))]: awning(n, c)
 
+
+# ================================================================== INTERIORS
+# Furniture and equipment for the insides: the Allen and West homes, Barry's crime lab and the bullpen at the CCPD,
+# the STAR Labs Cortex, med bay and suit room, and Jitters. +Z is the front (the side you sit on or look at).
+# Placed by js/flashworld.js with pr(); an invisible CC_PROP block under each piece you can bump into.
+FAB_BLUE = (0.20, 0.28, 0.46); FAB_BLUE2 = (0.15, 0.21, 0.36); FAB_BRN = (0.42, 0.28, 0.18); FAB_BRN2 = (0.33, 0.21, 0.13)
+FAB_GRN = (0.25, 0.36, 0.24); CREAM = (0.86, 0.82, 0.72); OAK = (0.62, 0.45, 0.27); OAK2 = (0.52, 0.36, 0.21)
+WALNUT = (0.32, 0.20, 0.12); LAMIN = (0.80, 0.80, 0.78); LABTOP = (0.10, 0.11, 0.12); LABWHITE = (0.88, 0.89, 0.88)
+SCREEN = (0.35, 0.65, 1.0); SCREEN2 = (0.15, 0.35, 0.75); CHALK = (0.12, 0.17, 0.15); CORK = (0.66, 0.48, 0.30)
+SKINC = (0.80, 0.62, 0.48); BRASS = (0.78, 0.62, 0.30); POT = (0.62, 0.32, 0.20); LEAF = (0.20, 0.45, 0.20); LEAF2 = (0.13, 0.33, 0.14)
+FIRE = (1.0, 0.55, 0.15); FIRE2 = (1.0, 0.82, 0.35); STONE = (0.55, 0.52, 0.48); STONE2 = (0.45, 0.42, 0.39)
+def rnd(*a):
+    h = 2166136261
+    for x in a: h = ((h ^ (int(x) & 0xffffffff)) * 16777619) & 0xffffffff
+    return h / 4294967295.0
+BOOKS = [(0.55, 0.12, 0.10), (0.12, 0.25, 0.48), (0.18, 0.40, 0.22), (0.75, 0.62, 0.30), (0.30, 0.20, 0.35), (0.85, 0.85, 0.80), (0.10, 0.10, 0.12), (0.62, 0.35, 0.15)]
+def books(x0, x1, y, z0, z1, seed, hmax=11):  # a row of books on a shelf at height y, varied heights and spines
+    x = x0
+    while x < x1:
+        w = 1 + int(rnd(x, seed) * 2.2); h = hmax - int(rnd(seed, x, 3) * 4); w = min(w, x1 - x)
+        if rnd(x, seed, 9) < 0.08: x += 1; continue
+        V(x, y, z0, x + w, y + h, z1, BOOKS[int(rnd(x, seed, 5) * len(BOOKS))]); x += w
+
+# ---- the living room
+def sofa(name, A, B, w):  # w: blocks wide
+    prop(name); h = w * 8
+    for x in (-h + 1, h - 3):
+        for z in (-6, 5): V(x, 0, z, x + 2, 3, z + 2, WALNUT)                                   # legs
+    V(-h, 3, -7, h, 7, 7, B)                                                                    # base
+    cw = (2 * h - 8) // w
+    for i in range(w): V(-h + 4 + i * cw, 7, -3, -h + 4 + (i + 1) * cw - (1 if i < w - 1 else 0), 10, 7, A)  # seat cushions, a seam between
+    V(-h, 7, -8, h, 21, -3, B); V(-h + 4, 10, -3, h - 4, 20, -1, A)                             # the back and its cushions
+    for x in (-h, h - 4): V(x, 7, -8, x + 4, 15, 8, B)                                          # arms
+    if w > 1: V(-h + 6, 10, -1, -h + 12, 16, 1, CREAM); V(h - 12, 10, -1, h - 6, 16, 1, (0.65, 0.18, 0.15))  # throw pillows
+sofa('sofa', FAB_BLUE, FAB_BLUE2, 3); sofa('sofa_brown', FAB_BRN, FAB_BRN2, 3); sofa('armchair', FAB_GRN, (0.19, 0.28, 0.18), 1)
+prop('coffeetable')
+V(-14, 7, -7, 14, 9, 7, OAK); V(-12, 2, -5, 12, 3, 5, OAK2)
+for x in (-13, 11):
+    for z in (-6, 4): V(x, 0, z, x + 2, 7, z + 2, OAK2)
+V(-9, 9, -3, -4, 10, 4, (0.85, 0.2, 0.2)); V(-9, 10, -2, -4, 11, 3, (0.9, 0.9, 0.85))          # magazines
+V(4, 9, -1, 7, 13, 2, WHITE); V(7, 10, 0, 8, 12, 1, WHITE); V(5, 12, 0, 6, 13, 1, (0.35, 0.2, 0.1))  # a mug of coffee
+V(-1, 9, 2, 1, 10, 6, BLACK)                                                                    # the remote
+prop('tv')
+V(-15, 0, -6, 15, 10, 5, WALNUT); V(-14, 2, 5, -1, 8, 6, (0.38, 0.24, 0.14)); V(1, 2, 5, 14, 8, 6, (0.38, 0.24, 0.14))
+V(-2, 10, -2, 2, 12, 2, BLACK); V(-1, 12, -1, 1, 15, 1, BLACK)                                  # stand
+V(-14, 14, -2, 14, 31, 0, BLACK); E(-13, 15, 0, 13, 30, 1, (0.30, 0.45, 0.62))                  # the TV, on
+E(-9, 19, 1, -3, 25, 1, (0.85, 0.7, 0.35)) if False else None
+V(-12, 10, -2, -8, 12, 2, (0.2, 0.2, 0.22))                                                     # a games console
+prop('bookcase')
+V(-16, 0, -6, 16, 32, -5, WALNUT); V(-16, 0, -6, -15, 32, 6, WALNUT); V(15, 0, -6, 16, 32, 6, WALNUT); V(-16, 31, -6, 16, 32, 6, WALNUT)
+for y in (0, 10, 20): V(-15, y, -5, 15, y + 1, 6, WALNUT)
+books(-15, 15, 1, -5, 4, 11); books(-15, 9, 11, -5, 4, 12); books(-15, 15, 21, -5, 4, 13, 9)
+V(10, 11, -3, 14, 17, 1, BRASS)                                                                 # a trophy
+prop('floorlamp')
+V(-4, 0, -4, 4, 1, 4, BRASS); V(-1, 1, -1, 1, 26, 1, BRASS)
+V(-5, 22, -5, 5, 30, 5, CREAM); cut(-4, 22, -4, 4, 29, 4); E(-2, 23, -2, 2, 26, 2, WARM)
+prop('fireplace', wall=0)                                                                        # brick-and-stone, 2 wide
+V(-16, 0, 0, 16, 34, 4, STONE2); V(-18, 0, 4, 18, 2, 10, STONE)                                  # chimney breast, hearth
+V(-14, 2, 0, 14, 22, 6, STONE); cut(-8, 2, 0, 8, 14, 6); V(-8, 2, 0, 8, 14, 1, (0.08, 0.07, 0.07))
+V(-6, 2, 2, 6, 4, 4, WALNUT); E(-5, 4, 2, 5, 8, 4, FIRE); E(-3, 8, 2, 3, 11, 3, FIRE2)            # logs, fire
+V(-18, 22, 0, 18, 24, 8, OAK)                                                                   # the mantel
+V(-14, 24, 4, -8, 32, 5, BRASS); V(-13, 25, 5, -9, 31, 6, (0.75, 0.6, 0.55))                     # photos: the family
+V(-4, 24, 4, 3, 30, 5, WALNUT); V(-3, 25, 5, 2, 29, 6, (0.55, 0.7, 0.85))
+V(8, 24, 5, 10, 31, 7, WHITE); V(12, 24, 5, 14, 28, 7, WHITE)                                    # candles
+prop('frame', wall=0)
+V(-6, 0, 0, 6, 10, 1, WALNUT); V(-5, 1, 1, 5, 9, 2, (0.62, 0.74, 0.86)); V(-5, 1, 1, 5, 4, 2, (0.35, 0.55, 0.3))
+V(-2, 3, 2, 0, 7, 3, (0.85, 0.35, 0.3)); V(1, 3, 2, 3, 6, 3, (0.3, 0.35, 0.7))                  # two figures in a park
+prop('plant')
+V(-4, 0, -4, 4, 9, 4, POT); V(-5, 8, -5, 5, 10, 5, POT); V(-3, 9, -3, 3, 10, 3, (0.3, 0.2, 0.12))
+for i in range(14):
+    a = i * 2.4; r = 2 + (i % 4); x, z = int(math.cos(a) * r), int(math.sin(a) * r)
+    V(x - 1, 10 + i % 5 * 3, z - 1, x + 2, 16 + i % 6 * 3, z + 2, LEAF if i % 3 else LEAF2)
+prop('rug')
+V(-24, 0, -16, 24, 1, 16, (0.55, 0.16, 0.14))
+V(-21, 0, -13, 21, 1, -11, CREAM); V(-21, 0, 11, 21, 1, 13, CREAM); V(-21, 0, -13, -19, 1, 13, CREAM); V(19, 0, -13, 21, 1, 13, CREAM)
+for x in range(-14, 15, 7): V(x - 1, 0, -2, x + 2, 1, 2, (0.85, 0.65, 0.3))
+
+# ---- the kitchen and dining room
+def counter(name, top=None):
+    prop(name)
+    V(-8, 0, -8, 8, 2, 6, BLACK); V(-8, 2, -8, 8, 14, 7, CREAM); V(-8, 14, -8, 8, 16, 8, top or (0.35, 0.33, 0.31))
+    V(-7, 3, 7, -1, 13, 8, (0.80, 0.76, 0.66)); V(1, 3, 7, 7, 13, 8, (0.80, 0.76, 0.66))
+    V(-3, 9, 8, -2, 12, 9, STEEL); V(2, 9, 8, 3, 12, 9, STEEL)
+    if name == 'sink':
+        cut(-6, 12, -5, 6, 16, 5); V(-6, 12, -5, 6, 13, 5, STEEL); V(-1, 16, -7, 1, 22, -5, STEEL); V(-1, 20, -5, 1, 22, -1, STEEL)
+    if name == 'counter_coffee':
+        V(-6, 16, -6, 0, 26, 0, BLACK); V(-5, 18, 0, -1, 20, 2, BLACK); V(-4, 16, 1, -2, 19, 3, (0.25, 0.4, 0.6))   # coffee maker
+        V(2, 16, -5, 7, 22, 2, (0.75, 0.55, 0.35))                                                             # bread bin
+counter('counter'); counter('sink'); counter('counter_coffee')
+prop('stove')
+V(-8, 0, -8, 8, 16, 7, WHITE); V(-7, 2, 7, 7, 12, 8, BLACK); Gl(-5, 4, 8, 5, 10, 9, (0.3, 0.25, 0.2)); V(-6, 11, 8, 6, 12, 9, STEEL)
+V(-8, 16, -8, 8, 17, 7, BLACK)
+for (x, z) in [(-4, -3), (4, -3), (-4, 3), (4, 3)]: disc(x, z, 2.6, 17, 18, (0.2, 0.2, 0.2), hollow=1.2)
+V(-8, 17, -8, 8, 24, -6, WHITE); V(4, 18, -1, 8, 22, 4, (0.55, 0.12, 0.1))                    # back panel, a kettle
+prop('fridge')
+V(-8, 0, -7, 8, 30, 8, (0.90, 0.90, 0.88)); V(-7, 21, 8, 7, 22, 9, (0.7, 0.7, 0.7))
+V(5, 23, 8, 6, 28, 9, STEEL); V(5, 12, 8, 6, 19, 9, STEEL)
+for (x, y, c) in [(-5, 14, (0.9, 0.3, 0.3)), (-1, 16, (0.3, 0.5, 0.9)), (-4, 9, (0.95, 0.85, 0.3)), (0, 25, (0.4, 0.75, 0.4))]: V(x, y, 8, x + 3, y + 3, 9, c)  # magnets, a drawing
+prop('table')                                                                                   # dining table, 2 x 1
+V(-16, 12, -8, 16, 14, 8, OAK)
+for x in (-15, 13):
+    for z in (-7, 5): V(x, 0, z, x + 2, 12, z + 2, OAK2)
+V(-4, 14, -4, 4, 15, 4, CREAM); V(-1, 15, -1, 1, 20, 1, (0.65, 0.65, 0.7)); disc(0, 0, 2.5, 20, 22, (0.9, 0.3, 0.35))  # a vase of flowers
+V(-12, 14, -2, -7, 15, 3, WHITE); V(7, 14, -2, 12, 15, 3, WHITE)                                 # plates
+prop('chair')
+for x in (-6, 4):
+    for z in (-6, 4): V(x, 0, z, x + 2, 8, z + 2, OAK2)
+V(-6, 8, -6, 6, 9, 6, OAK); V(-6, 9, -6, 6, 22, -4, OAK2); cut(-4, 12, -6, 4, 19, -4)
+for x in (-3, 0, 3): V(x - 1, 12, -6, x + 1, 19, -4, OAK)
+prop('stool')
+disc(0, 0, 4.5, 12, 14, (0.6, 0.15, 0.12)); V(-1, 0, -1, 1, 12, 1, STEEL); disc(0, 0, 3.5, 0, 1, STEEL); disc(0, 0, 3, 5, 6, STEEL, hollow=2)
+
+# ---- bedrooms and studies
+def bed(name, quilt, quilt2):
+    prop(name)                                                                                   # 1 wide, 2 long: head at -z
+    V(-8, 0, -16, 8, 8, 16, WALNUT); V(-8, 8, -16, 8, 11, 16, WHITE)
+    V(-8, 0, -18, 8, 22, -16, WALNUT); V(-8, 0, 16, 8, 12, 18, WALNUT)
+    V(-6, 11, -14, 6, 14, -8, WHITE)                                                             # pillow
+    V(-9, 9, -6, 9, 13, 17, quilt)
+    for z in range(-4, 16, 5): V(-9, 12, z, 9, 13, z + 2, quilt2)
+bed('bed', FAB_BLUE, FAB_BLUE2); bed('bed_kid', (0.75, 0.15, 0.12), (0.92, 0.75, 0.15))
+def desk(name, top, body, office):
+    prop(name)                                                                                   # 2 wide
+    V(-16, 13, -8, 16, 15, 8, top); V(-15, 0, -7, -6, 13, 7, body); V(14, 0, -7, 15, 13, 7, body)
+    for y in (2, 6, 10): V(-14, y, 7, -7, y + 2, 8, body); V(-11, y + 1, 8, -10, y + 2, 9, STEEL)
+    if office:
+        V(-2, 15, -6, 10, 16, -4, BLACK); V(1, 16, -6, 3, 21, -4, BLACK); V(-4, 20, -7, 12, 30, -5, BLACK); E(-3, 21, -5, 11, 29, -5 + 1, SCREEN2)
+        V(-1, 15, -1, 9, 16, 3, (0.2, 0.2, 0.22))                                               # keyboard
+        V(-14, 15, -6, -8, 21, 2, (0.82, 0.78, 0.6)); V(-14, 21, -6, -8, 22, 2, (0.9, 0.86, 0.7))  # case files
+        V(11, 15, 0, 15, 17, 5, BLACK)                                                           # phone
+    else:
+        V(6, 15, -6, 8, 16, -4, BRASS); line((7, 16, -5), (7, 25, -2), 1, BRASS); V(4, 23, -3, 11, 27, 2, (0.15, 0.35, 0.2)); E(5, 22, -2, 10, 23, 1, WARM)  # banker's lamp
+        V(-10, 15, -4, 0, 16, 4, WHITE); V(-9, 16, -3, -1, 17, 3, (0.95, 0.95, 0.9))             # papers
+        V(-14, 15, -6, -11, 25, -2, BOOKS[1]); V(-11, 15, -6, -8, 23, -2, BOOKS[0])              # books
+desk('desk', OAK, OAK2, False); desk('desk_office', LAMIN, (0.42, 0.44, 0.46), True)
+prop('chair_desk')
+disc(0, 0, 6, 0, 1, BLACK); V(-1, 1, -1, 1, 10, 1, STEEL); V(-6, 10, -6, 6, 13, 6, BLACK); V(-6, 13, -7, 6, 26, -4, BLACK)
+for (x, z) in [(-6, 0), (6, 0), (0, -6), (0, 6)]: V(x - 1, 0, z - 1, x + 1, 2, z + 1, (0.2, 0.2, 0.2))
+prop('filing')
+V(-8, 0, -6, 8, 26, 7, (0.50, 0.53, 0.55))
+for y in (2, 8, 14, 20): V(-7, y, 7, 7, y + 5, 8, (0.58, 0.61, 0.63)); V(-2, y + 3, 8, 2, y + 4, 9, STEEL2)
+V(-6, 26, -4, 6, 29, 4, (0.82, 0.78, 0.6))
+
+# ---- Barry's crime lab (the top floor of the CCPD)
+prop('labbench')                                                                                 # 2 wide, black epoxy top
+V(-16, 0, -8, 16, 2, 7, BLACK); V(-16, 2, -8, 16, 14, 7, LABWHITE); V(-16, 14, -8, 16, 16, 8, LABTOP)
+for x in (-15, -7, 1, 9): V(x, 3, 7, x + 6, 13, 8, (0.80, 0.81, 0.80)); V(x + 2, 11, 8, x + 4, 12, 9, STEEL)
+V(-16, 16, -8, 16, 30, -7, LABWHITE); V(-16, 24, -7, 16, 25, -3, LABWHITE)                       # the shelf at the back
+for i, x in enumerate(range(-14, 14, 4)):                                                        # bottles on the shelf
+    c = [(0.6, 0.2, 0.15), (0.2, 0.4, 0.7), (0.85, 0.75, 0.3), (0.3, 0.6, 0.35)][i % 4]
+    V(x, 25, -6, x + 2, 29 + i % 2, -4, c)
+prop('microscope')
+V(-4, 0, -4, 4, 2, 4, BLACK); V(-1, 2, -4, 1, 14, -2, (0.88, 0.88, 0.88)); line((0, 14, -3), (0, 9, 2), 1, (0.88, 0.88, 0.88))
+V(-3, 6, -2, 3, 7, 3, BLACK); V(-1, 8, 0, 1, 10, 2, STEEL); V(-1, 13, -1, 1, 18, 1, BLACK); V(-2, 18, -2, 2, 19, 2, BLACK)
+V(-3, 7, 0, 3, 8, 2, Gl and (0.9, 0.9, 0.95))
+prop('glassware')                                                                                # flasks and beakers in a tray
+V(-10, 0, -5, 10, 1, 5, STEEL)
+Gl(-9, 1, -3, -5, 8, 1); V(-8, 1, -2, -6, 4, 0, (0.15, 0.55, 0.85))                               # beaker, blue
+disc(-1, -1, 3, 1, 5, (0.55, 0.72, 0.8), 2); disc(-1, -1, 1.2, 5, 11, (0.55, 0.72, 0.8), 2); disc(-1, -1, 2.4, 1, 3, (0.85, 0.25, 0.2))  # flask, red
+for i, x in enumerate((4, 6, 8)):                                                               # test tubes in a rack
+    Gl(x, 1, -1, x + 1, 9, 0); V(x, 1, -1, x + 1, 4 + i * 2, 0, [(0.3, 0.8, 0.3), (0.9, 0.8, 0.2), (0.7, 0.3, 0.8)][i])
+V(3, 4, -2, 10, 5, 1, WALNUT)
+prop('centrifuge')
+V(-6, 0, -6, 6, 8, 6, LABWHITE); V(-6, 8, -6, 6, 9, 6, (0.75, 0.76, 0.78)); E(-4, 4, 6, 0, 6, 7, GLIT); V(1, 3, 6, 5, 6, 7, (0.3, 0.3, 0.32))
+prop('computer')                                                                                 # a workstation on a bench: two screens
+V(-12, 0, -4, 12, 1, 2, (0.2, 0.2, 0.22)); V(-1, 0, -6, 1, 6, -4, BLACK)
+for x0 in (-15, 0):
+    V(x0, 5, -7, x0 + 15, 16, -5, BLACK); E(x0 + 1, 6, -5, x0 + 14, 15, -4, SCREEN2)
+    for y in (8, 10, 12): E(x0 + 2, y, -4, x0 + 2 + int(rnd(x0, y) * 10) + 2, y + 1, -3, (0.8, 0.95, 1.0))
+V(4, 0, 2, 7, 2, 6, (0.2, 0.2, 0.22))
+prop('chalkboard', wall=0)                                                                       # 3 wide, 2 tall, covered in equations
+V(-24, 4, 0, 24, 30, 1, WALNUT); V(-23, 5, 1, 23, 29, 2, CHALK); V(-23, 4, 1, 23, 5, 4, WALNUT)
+for row in range(7):
+    y = 26 - row * 3; x = -21 + int(rnd(row) * 4)
+    while x < 20:
+        w = 1 + int(rnd(row, x) * 3)
+        if rnd(x, row, 7) < 0.7: V(x, y, 2, x + w, y + 1 + (1 if rnd(x, row) < 0.25 else 0), 3, (0.88, 0.88, 0.84))
+        x += w + (2 if rnd(row, x, 2) < 0.3 else 0)
+disc(14, 9, 0, 0, 0, WHITE)
+line((6, 8, 2), (20, 16, 2), 1, (0.88, 0.88, 0.84)); line((6, 8, 2), (20, 8, 2), 1, (0.88, 0.88, 0.84))   # a sketched graph
+V(-18, 5, 3, -14, 6, 4, WHITE); V(-12, 5, 3, -9, 6, 4, (0.9, 0.5, 0.5))                           # chalk on the tray
+prop('evidenceboard', wall=0)                                                                    # cork: photos, notes, red string
+V(-20, 6, 0, 20, 30, 1, WALNUT); V(-19, 7, 1, 19, 29, 2, CORK)
+pins = [(-14, 24), (-3, 25), (9, 23), (15, 15), (-12, 12), (2, 14), (10, 9)]
+for i, (x, y) in enumerate(pins):
+    w = 7 if i % 2 else 5; V(x - w // 2, y - 3, 2, x + w // 2 + 1, y + 3, 3, WHITE if i % 3 else (0.95, 0.9, 0.55))
+    V(x - w // 2 + 1, y - 2, 3, x + w // 2, y + 2, 3 + 1, [(0.35, 0.3, 0.28), (0.5, 0.42, 0.35), (0.3, 0.35, 0.45)][i % 3]) if i % 3 else None
+    V(x, y + 2, 3, x + 1, y + 3, 4, RED)
+for a, b in [(0, 1), (1, 3), (0, 4), (4, 5), (5, 2), (5, 6)]:
+    (x0, y0), (x1, y1) = pins[a], pins[b]; line((x0, y0 + 2, 4), (x1, y1 + 2, 4), 1, (0.8, 0.08, 0.06))
+prop('watercooler')
+V(-5, 0, -5, 5, 16, 5, LABWHITE); Gl(-4, 16, -4, 4, 28, 4, (0.45, 0.65, 0.9)); V(-2, 10, 5, 2, 12, 6, (0.2, 0.4, 0.8))
+
+# ---- STAR Labs
+prop('console')                                                                                  # one segment of the Cortex desk: 2 wide
+V(-16, 0, -6, 16, 12, 5, (0.88, 0.9, 0.92)); V(-17, 12, -8, 17, 14, 8, (0.55, 0.58, 0.62)); E(-16, 11, 5, 16, 12, 6, (0.4, 0.75, 1.0))  # the glowing edge
+for x0 in (-15, -5, 5):
+    V(x0, 14, -6, x0 + 10, 15, -4, BLACK); V(x0 + 4, 15, -6, x0 + 6, 18, -5, BLACK); V(x0, 17, -7, x0 + 10, 26, -5, BLACK)
+    E(x0 + 1, 18, -5, x0 + 9, 25, -4, (0.10, 0.18, 0.35))
+    for k in range(3): E(x0 + 2, 19 + k * 2, -4, x0 + 3 + int(rnd(x0, k) * 6), 20 + k * 2, -3, (0.45, 0.85, 1.0))
+    E(x0 + 6, 23, -4, x0 + 8, 24, -3, (1.0, 0.35, 0.2)) if x0 == 5 else None
+V(-8, 14, 0, 8, 15, 4, (0.18, 0.18, 0.2)); V(10, 14, 0, 13, 15, 3, (0.18, 0.18, 0.2))
+prop('medbed')                                                                                   # a hospital bed, raised at the head (-z)
+V(-8, 0, -16, 8, 2, 16, STEEL2); V(-1, 2, -1, 1, 8, 1, STEEL)
+for z in (-15, 13): V(-7, 0, z, -5, 2, z + 2, BLACK); V(5, 0, z, 7, 2, z + 2, BLACK)
+V(-8, 8, -16, 8, 10, 16, STEEL); V(-8, 10, -8, 8, 13, 16, WHITE)
+for i in range(8): V(-8, 10 + i, -16 + i, 8, 13 + i, -15 + i, WHITE)                              # the raised back
+V(-6, 16, -13, 6, 19, -9, (0.95, 0.95, 0.97))                                                    # pillow
+V(-9, 12, -4, -8, 17, 10, STEEL); V(8, 12, -4, 9, 17, 10, STEEL)                                  # rails
+V(-8, 13, 0, 8, 14, 15, (0.55, 0.72, 0.85))                                                      # a blanket
+prop('vitals')                                                                                   # a monitor on a wheeled stand
+disc(0, 0, 5, 0, 1, STEEL2); V(-1, 1, -1, 1, 26, 1, STEEL)
+V(-7, 26, -3, 7, 38, 2, (0.85, 0.86, 0.88)); E(-6, 27, 2, 6, 37, 3, (0.04, 0.08, 0.06))
+for x, y in [(-5, 32), (-4, 32), (-3, 32), (-2, 35), (-1, 29), (0, 32), (1, 32), (2, 32), (3, 34), (4, 32), (5, 32)]: E(x, y, 3, x + 1, y + 1, 4, GLIT)
+E(-5, 28, 3, -2, 29, 4, (1.0, 0.85, 0.3)); E(2, 28, 3, 5, 29, 4, (0.4, 0.8, 1.0))
+prop('ivstand')
+disc(0, 0, 4, 0, 1, STEEL2); V(0, 1, 0, 1, 34, 1, STEEL); V(-4, 33, 0, 5, 34, 1, STEEL)
+Gl(-4, 25, -1, 0, 32, 2, (0.8, 0.88, 0.92)); line((-2, 25, 0), (-2, 12, 4), 1, (0.85, 0.85, 0.88))
+prop('serverrack')
+V(-8, 0, -8, 8, 32, 8, (0.08, 0.08, 0.1))
+for y in range(3, 30, 3):
+    V(-7, y, 8, 7, y + 2, 9, (0.16, 0.16, 0.18))
+    for x in range(-6, 6, 2):
+        if rnd(x, y) < 0.55: E(x, y, 9, x + 1, y + 1, 10, [GLIT, (0.4, 0.7, 1.0), ORLIT][int(rnd(y, x) * 3)])
+prop('suitcase')                                                                                 # the suit in its glass case
+V(-9, 0, -9, 9, 3, 9, (0.85, 0.87, 0.9)); E(-8, 3, -8, 8, 4, 8, (0.85, 0.92, 1.0)); V(-9, 44, -9, 9, 46, 9, (0.85, 0.87, 0.9))
+for (x, z) in [(-9, -9), (8, -9), (-9, 8), (8, 8)]: V(x, 3, z, x + 1, 44, z + 1, (0.7, 0.72, 0.75))
+Gl(-8, 4, 8, 8, 44, 9, (0.7, 0.85, 0.95)); Gl(-8, 4, -9, 8, 44, -8, (0.7, 0.85, 0.95)); Gl(-9, 4, -8, -8, 44, 8, (0.7, 0.85, 0.95)); Gl(8, 4, -8, 9, 44, 8, (0.7, 0.85, 0.95))
+SUIT = (0.62, 0.05, 0.05); SUIT2 = (0.48, 0.03, 0.03); GOLD = (0.95, 0.72, 0.15)
+V(-1, 4, -1, 1, 7, 1, STEEL)
+V(-4, 7, -2, -1, 19, 2, SUIT2); V(1, 7, -2, 4, 19, 2, SUIT2); V(-4, 7, -2, -1, 9, 2, GOLD); V(1, 7, -2, 4, 9, 2, GOLD)   # legs, boots
+V(-4, 19, -2, 4, 31, 2, SUIT); V(-4, 21, -2, 4, 22, 2, GOLD)                                     # body, belt
+V(-6, 20, -2, -4, 31, 2, SUIT2); V(4, 20, -2, 6, 31, 2, SUIT2)                                   # arms
+disc(0, 0, 0, 0, 0, WHITE)
+V(-2, 25, 2, 2, 29, 3, WHITE); V(0, 28, 3, 1, 29, 4, GOLD); V(-1, 27, 3, 1, 28, 4, GOLD); V(-1, 26, 3, 0, 27, 4, GOLD); V(0, 25, 3, 0 + 1, 26, 4, GOLD)  # the emblem
+V(-3, 31, -2, 3, 38, 2, SUIT); V(-2, 34, 2, 2, 36, 3, (0.15, 0.1, 0.1))                          # cowl, eye slits
+V(-4, 34, -1, -3, 37, 1, GOLD); V(3, 34, -1, 4, 37, 1, GOLD)                                     # the lightning ears
+E(-6, 44, -6, 6, 45, 6, (0.95, 0.97, 1.0))
+
+# ---- Jitters
+prop('espresso')                                                                                 # sits on the counter
+V(-10, 0, -6, 10, 14, 4, STEEL); V(-10, 14, -6, 10, 15, 4, STEEL2); V(-8, 4, 4, 8, 5, 6, STEEL2)
+for x in (-6, 4): V(x, 6, 4, x + 3, 9, 6, BLACK); V(x, 2, 4, x + 3, 5, 6, WHITE)
+V(-9, 15, -4, -3, 18, 2, WHITE); V(3, 15, -4, 9, 18, 2, WHITE)                                   # cups warming on top
+E(-1, 10, 4, 1, 12, 5, (1.0, 0.35, 0.2))
+prop('pastrycase')
+V(-16, 0, -6, 16, 12, 6, WALNUT); Gl(-15, 12, -5, 15, 22, 6, (0.75, 0.85, 0.9)); V(-16, 22, -6, 16, 23, 6, WALNUT)
+for i, x in enumerate(range(-13, 13, 5)):
+    V(x, 12, -2, x + 4, 14, 3, [(0.75, 0.5, 0.25), (0.55, 0.3, 0.15), (0.9, 0.75, 0.5), (0.8, 0.35, 0.4), (0.62, 0.42, 0.2)][i % 5])
+    V(x + 1, 17, -2, x + 4, 19, 2, [(0.9, 0.7, 0.4), (0.6, 0.35, 0.2), (0.95, 0.85, 0.6)][i % 3])
+V(-15, 16, -5, 15, 17, 6, (0.75, 0.85, 0.9))
+prop('cafetable')
+disc(0, 0, 6, 12, 13, (0.25, 0.18, 0.12)); V(-1, 0, -1, 1, 12, 1, BLACK); disc(0, 0, 4, 0, 1, BLACK)
+V(-3, 13, -2, 0, 17, 1, WHITE); V(1, 13, 1, 4, 14, 3, (0.8, 0.6, 0.4))                            # a cup, a cookie
+prop('menuboard', wall=0)
+V(-24, 0, 0, 24, 20, 1, (0.08, 0.08, 0.08)); V(-24, 0, 1, 24, 1, 2, WALNUT); V(-24, 19, 1, 24, 20, 2, WALNUT)
+for row in range(5):
+    y = 15 - row * 3
+    V(-21, y, 1, -21 + 6 + int(rnd(row) * 8), y + 1, 2, (0.95, 0.92, 0.85)); V(15, y, 1, 19, y + 1, 2, (0.95, 0.8, 0.4))
+    V(-1, y, 1, 2 + int(rnd(row, 1) * 8), y + 1, 2, (0.95, 0.92, 0.85))
+V(-8, 16, 1, 8, 18, 2, (0.95, 0.75, 0.3))
+
 # ================================================================== build, bake, export
 def build_mesh(name, P):
     vox = P['vox']

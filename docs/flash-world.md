@@ -13,6 +13,7 @@ follows the show's broad arc in our own words, and nothing is copied (no show li
 | Characters | `js/flashskins.js` | 64×64 skins painted in code for everyone in the story, worn by the game's own animated `PlayerModel` |
 | Props | `models/flash_props_blender.py` → `models/flash_props.json` | Blender-modelled set pieces (bevelled, smooth-shaded) |
 | Street furniture and building details | `models/flash_voxprops_blender.py` → `models/flash_voxprops.json`, drawn by `js/flashprops.js` | voxel models (1/16 block), greedy-meshed, ambient occlusion baked in Cycles into vertex colours |
+| Interiors | the same Blender script and `flashprops.js`; placed with `fp()` in `js/flashworld.js` | 42 furniture and equipment models (see below), each with an invisible solid footprint (`CC_PROP`) |
 | Cutscene camera and actor tracks | `models/flash_cine_blender.py` → `models/flash_cine.json` | shots built in Blender, baked at 30 fps |
 | Faces and acting | `js/flashface.js` | a sharper face over each head (eyes, brows, mouth at 4× the skin's pixels): blinks, glances, moods, lip sync; head turns, nods and arm gestures |
 | Shot director | `js/flashcam.js` | picks and moves the camera for every line of dialogue, in conversations and cutscenes |
@@ -46,6 +47,21 @@ moves like the hero does.
   angry, hands up in surprise, a guard when scared, arms folded when smug, a hand on the chin when thinking.
 - Barry turns to face whoever he's talking to and looks up at them.
 - You can't walk while talking; the game HUD hides. A conversation started in one chapter is dropped if the chapter changes.
+
+## Interiors (Blender voxel furniture, original designs)
+- **Allen house:** fireplace with family photos on the mantel, a rug, sofa and coffee table (mug, magazines, remote),
+  armchair, floor lamp, bookcase; a kitchen along the back (cabinets, sink, stove, coffee maker, fridge with drawings
+  on it), a dining table with chairs. Upstairs: Barry's room (red quilt, desk with a banker's lamp, science books) and
+  his parents' room.
+- **Every suburb house** (the Wests' too): living room with TV, kitchen, dining table, bed, bookcase, plants, frames.
+- **CCPD:** the bullpen's detective desks (monitor, case files, phone, swivel chair), filing cabinets, a water cooler.
+  Barry's crime lab upstairs: two rows of lab benches under the skylight, a twin-screen workstation, microscopes,
+  glassware, a centrifuge, the chalkboard of equations, the evidence board with red string, bookcases, files, a desk
+  and the old sofa.
+- **STAR Labs:** the Cortex's horseshoe of consoles (three lit monitors each) with chairs, server racks, the suit in a
+  lit glass case; med bay hospital beds with vitals monitors and IV stands; reception computer and plants.
+- **Jitters:** espresso machine, pastry case, menu boards, round café tables and stools, sofas along the wall.
+- Indoor props are drawn unlit with their baked shading and block-style face light, so they match the rooms.
 
 ## Objectives
 - Top left: the chapter, the objective, and where it is (`Joe West · 48 m`).

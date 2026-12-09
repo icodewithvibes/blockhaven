@@ -5,8 +5,15 @@
 import * as THREE from '../vendor/three.module.min.js';
 
 const DIR = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+// Indoors the sun doesn't reach: those props are drawn unlit, with the baked Blender shading and the same per-face
+// light as the blocks around them (tops brightest, undersides darkest).
+const INDOOR = new Set(), SHADE = [0.8, 0.8, 1.0, 0.55, 0.9, 0.9];
 const FAR = { sill: 40, windowac: 48, cornice: 60, manhole: 36, drain: 36, meter: 44, hydrant: 52, bin: 52, newsbox: 52, newsbox_red: 52,
   mailbox: 52, bench: 52, treegrate: 44, fireesc: 64, fireladder: 56, acunit: 70, vent: 56, dish: 70 };
+// the furniture and equipment indoors: only drawn close by
+for (const k of ['sofa', 'sofa_brown', 'armchair', 'coffeetable', 'tv', 'bookcase', 'floorlamp', 'fireplace', 'frame', 'plant', 'rug', 'counter', 'sink', 'counter_coffee',
+  'stove', 'fridge', 'table', 'chair', 'stool', 'bed', 'bed_kid', 'desk', 'desk_office', 'chair_desk', 'filing', 'labbench', 'microscope', 'glassware', 'centrifuge',
+  'computer', 'chalkboard', 'evidenceboard', 'watercooler', 'console', 'medbed', 'vitals', 'ivstand', 'serverrack', 'suitcase', 'espresso', 'pastrycase', 'cafetable', 'menuboard']) { FAR[k] = 34; INDOOR.add(k); }
 const DEF_FAR = 96;
 let MATS = null;
 function mats() {
@@ -14,6 +21,7 @@ function mats() {
     new THREE.MeshLambertMaterial({ vertexColors: true }),
     new THREE.MeshBasicMaterial({ vertexColors: true }),
     new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.42, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ vertexColors: true }),
   ];
   return MATS;
 }
@@ -28,9 +36,11 @@ export class VoxProps {
         const n = pt.p.length / 3, pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3);
         for (let i = 0; i < n * 3; i++) { pos[i] = pt.p[i] / 16; col[i] = pt.c[i] / 255; }
         for (let t = 0; t < pt.n.length; t++) { const d = DIR[pt.n[t]]; for (let v = 0; v < 3; v++) nor.set(d, (t * 3 + v) * 3); }
+        const inside = INDOOR.has(name) && pt.k === 0;
+        if (inside) for (let t = 0; t < pt.n.length; t++) for (let i = t * 9; i < t * 9 + 9; i++) col[i] = Math.min(1, col[i] * SHADE[pt.n[t]] * 1.08);
         const g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-        return { g, k: pt.k };
+        return { g, k: inside ? 3 : pt.k };
       });
     }).catch(e => { console.warn('flash voxprops', e); this.geo = {}; });
     return this.req;
