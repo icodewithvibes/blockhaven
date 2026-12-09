@@ -11,13 +11,6 @@
 // Speed Force also lets you run straight up walls.
 import * as THREE from '../vendor/three.module.min.js';
 import { playTone } from './audio.js';
-import { speedsterStyle } from './speedforce.js';
-
-// This hero's Speed Force look (the same colours as the run trail); heroes outside the list use their own colour.
-const look = o => { const k = o.hero && o.hero !== 'speedster' ? 'speed:' + o.hero : 'speed', S = speedsterStyle(k); return S && (k === 'speed' || k.slice(6) in SPD) ? S : null; };
-const SPD = { flash: 1, kidflash: 1, reverseflash: 1, zoom: 1, savitar: 1, godspeed: 1, quicksilver: 1 };
-const boltCol = o => { const S = look(o); return S ? S.bolt : o.color; };
-const lightning = o => { const S = look(o); return !S || S.streams > 0; }; // Quicksilver: a blur, no lightning
 import { SPEEDSTERS } from './speedforce.js';
 
 const SLOW = 0.08;      // the world's speed in Flash Time
@@ -100,7 +93,7 @@ export function installSpeedster(proto) {
         c.fx.burst(mx, my, mz, [col, [1, 1, 1], [1, 0.95, 0.6]], 20 + Math.min(60, n * 4), 6 + Math.min(10, n * 0.4), { grav: 2, drag: 1.5, life: 0.7 });
         c.fx.ring(mx, my, mz, col, 2 + Math.min(4, n * 0.2), 0.4);
         c.fx.ring(mx, m.pos.y + 0.1, mz, [1, 1, 1], 1.5 + Math.min(3, n * 0.15), 0.35);
-        if (bolts) if (lightning(this)) for (let k = 0; k < Math.min(4, 1 + n / 5); k++) c.fx.bolt(V(mx, my, mz), V(mx + dir.x * 3 + rnd(1.5), my + rnd(1), mz + dir.z * 3 + rnd(1.5)), col, 0.12, 0.3, 1);
+        if (bolts) for (let k = 0; k < Math.min(4, 1 + n / 5); k++) c.fx.bolt(V(mx, my, mz), V(mx + dir.x * 3 + rnd(1.5), my + rnd(1), mz + dir.z * 3 + rnd(1.5)), col, 0.12, 0.3, 1);
         c.shake(Math.min(0.7, 0.15 + n * 0.03));
         playTone(Math.max(50, 120 - n * 3), 0.35, 'sawtooth', 0.12); playTone(70, 0.5, 'sine', 0.12);
       };
