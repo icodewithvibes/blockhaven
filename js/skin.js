@@ -673,6 +673,21 @@ export class PlayerModel {
         // Knees fold on the forward swing; elbows bend most as the hand comes up.
         const kR = 0.25 + 1.9 * Math.pow(Math.max(0, sq), 0.8), kL = 0.25 + 1.9 * Math.pow(Math.max(0, sl), 0.8);
         a.poseBend = [kR, kL, 1.35 + 0.3 * Math.max(0, cq), 1.35 + 0.3 * Math.max(0, cl)]; break; }
+      case 'airrun': {
+        // Running on air (off a ramp, a ledge or the top of a wall run): the legs keep cycling but slower and longer,
+        // reaching far ahead and trailing far behind, the body laid further forward, arms swept back like wings.
+        const sp = st.speed || 0;
+        a.sfPh = (a.sfPh || 0) + dt * 2 * PI * Math.min(5, 1.6 + sp * 0.08);
+        const q = a.sfPh, cq = Math.cos(q), cl = Math.cos(q + PI), sq = Math.sin(q), sl = Math.sin(q + PI);
+        const lean = 0.65 + Math.min(0.25, sp * 0.004);
+        this.tilt.rotation.x += lean; this.tilt.rotation.z += (a.sfBank || 0) * 0.6;
+        P.body.rotation.x = 0.05; P.head.rotation.x = -(lean + 0.05) - (st.pitch || 0) * 0.3 + 0.15;
+        P.rightLeg.rotation.set(-0.35 + 1.35 * cq, 0, 0.04); P.leftLeg.rotation.set(-0.35 + 1.35 * cl, 0, -0.04);
+        const sw = Math.sin(t * 9) * 0.06;
+        P.rightArm.rotation.set(0.95 + sw - 0.15 * cq, 0, -0.28); P.leftArm.rotation.set(0.95 - sw - 0.15 * cl, 0, 0.28);
+        // Reaching leg nearly straight, the trailing one folded.
+        const kR = 0.15 + 1.4 * Math.max(0, sq), kL = 0.15 + 1.4 * Math.max(0, sl);
+        a.poseBend = [kR, kL, 0.35, 0.35]; break; }
       case 'skid': {
         // Slide to a stop: leaning back against the momentum, front leg braced out ahead, back knee dropped low,
         // arms thrown out for balance, the body shuddering as the feet plough.

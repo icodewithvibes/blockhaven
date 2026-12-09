@@ -112,11 +112,11 @@ Additive overlap at the joints makes small bright nodes, like real channel kinks
 **Body anchors:** 17 world points read from the player model every frame: head top and centre, neck, chest, hips, then shoulder, elbow and hand for each arm, and hip, knee and foot for each leg. Positions come from `part.localToWorld`, after `updateMatrixWorld`, so nothing lags a frame behind at 34 m/s.
 
 **Crawling bolts:** chains of anchors, such as shoulder → elbow → hand, hand → chest → hand, or neck → hips.
-- Spawn rate: `crawl × (0.12 + 0.88 k)` per second, where k = speed factor. Flash's `crawl` is 40, so about 5 a second still crackle while standing.
+- Spawn rate: `crawl × (0.12 + 0.88 k)` per second, where k = speed factor, 0 at 7 m/s and 1 at 35 m/s. Flash's `crawl` is 40, so about 5 a second still crackle while standing.
 - Each lives 0.1–0.42 s (longer at speed), drawn in 4 pieces lifted ±13 cm off the skin. It re-strikes every epoch.
 - 25–60% of them also leap 0.5–1.1 m off the body into the air behind.
 
-**Breaking 30 m/s:** a 0.12 s crack of 6 bolts bursts off the chest, hips, neck, hands and feet. There are no shock rings: rings are the fliers' sonic boom and look wrong on a runner. Hysteresis re-arms it below 24 m/s.
+**Breaking 30 m/s and again at 46 m/s:** a 0.12 s (then 0.24 s) crack of 6 bolts bursts off the chest, hips, neck, hands and feet. There are no shock rings: rings are the fliers' sonic boom and look wrong on a runner. Hysteresis re-arms it below 24 m/s.
 
 **After-images:** one every `ghost` metres of path when above 12 m/s (Flash 1.7 m, Reverse-Flash 1.5, Quicksilver 1.2). The tint is `ghostCol`. They use the existing `AfterImages` pool (fx.js): 0.35 s life, fade in over 0.06 s, fade out, and fade away near the camera.
 
@@ -144,6 +144,8 @@ The `'run'` pose in skin.js is used when Speed Force is on, the runner is on the
 | Arms | opposite the legs: shoulder `−0.3 − 1.1 cos φ`, elbow 1.35–1.65 rad (locked near 90°), knife hands, 0.14 rad splay. |
 | Bounce | `0.05 |sin φ| − 0.05` m: two bounces per cycle, hips a little low. |
 
+**`'airrun'`** (Speed Force on, in the air above 12 m/s: off ramps, ledges, wall tops): the legs keep running on air, but slower and longer. Stride rate `1.6 + 0.08 v` cycles/s (max 5); hip swing `−0.35 + 1.35 cos φ`; the reaching leg nearly straight, the trailing one folded (knee `0.15 + 1.4 max(0, sin φ)`); body laid forward `0.65 + 0.004 v` rad (max +0.25); arms swept back like wings at +0.95 rad with a small flutter; 60% of the ground bank. Lightning keeps pouring off because the trail samples horizontal speed, on the ground or not.
+
 **`'skid'`** (sliding to a stop; p.skid > 0.3): lean back 0.42 rad, hips 16 cm lower, front leg braced (−0.95), back knee bent 1.5, arms out for balance, 47 Hz shudder.
 
 ---
@@ -162,14 +164,14 @@ Used on the ground and in the air when `p.speedster` is set (Speed Force on). No
 
 | Rule | Number | Effect |
 |---|---|---|
-| Top speed | 34 m/s sprint, 10 m/s walk (`runSpeed`) | |
-| Thrust | `90 (1 − v / (1.08 × top)) + 6` m/s² | 0 → 30 m/s in about 0.7 s, 34 at about 0.85 s (measured in the preview) |
-| Grip (turning) | 150 m/s² sideways on the ground, 22 in the air | max turn rate = grip / speed: 4.4 rad/s (250°/s) at 34 m/s, 15 rad/s at 10 m/s, so wide arcs at full tilt |
+| Top speed | 52 m/s sprint, 12 m/s walk (`runSpeed`) | |
+| Thrust | `115 (1 − v / (1.08 × top)) + 6` m/s² | 0 → 30 m/s in about 0.35 s, 52 at about 1 s (measured in the preview) |
+| Grip (turning) | 230 m/s² sideways on the ground, 26 in the air | max turn rate = grip / speed: 4.4 rad/s (250°/s) at 52 m/s, 19 rad/s at 12 m/s, so wide arcs at full tilt but still steerable |
 | Carve loss | speed × (1 − 0.12 × turn angle per frame) | turning sheds a little speed |
-| Release brake | 55 m/s² on the ground | 34 → 0 in 0.62 s, about 10 m of slide; measured 26 → 12 in about 0.28 s |
-| Reverse skid | 85 m/s² when pushing more than 126° against the motion above 9 m/s | you skid before you can turn round |
+| Release brake | 70 m/s² on the ground | 52 → 0 in 0.75 s, about 19 m of slide |
+| Reverse skid | 110 m/s² when pushing more than 126° against the motion above 9 m/s | you skid before you can turn round |
 | Easing down | 30 m/s² when above the wanted speed (sprint → walk) | |
-| Air | keeps momentum: 0.6 m/s² drag, 8 m/s² thrust, 22 grip | a running jump at 34 m/s flies about 20 m |
+| Air | keeps momentum: 0.6 m/s² drag, 8 m/s² thrust, 26 grip | a running jump at 52 m/s flies about 30 m |
 | Ground snap | after a frame on the ground, without jumping, drops up to 1.1 m to stay on the ground | stops tiny dips from launching you |
 
 **Wall running** belongs to speedkit.js (hero-powers session). It sets `p.climb` while pushing forward and `p.climbV = clamp(0.8 v + 6, 9, 22)` m/s. speedsterMove stands aside while `p.onWall` is set.

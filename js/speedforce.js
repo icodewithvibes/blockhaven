@@ -52,7 +52,7 @@ function glowTex() {
 }
 
 // ---------- The quad batch ----------
-const MAXQ = 1600;
+const MAXQ = 2400;
 class Batch {
   constructor(scene) {
     this.scene = scene; this.n = 0; this.cam = new THREE.Vector3(0, 1e4, 0);
@@ -214,7 +214,7 @@ export class SpeedForce {
     const sp = on ? speed : 0;
     const prev = this.sp; this.sp += (sp - this.sp) * Math.min(1, dt * 12);
     this.acc += ((this.sp - prev) / Math.max(dt, 1e-3) - this.acc) * Math.min(1, dt * 8);
-    const k = this.k = on ? Math.max(0, Math.min(1, (this.sp - 7) / 23)) : 0; // 0 at a jog, 1 at 30 m/s
+    const k = this.k = on ? Math.max(0, Math.min(1, (this.sp - 7) / 28)) : 0; // 0 at a jog, 1 at 35 m/s
     const fast = on && speed > 7;
 
     // Lay trail samples along the real path, every SPACING metres (interpolating at high speed).
@@ -249,9 +249,9 @@ export class SpeedForce {
     if (model && this.after && speed > 12 && this.ghostD > S.ghost) { this.ghostD = 0; this.after.spawn(model, S.ghostCol); }
     // Local player: the view widens with speed, and breaking 30 m/s cracks the air.
     if (this.opts.local && this.opts.fovKick && k > 0) this.opts.fovKick(16 * k * k);
-    const stage = this.sp > 30 ? 1 : 0;
+    const stage = this.sp > 46 ? 2 : this.sp > 30 ? 1 : 0;
     if (stage > this.stage) {
-      this.crackT = 0.12; // breaking 30 m/s: a crack of lightning bursts off the body (no shock rings: that's the fliers' sonic boom)
+      this.crackT = 0.12 * stage; // breaking 30 m/s: a crack of lightning bursts off the body (no shock rings: that's the fliers' sonic boom)
       if (this.opts.local && this.opts.shake) this.opts.shake(0.1);
     }
     if (this.sp < 24) this.stage = 0; else this.stage = Math.max(this.stage, stage);
@@ -421,7 +421,7 @@ export class SpeedForce {
 // sideways acceleration the feet can take, so the turn rate is GRIP / speed (wide arcs at full tilt, sharp turns
 // slow); letting go brakes to a slide; pushing back against your motion skids to a stop first; in the air you
 // keep your momentum. Sets p.skid (0..1) and p.turnRate (rad/s) for the run animation.
-const THRUST = 90, GRIP = 150, AIR_GRIP = 22, BRAKE = 55, SKID = 85, AIR_DRAG = 0.6;
+const THRUST = 115, GRIP = 230, AIR_GRIP = 26, BRAKE = 70, SKID = 110, AIR_DRAG = 0.6;
 export function speedsterMove(p, dt, wx, wz, top) {
   const v = p.vel, ground = p.onGround, hs = Math.hypot(v.x, v.z), wl = Math.hypot(wx, wz);
   p.turnRate = 0; p.skid = 0;

@@ -625,7 +625,7 @@ export class Powers {
   applyToPlayer() {
     const p = this.ctx.player(), k = this.id;
     p.runSpeed = null; p.flySpeed = null; p.waterWalk = false; p.canFly = false; p.autoStep = false; p.noFall = false; p.glide = false; p.swimBoost = false; p.climb = false;
-    if (this.isOn('speedForce')) { p.runSpeed = [10, 34]; p.waterWalk = true; p.autoStep = true; p.noFall = true; p.climb = true; } // climb: run up walls (speedkit.js sets the speed)
+    if (this.isOn('speedForce')) { p.runSpeed = [12, 52]; p.waterWalk = true; p.autoStep = true; p.noFall = true; p.climb = true; } // climb: run up walls (speedkit.js sets the speed)
     p.speedster = this.isOn('speedForce'); // momentum physics (speedforce.js speedsterMove)
     if (this.isOn('hellRide')) { p.runSpeed = [12, 22]; p.waterWalk = true; p.autoStep = true; p.noFall = true; }
     if (this.isOn('iceSlide')) { p.runSpeed = [8, 13]; p.noFall = true; }
@@ -1012,6 +1012,7 @@ export class Powers {
     if (this.flipT > 0) return 'flip';
     if (this.isOn('speedForce') && p.onGround && p.skid > 0.3 && p.speed > 5 && !p.onWall) return 'skid';
     if (this.isOn('speedForce') && p.onGround && p.speed > 7) return 'run';
+    if (this.isOn('speedForce') && !p.onGround && !p.onWall && !p.inWater && !p.flying && p.speed > 12) return 'airrun'; // running on air off a ramp, ledge or wall top
     if (this.isOn('hellRide') && p.onGround && p.speed > 7) return 'run';
     if (p.flying && p.canFly) return this.takeoffT > 0 ? this.takeoffName : this.flyPose(p);
     if (p.flying) return this.flyPose(p, true); // plain creative flight gets its own easy-going poses
