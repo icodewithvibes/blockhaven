@@ -51,18 +51,21 @@ function person(o) {
         if (o.goggles && (f === 'front' && y === 1 || (f === 'left' || f === 'right') && y === 1 || f === 'back' && y === 1)) return f === 'front' && (x === 1 || x === 2 || x === 5 || x === 6) ? o.lens || [120, 200, 230] : '#2a2a2e';
         return null;
       }
-      if (f === 'top') return hairTopRows ? ((x * 7 + y * 3) % 5 ? Hc : Hd) : S;
+      // hair: strands, each column its own tone, a darker parting, highlights where the light from above catches it
+      const strand = (a, b) => { const k = (a * 5 + (a * a * 3) % 7 + Math.floor(b / 3)) % 7; return (a + b * 2) % 9 === 0 ? Hd : k === 0 || k === 4 ? Hl : k === 2 ? Hd : Hc; };
+      if (f === 'top') return hairTopRows ? (x === 2 && style !== 'curly' && style !== 'buzz' ? Hd : strand(x, y)) : S;
       if (f === 'bottom') return shade(S, 0.85);
-      if (f === 'back') return y < (style === 'buzz' ? 4 : style === 'bald' ? 0 : style === 'slick' ? 5 : 6) ? ((x + y) % 4 ? Hc : Hd) : S;
+      if (f === 'back') { const hb = style === 'buzz' ? 4 : style === 'bald' ? 0 : style === 'slick' ? 5 : 6; return y < hb ? (y === hb - 1 ? Hd : strand(x, y)) : y === hb ? shade(S, 0.9) : S; }
       if (f === 'right' || f === 'left') {
         const ear = y === 4 && (f === 'right' ? x === 3 : x === 4);
         if (ear) return shade(S, 0.85);
-        if (hairTopRows && y < hairTopRows + (f === 'right' ? (x < 3 ? 2 : 0) : (x > 4 ? 2 : 0))) return Hc;
+        if (hairTopRows && y < hairTopRows + (f === 'right' ? (x < 3 ? 2 : 0) : (x > 4 ? 2 : 0))) return y === 0 ? Hl : strand(x, y);
         if (o.beard === 'stubble' && y >= 5 && (f === 'right' ? x > 4 : x < 3)) return mix(S, Hc, 0.35);
         return S;
       }
       // the face
-      if (y < hairTopRows) return y === hairTopRows - 1 && style === 'messy' && x % 3 === 0 ? S : Hc;
+      if (y < hairTopRows) return y === hairTopRows - 1 && style === 'messy' && x % 3 === 0 ? shade(S, 0.9) : y === 0 ? (x % 3 === 1 ? Hl : Hc) : (x + y) % 3 === 0 ? Hd : Hc;
+      if (y === hairTopRows && x > 0 && x < 7 && style !== 'bald') { /* a soft shadow under the hairline */ }
       if (y === hairTopRows && (x === 0 || x === 7) && style !== 'bald' && style !== 'buzz') return Hc;
       if (y === 3 && (x === 1 || x === 2 || x === 5 || x === 6)) return o.glasses ? '#1c1c1c' : shade(Hc, 0.85);
       if (y === 4) {
@@ -71,6 +74,9 @@ function person(o) {
         if (o.glasses && (x === 0 || x === 3 || x === 4 || x === 7)) return '#1c1c1c';
       }
       if (y === 5 && (x === 3 || x === 4)) return shade(S, 0.86);
+      if (y === hairTopRows && style !== 'bald' && style !== 'buzz') return shade(S, 0.9);               // shadow under the hairline
+      if (y === 5 && (x === 1 || x === 6) && !o.beard) return mix(S, '#c8645a', 0.14);                   // a little colour in the cheeks
+      if (y === 7 && !o.beard) return x === 0 || x === 7 ? shade(S, 0.88) : shade(S, 0.95);             // the jaw, in shadow
       if (y === 6 && (x === 3 || x === 4)) return o.lip || shade(S, 0.72);
       if (y === 6 && (x === 2 || x === 5) && o.beard === 'moustache') return Hd;
       if (y >= 6 && o.beard === 'stubble') return (x + y) % 2 ? mix(S, Hc, 0.4) : mix(S, Hc, 0.25);

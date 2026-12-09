@@ -10,6 +10,10 @@ import { sfx } from './audio.js';
 import { LOOKS, civilian, portrait } from './flashskins.js';
 import { SPOTS, G as GY, centralProps } from './flashworld.js';
 import { VoxProps } from './flashprops.js';
+import { FaceRig, act, moodOf } from './flashface.js';
+import { Director } from './flashcam.js';
+const FACE_MODE = { flash: 'mouth', reverse: 'mouth', zoom: 'none' }; // masked looks: the mouth only, or no face rig
+const VILLAIN_LOOK = new Set(['cold', 'heatwave', 'mardon', 'reverse', 'zoom', 'bully1', 'bully2', 'bully3']);
 import { STORY, CAST } from './flashstory.js';
 
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -25,7 +29,7 @@ export class Flash {
     this.actors = new Map(); this.foes = []; this.clues = []; this.gates = []; this.fxList = [];
     this.skins = new Map(); this.portraits = new Map(); this.props = null; this.propsReq = null; this.cine = null;
     this.tipText = ''; this.dlg = null; this.wasHere = false; this.skinKey = null; this.fovOverride = 0; this.showMe = false;
-    this.story = new STORY(this); this.vox = new VoxProps(this.root);
+    this.story = new STORY(this); this.vox = new VoxProps(this.root); this.dir = new Director(); this.cineDir = null; this.focus = null;
     this.buildUI();
     window.addEventListener('keydown', e => this.onKey(e), true);
     window.addEventListener('mousedown', e => this.onMouse(e), true);
@@ -54,7 +58,7 @@ export class Flash {
     if (opt.prop) this.giveProp(a, opt.prop);
     this.actors.set(id, a); return a;
   }
-  drop(id) { const a = this.actors.get(id); if (!a) return; this.root.remove(a.model.root); a.model.dispose && a.model.dispose(); this.actors.delete(id); }
+  drop(id) { const a = this.actors.get(id); if (!a) return; if (a.face) a.face.dispose(); this.root.remove(a.model.root); a.model.dispose && a.model.dispose(); this.actors.delete(id); }
   dropAll(keep) { for (const id of [...this.actors.keys()]) if (!keep || !keep(id)) this.drop(id); }
   walkTo(a, x, z, run = false) { if (typeof a === 'string') a = this.actors.get(a); if (!a) return; a.goal = V3(x, 0, z); a.run = run; }
   lookAt(a, x, z) { if (typeof a === 'string') a = this.actors.get(a); if (a) a.faceTo = [x, z]; }
@@ -83,8 +87,18 @@ export class Flash {
       } else if (a.faceTo) a.yaw += wrapA(yawTo(a.faceTo[0] - a.pos.x, a.faceTo[1] - a.pos.z) - a.yaw) * Math.min(1, dt * 6);
       else if (a.talk && p && p.pos.distanceTo(a.pos) < 5) a.yaw += wrapA(yawTo(p.pos.x - a.pos.x, p.pos.z - a.pos.z) - a.yaw) * Math.min(1, dt * 4);
       if (a.sf) a.sf.update(dt, a.sfKind, a.pos, sp, a.sfColor, a.model, 1.8);
-      a.model.root.position.copy(a.pos); a.model.root.visible = !a.hidden;
+      a.model.root.position.copy(a.pos); a.model.root.visible = !a.hidden && !a.povHidden;
       a.model.animate(dt, { yaw: a.yaw, pitch: 0, speed: sp, moveYaw: a.yaw, sneak: !!a.sneak, swinging: false, pose: a.pose || (sp > 9 ? 'run' : null) });
+      // the face and the acting: look at whoever is talking (or at you, close by), react, gesture
+      if (!a.face && FACE_MODE[a.look] !== 'none' && a.model.parts.head) a.face = new FaceRig(a.model, FACE_MODE[a.look] || 'full');
+      const fo = this.focus, near = p && p.pos.distanceTo(a.pos) < 6;
+      let look = null;
+      if (fo && fo.speaker === a) look = fo.listenerHead;
+      else if (fo && fo.speakerHead && a.pos.distanceTo(fo.speakerHead) < 12) look = fo.speakerHead;
+      else if (near && (a.talk || a.wander)) look = [p.pos.x, p.pos.y + 1.6, p.pos.z];
+      if (look && look.isVector3) look = [look.x, look.y, look.z];
+      if (a.face) a.face.update(dt, null);
+      if (!a.lie) act(a, dt, look, sp > 0.3);
       if (a.aim > 0 || a.prop) { const r = a.model.parts.rightArm; r.rotation.set(-Math.PI / 2 * (a.aim || 0.15), 0, 0); }
       if (a.lie) { a.model.root.rotation.set(-Math.PI / 2, 0, 0); a.model.root.position.y += 0.35; }
     }
@@ -189,11 +203,16 @@ export class Flash {
   think(text) { return this.open('barry', text, null, { thought: true }); }
   open(who, text, choices, opt) {
     if (this.talkStage !== undefined && this.talkStage !== this.story.stage) return new Promise(() => { }); // the chapter moved on: drop the rest of that conversation
+    const mood = opt.mood || moodOf(text, who); text = text.replace(/^\s*\((\w+)\)\s*/, (m, w) => moodOf(m, '') === w ? '' : m);
     return new Promise(res => {
       const c = CAST[who] || { name: who, color: '#ffcf33' };
       if (this.dlg && this.dlg.res) this.dlg.res(-1);
       this.dlg = { who, text, choices, sel: 0, res, shown: 0, t: 0, done: false, thought: !!opt.thought, speaker: opt.at || this.actors.get(who) || (/barry/.test(who) ? null : this.lastSpeaker), me: /barry/.test(who) };
       if (this.dlg.speaker) this.lastSpeaker = this.dlg.speaker; else if (this.dlg.me) this.dlg.speaker = this.lastSpeaker;
+      // the speaker's face says it, with feeling; the camera picks a shot for it
+      const face = this.dlg.me ? this.meRig() : this.dlg.speaker && this.dlg.speaker.face;
+      if (face) { face.setMood(mood, 6); if (!opt.thought) face.talk(text); }
+      this.dir.line(this.dlg.me ? 'me' : who, mood, VILLAIN_LOOK.has(CAST[who] && CAST[who].look || who), this.story.kid && this.story.kid());
       const E = this.el; E.dlg.style.setProperty('--c', c.color); E.img.src = this.face(who) || ''; E.img.style.display = E.img.src ? '' : 'none';
       E.who.innerHTML = ''; E.who.textContent = c.name; if (c.role) { const r = document.createElement('span'); r.className = 'role'; r.textContent = c.role; E.who.appendChild(r); }
       E.txt.textContent = ''; E.txt.classList.toggle('thought', !!opt.thought); E.choices.innerHTML = ''; E.next.style.display = 'none';
@@ -435,7 +454,7 @@ export class Flash {
     const sample = (arr, f) => { const i = Math.min(arr.length - 2, Math.floor(f)), u = clamp(f - i, 0, 1); return arr[i].map((v, k) => v + (arr[i + 1][k] - v) * u); };
     const fr = () => clamp((performance.now() - t0) / 1000 / dur, 0, 1) * (n - 1);
     for (const [k, a] of Object.entries(cast)) if (S.actors && S.actors[k] && a) a.track = () => { const s = sample(S.actors[k], fr() * (S.actors[k].length - 1) / (n - 1)); return toW(s[0], s[1], s[2]); };
-    cs.shot = null;
+    cs.shot = null; this.cineDir = null;
     this.cineDrive = () => { const s = sample(S.cam, fr()); cs.pos.copy(toW(s[0], s[1], s[2])); cs.look.copy(toW(s[3], s[4], s[5])); this.fovOverride = s[6]; };
     this.cineDrive();
     try { await cs.hold(dur); } finally { this.cineDrive = null; this.fovOverride = 0; for (const a of Object.values(cast)) if (a) a.track = null; }
@@ -445,8 +464,17 @@ export class Flash {
     const st = this.state; if (st.seen[id] && !opt.again) { opt.end && opt.end(true); return Promise.resolve(false); }
     const cs = this.ctx.cutscene, before = new Set(this.actors.keys());
     return cs.run(async c => { await script(c); }, {
-      begin: () => { this.ctx.hold(true); this.inScene = true; },
-      cleanup: () => { this.inScene = false; this.hideMe = false; this.fovOverride = 0; this.cineDrive = null; for (const id of [...this.actors.keys()]) if (!before.has(id) && id.startsWith('cs_')) this.drop(id); this.ctx.hold(false); },
+      begin: () => {
+        this.ctx.hold(true); this.inScene = true; this.dir.reset(); this.cineDir = null;
+        // every subtitle line is spoken by someone on set: their mouth moves, and the director frames them;
+        // a camera move of the scene's own takes over again
+        const L0 = cs.line, C0 = cs.cut, M0 = cs.move, F = this;
+        this.csRestore = () => { cs.line = L0; cs.cut = C0; cs.move = M0; };
+        cs.line = function (who, text, color) { L0.call(this, who, text, color); if (text) F.cineLine(who, text); };
+        cs.cut = function (...a) { F.cineDir = null; F.fovOverride = 0; return C0.apply(this, a); };
+        cs.move = function (...a) { F.cineDir = null; F.fovOverride = 0; return M0.apply(this, a); };
+      },
+      cleanup: () => { if (this.csRestore) { this.csRestore(); this.csRestore = null; } this.cineDir = null; this.cineFocus = null; this.focus = null; for (const a of this.actors.values()) a.povHidden = false; this.inScene = false; this.hideMe = false; this.fovOverride = 0; this.cineDrive = null; for (const id of [...this.actors.keys()]) if (!before.has(id) && id.startsWith('cs_')) this.drop(id); this.ctx.hold(false); },
       end: skipped => { st.seen[id] = true; this.save(); opt.end && opt.end(skipped); },
     });
   }
@@ -465,6 +493,10 @@ export class Flash {
     if (!here) return;
     const p = this.ctx.player();
     if (this.dlg || this.held || this.inScene) { input.fwd = 0; input.strafe = 0; input.jump = false; input.sprint = false; }
+    if (this.dlg) { // in a conversation Barry turns to the person and looks up at them, not at his shoes
+      p.pitch *= Math.exp(-dt * 6); const o = this.dlg.speaker;
+      if (o && o.pos) p.yaw += wrapA(yawTo(o.pos.x - p.pos.x, o.pos.z - p.pos.z) - p.yaw) * Math.min(1, dt * 5);
+    }
     this.story.drive(dt, p);
   }
   enter() {
@@ -475,7 +507,7 @@ export class Flash {
   leave() {
     this.dropAll(); this.clearFoes(); this.clearClues(); this.setGates([]); this.setObjective(null); this.drawCase(null);
     if (this.placed) { this.root.remove(this.placed); this.placed = null; }
-    this.vox.clear();
+    this.vox.clear(); if (this.meFace) { this.meFace.dispose(); this.meFace = null; }
     this.story.leave();
   }
   update(dt, camPos) {
@@ -484,6 +516,7 @@ export class Flash {
     this.ui.classList.toggle('cine', this.ctx.cine()); this.ui.classList.toggle('talk', !!this.dlg);
     this.updateDialogue(dt); this.updateActors(dt); this.updateFoes(dt);
     { const p = this.ctx.player(); this.vox.update(dt, p.pos.x, p.pos.z); }
+    if (this.meFace) { const on = (this.showMe || this.ctx.cine()) && !this.hideMe; this.meFace.mesh.visible = on; if (on) this.meFace.update(dt, null); }
     if (this.halo) this.halo.rotation.y += dt * 0.05;
     const t = performance.now() / 1000;
     for (const c of this.clues) { if (this.state.clues[c.id]) { c.gem.visible = c.ring.visible = false; continue; } c.gem.rotation.y = t * 2; c.gem.position.y = 0.55 + Math.sin(t * 3) * 0.08; c.ring.material.opacity = 0.35 + 0.3 * Math.sin(t * 4); }
@@ -515,22 +548,66 @@ export class Flash {
   camera(cam) {
     if (!this.here()) return;
     if (this.cineDrive && this.ctx.cine()) { this.cineDrive(); this.ctx.cutscene.camera(cam); }
+    if (this.cineDir && this.ctx.cine() && !this.cineDrive) { // a cutscene line, framed by the director
+      const o = this.cineFrame(cam); if (o) { const cs = this.ctx.cutscene; cs.shot = null; cs.pos.copy(o.pos); cs.look.copy(o.look); this.fovOverride = o.fov; cs.camera(cam); cam.fov = o.fov; cam.updateProjectionMatrix(); return; }
+    }
     if (this.fovOverride && this.ctx.cine()) { cam.fov = this.fovOverride; cam.updateProjectionMatrix(); return; }
     let want = null;
     if (this.closeUp) want = this.closeUp;
-    else if (this.dlg && this.dlg.speaker && !this.ctx.cine()) { // over the shoulder: behind you, framing whoever's talking
-      // when Barry talks it's the reverse shot: over their shoulder, onto him
-      const o = this.dlg.speaker, p = this.ctx.player(), me = { pos: p.pos, scale: this.story.kid() ? 0.68 : 1 };
-      const [from, to] = this.dlg.me ? [o, me] : [me, o];
-      const dx = to.pos.x - from.pos.x, dz = to.pos.z - from.pos.z, d = Math.hypot(dx, dz) || 1, sF = from.scale || 1, sT = to.scale || 1;
-      const sx = -dz / d, sz = dx / d, eyeT = V3(to.pos.x, to.pos.y + 1.5 * sT, to.pos.z);
-      want = { pos: V3(from.pos.x - dx / d * 1.5 + sx * 0.7, from.pos.y + 1.65 * sF + 0.1, from.pos.z - dz / d * 1.5 + sz * 0.7), look: eyeT };
+    else if (this.dlg && this.dlg.speaker && !this.ctx.cine()) { // a conversation: the director's shot for this line
+      const o = this.dlg.speaker, me = this.meObj(), them = this.actorObj(o);
+      const [S, L] = this.dlg.me ? [me, them] : [them, me];
+      const f = this.dir.frame(1 / 60, S, L, this.ctx.world(), { pos: cam.position.clone(), look: this.camL || cam.position.clone(), fov: cam.fov }, this.dir.next && this.bystanders([o]));
+      if (f) want = { pos: f.pos, look: f.look, fov: f.fov, direct: true, povMe: f.pov && !this.dlg.me };
+      if (f && f.pov && this.dlg.me) o.povHidden = true; else if (o) o.povHidden = false;
     }
-    this.showMe = !!want && !this.closeUp;
-    if (!want) { this.camT = 0; this.camP = null; return; }
+    this.showMe = !!want && !this.closeUp && !(want && want.povMe);
+    this.focus = this.dlg && this.dlg.speaker ? this.focusFor(this.dlg.me ? 'me' : this.dlg.speaker, this.dlg.me ? this.dlg.speaker : 'me') : this.cineDir ? this.cineFocus : null;
+    if (!want) { this.camT = 0; this.camP = null; if (!this.dlg) { this.dir.reset(); for (const a of this.actors.values()) a.povHidden = false; } return; }
+    if (want.direct) { // the director smooths its own moves
+      this.camP = want.pos.clone(); this.camL = want.look.clone(); cam.position.copy(want.pos); cam.lookAt(want.look); cam.fov = want.fov; cam.updateProjectionMatrix(); return;
+    }
     if (!this.camP) { this.camP = cam.position.clone(); this.camL = cam.position.clone().add(new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion).multiplyScalar(4)); }
     const k = 1 - Math.exp(-1 / 60 * 5); this.camP.lerp(want.pos, k); this.camL.lerp(want.look, k);
     cam.position.copy(this.camP); cam.lookAt(this.camL);
+  }
+  // ---- the people in a shot: head position, the way they face, size ----
+  meObj() { const p = this.ctx.player(), m = this.ctx.me && this.ctx.me(), s = this.story.kid() ? 0.68 : 1, r = m ? m.root.rotation.y : Math.PI - p.yaw, hr = r + (m ? m.parts.head.rotation.y : 0); return { head: V3(p.pos.x, p.pos.y + 1.62 * s, p.pos.z), fwd: [Math.sin(r), Math.cos(r)], face: [Math.sin(hr), Math.cos(hr)], scale: s }; }
+  actorObj(a) { const s = a.scale || 1, r = a.model.root.rotation.y, hr = r + a.model.parts.head.rotation.y; return { head: V3(a.pos.x, a.pos.y + 1.62 * s, a.pos.z), fwd: [Math.sin(r), Math.cos(r)], face: [Math.sin(hr), Math.cos(hr)], scale: s }; }
+  // everyone else on set, as points to keep out of a shot (their head and chest)
+  bystanders(skip) { const out = []; for (const a of this.actors.values()) if (!a.hidden && !skip.includes(a)) { const s = a.scale || 1; out.push(V3(a.pos.x, a.pos.y + 1.6 * s, a.pos.z), V3(a.pos.x, a.pos.y + 1.0 * s, a.pos.z)); } return out; }
+  focusFor(sp, li) { const o = x => x === 'me' ? this.meObj() : this.actorObj(x); return { speaker: sp, speakerHead: o(sp).head, listenerHead: li ? o(li).head : null }; }
+  // Barry's own face (the player's model) for when he talks on screen; a masked mouth once he's the Flash
+  meRig() {
+    const m = this.ctx.me && this.ctx.me(); if (!m || !m.parts || !m.parts.head) return null;
+    const mode = this.stage >= 8 ? 'mouth' : 'full';
+    if (!this.meFace || this.meFace.model !== m || this.meFace.mode !== mode || this.meFace.mesh.parent !== m.parts.head) { if (this.meFace) this.meFace.dispose(); this.meFace = new FaceRig(m, mode); }
+    return this.meFace;
+  }
+  // A cutscene line: find who says it (by name), animate their face, and frame it unless a baked shot is running.
+  cineLine(who, text) {
+    const key = Object.keys(CAST).find(k => CAST[k].name === who), look = key && (CAST[key].look || key);
+    let sp = null; for (const a of this.actors.values()) if (!a.hidden && (a.look === look || a.id === key) && (!sp || a.id.startsWith('cs_'))) sp = a;
+    const me = !sp && /barry/i.test(who) && !this.hideMe && !/^\(/.test(text) ? 'me' : null;
+    const mood = moodOf(text, key || ''), face = sp ? sp.face : me ? this.meRig() : null;
+    if (face) { face.setMood(mood, 6); face.talk(text, Math.max(0.8, text.length / 15)); }
+    if (!sp && !me) return;
+    // the listener: the nearest other person on set (or Barry)
+    const spPos = sp ? sp.pos : this.ctx.player().pos; let li = null, bd = 9;
+    for (const a of this.actors.values()) if (a !== sp && !a.hidden) { const d = a.pos.distanceTo(spPos); if (d < bd) { bd = d; li = a; } }
+    if (sp && !this.hideMe && this.ctx.player().pos.distanceTo(spPos) < 14) li = 'me'; // Barry, if he's on set, is who they talk to
+    this.cineFocus = this.focusFor(sp || 'me', li);
+    if (this.cineDrive || this.noDirect) return;
+    this.dir.line(sp ? key : 'me', mood, VILLAIN_LOOK.has(look), false);
+    this.cineDir = { sp: sp || 'me', li };
+  }
+  cineFrame(cam) {
+    const d = this.cineDir, o = x => x === 'me' ? this.meObj() : x && this.actorObj(x);
+    if (d.sp !== 'me' && !this.actors.has(d.sp.id)) { this.cineDir = null; return null; }
+    const S = o(d.sp), L = d.li && (d.li === 'me' || this.actors.has(d.li.id)) ? o(d.li) : null;
+    const f = this.dir.frame(1 / 60, S, L, this.ctx.world(), { pos: cam.position.clone(), look: this.ctx.cutscene.look.clone(), fov: cam.fov }, this.dir.next && this.bystanders([d.sp, d.li]));
+    if (f && f.pov && d.li && d.li !== 'me') d.li.povHidden = true;
+    return f;
   }
   // ---- debug ----
   go() { this.ctx.travel && this.ctx.travel('central'); }

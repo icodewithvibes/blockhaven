@@ -14,6 +14,8 @@ follows the show's broad arc in our own words, and nothing is copied (no show li
 | Props | `models/flash_props_blender.py` → `models/flash_props.json` | Blender-modelled set pieces (bevelled, smooth-shaded) |
 | Street furniture and building details | `models/flash_voxprops_blender.py` → `models/flash_voxprops.json`, drawn by `js/flashprops.js` | voxel models (1/16 block), greedy-meshed, ambient occlusion baked in Cycles into vertex colours |
 | Cutscene camera and actor tracks | `models/flash_cine_blender.py` → `models/flash_cine.json` | shots built in Blender, baked at 30 fps |
+| Faces and acting | `js/flashface.js` | a sharper face over each head (eyes, brows, mouth at 4× the skin's pixels): blinks, glances, moods, lip sync; head turns, nods and arm gestures |
+| Shot director | `js/flashcam.js` | picks and moves the camera for every line of dialogue, in conversations and cutscenes |
 | Runtime | `js/flash.js` | actors, the dialogue box, clues, objective HUD and beacon, villains and their AI, Blender shot player, props |
 | Story | `js/flashstory.js` | the cast list, chapters, every conversation and cutscene script, kid / pre-powers rules, the unlock |
 
@@ -28,7 +30,21 @@ moves like the hero does.
 ## Dialogue (made for this world)
 - `F.say(who, text)`, `F.ask(who, prompt, choices) → index`, `F.think(text)` (Barry's thoughts, blue italics). Portraits are cut from each skin.
 - Typed text (first press finishes it, the next goes on), numbered choices (1–4, W/S or wheel, click or tap).
-- Camera: over the listener's shoulder onto whoever's talking; when Barry answers it cuts to the reverse shot.
+- Camera: the shot director (`flashcam.js`) frames each line. A conversation opens on a two-shot in profile, then
+  over-the-shoulder, close-up, medium and point-of-view shots, low angles for threats and heroes, high angles for
+  someone sad, scared or small. It keeps to one side of the two people (the 180 degree rule), glides on short moves
+  and cuts on long ones, pushes in slowly through the line, sways a little like a handheld camera, and skips any shot
+  a wall or a bystander would block. Shots aim where the speaker's head actually faces.
+- Faces (`flashface.js`): everyone's eyes blink and glance; brows and lids show the mood; the mouth shapes the words
+  (open vowels, rounded O/U, closed M/B/P, teeth on F/V). Masked heroes (the Flash, Reverse-Flash) move only the
+  mouth; Zoom has no face. Barry's own face (the player's model) talks too when he's on screen.
+- Moods come from the line (`moodOf`: sad, scared, surprised, happy, determined, angry, smug, thinking, curious), or
+  are set by starting a line with a mood in brackets, e.g. `F.say('joe', '(sad) She'd be proud of you.')` (the tag
+  isn't shown), or `F.say(who, text, { mood })`.
+- Acting: whoever is talking looks at their listener, and everyone nearby turns to the speaker. Heads nod on the beats
+  of a line and drop when sad. Arms gesture by mood: beats while talking, open arms when happy, a shaken fist when
+  angry, hands up in surprise, a guard when scared, arms folded when smug, a hand on the chin when thinking.
+- Barry turns to face whoever he's talking to and looks up at them.
 - You can't walk while talking; the game HUD hides. A conversation started in one chapter is dropped if the chapter changes.
 
 ## Investigations
@@ -120,6 +136,8 @@ At the lightning strike the `speedster` kit and the Flash skin are set as your h
 - Every camera move is eased (Blender Bezier F-curves, or smoothstep in code). No snaps except deliberate cuts.
 - Each scene opens on an establishing shot (crane, drone orbit or slow dolly), then two-shots and
   over-the-shoulder for dialogue, slow push-ins on emotional beats, a dolly zoom on the lightning strike.
+- Every subtitle line (`cs.line`) is spoken by the person on set with that name: their mouth moves, and unless a
+  baked Blender shot is playing, the shot director frames them (a scene's own `cs.cut`/`cs.move` takes over again).
 - Letterbox bars on, HUD off, subtitles with the speaker's colour.
 - Skippable (Esc, or Space twice), and each plays once per save (`flags.fl.seen[id]`).
 

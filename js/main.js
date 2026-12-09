@@ -2922,7 +2922,7 @@ const pirate = new Pirate(scene, {
 window.__bh.pirate = pirate;
 // Central City (flash.js): Barry Allen's story from the schoolyard to the Flash, with its own dialogue, clues and villains.
 const cityFlash = new Flash(scene, {
-  dim: () => G.dim, world: () => G.world, player: () => G.player, playing: () => G.state === 'playing', cine: () => cutscene.active,
+  dim: () => G.dim, world: () => G.world, player: () => G.player, me: () => localModel, playing: () => G.state === 'playing', cine: () => cutscene.active,
   flags: () => talk.state.flags, save: () => saveSoon(), fx, after: afterImages, toast, cutscene, keyLabel: () => (tc.active ? 'Tap' : pad.active ? '△' : 'H'),
   hurt: (n, from, knock) => hurtLocal(n, from, knock), give: (name, n) => giveOrDrop({ id: IT[name] ?? B[name], count: n }),
   shake: a => powerCtx.shake(a), flash: a => { fx.flash = Math.max(fx.flash || 0, a); },
