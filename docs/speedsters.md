@@ -146,6 +146,12 @@ The `'run'` pose in skin.js is used when Speed Force is on, the runner is on the
 
 **`'airrun'`** (Speed Force on, in the air above 12 m/s: off ramps, ledges, wall tops): the legs keep running on air, but slower and longer. Stride rate `1.6 + 0.08 v` cycles/s (max 5); hip swing `−0.35 + 1.35 cos φ`; the reaching leg nearly straight, the trailing one folded (knee `0.15 + 1.4 max(0, sin φ)`); body laid forward `0.65 + 0.004 v` rad (max +0.25); arms swept back like wings at +0.95 rad with a small flutter; 60% of the ground bank. Lightning keeps pouring off because the trail samples horizontal speed, on the ground or not.
 
+**Direction blending** (`'run'` and `'airrun'` share one case): three smoothed values drive everything so nothing snaps. `f` is the cosine of travel direction relative to the body (1 forward, −1 backward). `sd` is the sideways sine. `vv` is vertical speed / 14, clamped to ±1 (air only). A fourth value blends ground and air over about 0.15 s.
+- **Backward:** the stride cycle plays in reverse (a back-pedal sprint), strides are 30% shorter, and the body leans back by 0.42.
+- **Sideways:** lean 0.18 × speed factor toward the travel.
+- **Climbing in the air:** 0.55 more upright, knees driving high (base −0.45 more, bend +0.6), arms pumping instead of swept back.
+- **Diving:** lean +0.45, legs trailing (stride −0.75, base +0.35), arms swept further back.
+
 **`'skid'`** (sliding to a stop; p.skid > 0.3): lean back 0.42 rad, hips 16 cm lower, front leg braced (−0.95), back knee bent 1.5, arms out for balance, 47 Hz shudder.
 
 ---

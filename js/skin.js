@@ -651,43 +651,53 @@ export class PlayerModel {
     // Landing crouch: drop fast, hold, then rise back up over the second half.
     const landCurve = (k, dur) => k < 0.07 ? ease(k / 0.07) : 1 - ease((k - dur * 0.5) / (dur * 0.45));
     switch (pose) {
-      case 'run': {
-        // Speedster sprint (docs/speedsters.md): the whole body leans from the hips, more the faster you go and the
-        // harder you accelerate; it banks into turns like a bike (lean = atan(v*w/g), scaled down); stride rate
-        // climbs with speed (2.4 + 0.17 v cycles/s, capped at 8) so the legs blur; high knee drive, heel to seat on
-        // the recovery, elbows locked near 90 degrees, knife hands pumping cheek to hip opposite the legs.
-        const sp = st.speed || 0, kk = Math.max(0, Math.min(1, (sp - 7) / 23));
-        a.sfPh = (a.sfPh || 0) + dt * 2 * PI * Math.min(8, 2.4 + sp * 0.17);
-        const my = st.moveYaw || 0, om = a.sfMy === undefined ? 0 : Math.atan2(Math.sin(my - a.sfMy), Math.cos(my - a.sfMy)) / Math.max(dt, 1e-3); a.sfMy = my;
-        const bankT = Math.max(-0.55, Math.min(0.55, Math.atan(om * Math.min(sp, 34) / 28) * 0.45));
-        a.sfBank = (a.sfBank || 0) + (bankT - (a.sfBank || 0)) * Math.min(1, dt * 8);
+      case 'run': case 'airrun': {
+        // Speedster sprint (docs/speedsters.md section 5), on the ground ('run') or on air ('airrun'). Everything
+        // blends on the direction of travel relative to the body, smoothed so nothing snaps:
+        //   f = forward (1) .. backward (-1), sd = sideways, vv = climbing (1) .. diving (-1) (air only).
+        // Ground: whole-body lean from the hips (more with speed and acceleration), banking into turns
+        // (atan(v w / g) x 0.45), stride rate 2.4 + 0.17 v cycles/s (max 8), high knees, locked elbows.
+        // Air: slower, longer strides, body laid forward, arms swept back; climbing stands you up with knees driving
+        // high and arms pumping; diving lays you into it with the legs trailing. Backward plays the cycle in reverse
+        // (a back-pedal sprint) leaning back. Sideways leans toward the travel.
+        const air = pose === 'airrun', sp = st.speed || 0, kk = Math.max(0, Math.min(1, (sp - 7) / 28));
+        const wrp = x => Math.atan2(Math.sin(x), Math.cos(x)), my = st.moveYaw || 0;
+        const rel = wrp(my - (a.bodyYaw || 0)), sm = r => Math.min(1, dt * r);
+        a.sfF = (a.sfF ?? 1) + (Math.cos(rel) - (a.sfF ?? 1)) * sm(6);
+        a.sfS = (a.sfS || 0) + (Math.sin(rel) - (a.sfS || 0)) * sm(6);
+        a.sfV = (a.sfV || 0) + ((air ? Math.max(-1, Math.min(1, (a.vy || 0) / 14)) : 0) - (a.sfV || 0)) * sm(5);
+        a.sfA = (a.sfA || 0) + ((air ? 1 : 0) - (a.sfA || 0)) * sm(7); // ground <-> air blend
+        const f = a.sfF, fw = Math.max(0, f), bk = Math.max(0, -f), sd = a.sfS, up = Math.max(0, a.sfV), dn = Math.max(0, -a.sfV), A = a.sfA, G = 1 - A;
+        const om = a.sfMy === undefined ? 0 : wrp(my - a.sfMy) / Math.max(dt, 1e-3); a.sfMy = my;
+        const bankT = Math.max(-0.55, Math.min(0.55, Math.atan(om * Math.min(sp, 52) / 28) * 0.45)) * fw;
+        a.sfBank = (a.sfBank || 0) + (bankT - (a.sfBank || 0)) * sm(8);
         a.sfSp = a.sfSp ?? sp; const accl = (sp - a.sfSp) / Math.max(dt, 1e-3); a.sfSp = sp;
-        a.sfAcc = (a.sfAcc || 0) + (Math.max(-30, Math.min(60, accl)) - (a.sfAcc || 0)) * Math.min(1, dt * 5);
-        const lean = 0.2 + 0.3 * kk + Math.max(0, a.sfAcc) * 0.004;
-        this.tilt.rotation.x += lean; this.tilt.rotation.z += a.sfBank;
-        const q = a.sfPh, cq = Math.cos(q), sq = Math.sin(q), cl = Math.cos(q + PI), sl = Math.sin(q + PI);
-        this.tilt.position.y += Math.abs(Math.sin(q)) * 0.05 - 0.05; // a bounce each footfall, hips a little low
-        P.body.rotation.x = 0.1; P.head.rotation.x = -(lean + 0.1) - (st.pitch || 0) * 0.3 + 0.05; // eyes on where you're going
-        P.rightLeg.rotation.set(-0.45 + 1.05 * cq, 0, 0.03); P.leftLeg.rotation.set(-0.45 + 1.05 * cl, 0, -0.03);
-        P.rightArm.rotation.set(-0.3 - 1.1 * cq, 0, -0.14); P.leftArm.rotation.set(-0.3 - 1.1 * cl, 0, 0.14);
-        // Knees fold on the forward swing; elbows bend most as the hand comes up.
-        const kR = 0.25 + 1.9 * Math.pow(Math.max(0, sq), 0.8), kL = 0.25 + 1.9 * Math.pow(Math.max(0, sl), 0.8);
-        a.poseBend = [kR, kL, 1.35 + 0.3 * Math.max(0, cq), 1.35 + 0.3 * Math.max(0, cl)]; break; }
-      case 'airrun': {
-        // Running on air (off a ramp, a ledge or the top of a wall run): the legs keep cycling but slower and longer,
-        // reaching far ahead and trailing far behind, the body laid further forward, arms swept back like wings.
-        const sp = st.speed || 0;
-        a.sfPh = (a.sfPh || 0) + dt * 2 * PI * Math.min(5, 1.6 + sp * 0.08);
+        a.sfAcc = (a.sfAcc || 0) + (Math.max(-30, Math.min(60, accl)) - (a.sfAcc || 0)) * sm(5);
+        // Stride: forward runs the cycle forward, backward runs it in reverse (smoothly through sideways).
+        const rate = G * Math.min(8, 2.4 + sp * 0.17) + A * Math.min(5, 1.6 + sp * 0.08);
+        a.sfPh = (a.sfPh || 0) + dt * 2 * PI * rate * (f >= -0.15 ? 1 : -1) * (0.75 + 0.25 * Math.abs(f));
         const q = a.sfPh, cq = Math.cos(q), cl = Math.cos(q + PI), sq = Math.sin(q), sl = Math.sin(q + PI);
-        const lean = 0.65 + Math.min(0.25, sp * 0.004);
-        this.tilt.rotation.x += lean; this.tilt.rotation.z += (a.sfBank || 0) * 0.6;
-        P.body.rotation.x = 0.05; P.head.rotation.x = -(lean + 0.05) - (st.pitch || 0) * 0.3 + 0.15;
-        P.rightLeg.rotation.set(-0.35 + 1.35 * cq, 0, 0.04); P.leftLeg.rotation.set(-0.35 + 1.35 * cl, 0, -0.04);
-        const sw = Math.sin(t * 9) * 0.06;
-        P.rightArm.rotation.set(0.95 + sw - 0.15 * cq, 0, -0.28); P.leftArm.rotation.set(0.95 - sw - 0.15 * cl, 0, 0.28);
-        // Reaching leg nearly straight, the trailing one folded.
-        const kR = 0.15 + 1.4 * Math.max(0, sq), kL = 0.15 + 1.4 * Math.max(0, sl);
-        a.poseBend = [kR, kL, 0.35, 0.35]; break; }
+        // Lean: forward sprint vs back-pedal, more in the air, upright climbing, laid down diving.
+        const leanG = (0.2 + 0.3 * kk + Math.max(0, a.sfAcc) * 0.004) * fw - 0.42 * bk; // cancels the base layer's run lean too
+        const leanA = (0.65 + Math.min(0.25, sp * 0.004)) * fw - 0.3 * bk - 0.55 * up * fw + 0.45 * dn;
+        const lean = G * leanG + A * leanA;
+        this.tilt.rotation.x += lean; this.tilt.rotation.z += a.sfBank * (G + 0.6 * A) + sd * 0.18 * kk;
+        this.tilt.position.y += G * (Math.abs(sq) * 0.05 - 0.05); // a bounce each footfall on the ground
+        P.body.rotation.x = 0.1 * G + 0.05 * A; P.head.rotation.x = -(lean + 0.1) - (st.pitch || 0) * 0.3 + 0.05 + 0.1 * A;
+        // Legs: ground stride, air reaching stride, climbing high knees, diving trailing legs.
+        const strideAmp = 1.05 * (1 - 0.3 * bk) * G + A * (1.35 - 0.75 * dn - 0.15 * up);
+        const legBase = -0.45 * G + A * (-0.35 - 0.45 * up + 0.35 * dn);
+        P.rightLeg.rotation.set(legBase + strideAmp * cq, 0, 0.03 + 0.05 * A); P.leftLeg.rotation.set(legBase + strideAmp * cl, 0, -0.03 - 0.05 * A);
+        // Arms: pumping on the ground and climbing, swept back like wings in a forward/diving leap, forward for
+        // balance when going backwards in the air.
+        const pump = 1.1 * G + A * (0.15 + 0.85 * up), sw = Math.sin(t * 9) * 0.06 * A;
+        const armBase = -0.3 * G + A * (0.95 * (1 - up) * fw + 0.3 * dn - 0.25 * up - 0.6 * bk);
+        P.rightArm.rotation.set(armBase + sw - pump * cq, 0, -0.14 - 0.14 * A); P.leftArm.rotation.set(armBase - sw - pump * cl, 0, 0.14 + 0.14 * A);
+        // Knees fold on the forward swing (more when climbing, less when diving); elbows near 90 when pumping.
+        const kAmp = 1.9 * G + A * (1.4 + 0.6 * up - 0.8 * dn);
+        const kR = 0.2 + kAmp * Math.pow(Math.max(0, sq), 0.8), kL = 0.2 + kAmp * Math.pow(Math.max(0, sl), 0.8);
+        const el = G * 1.35 + A * (0.35 + 1.1 * up);
+        a.poseBend = [kR, kL, el + 0.3 * G * Math.max(0, cq), el + 0.3 * G * Math.max(0, cl)]; break; }
       case 'skid': {
         // Slide to a stop: leaning back against the momentum, front leg braced out ahead, back knee dropped low,
         // arms thrown out for balance, the body shuddering as the feet plough.
