@@ -140,7 +140,7 @@ const HEROES = {
       if (stage === 'go') { const k = ramp(t, 0, 0.12); arms(w, -0.9, -0.15, 1, 0.1); heroLand(w, k); set(w, RA, -0.9, 0, 0.12); set(w, LA, -0.9, 0, -0.12); w[TX] += 0.35 * k; return; }
       const k = 1 - ramp(t, 0.2, 0.9); heroLand(w, k); return;
     }
-    if (kind === 'dive' || kind === 'space' || kind === 'carry') return VILTRUM_SKY(w, st, c);
+    if (kind === 'dive' || kind === 'space' || kind === 'carry' || kind === 'spacefight') return VILTRUM_SKY(w, st, c);
     return COMMON(w, st, c);
   },
 
@@ -178,7 +178,7 @@ const HEROES = {
       if (stage === 'go') { const k = ramp(t, 0, 0.06); set(w, RA, -1.5, 0, 0.32 * k - 1.9 * (1 - k)); set(w, LA, -1.5, 0, -0.32 * k + 1.9 * (1 - k)); w[TX] += 0.3 * k; bend(w, w[KR], w[KL], 0.1, 0.1); }
       return;
     }
-    if (kind === 'dive' || kind === 'carry') return VILTRUM_SKY(w, st, c);
+    if (kind === 'dive' || kind === 'carry' || kind === 'spacefight') return VILTRUM_SKY(w, st, c);
     if (kind === 'combo') { w[TX] += 0.05; return; }
     return COMMON(w, st, c);
   },
@@ -372,11 +372,17 @@ function VILTRUM_SKY(w, st, c) {
     }
     if (stage === 'down') { set(w, LA, -PI + 0.3, 0, -0.1); w[EL] = 0.2; set(w, RA, -PI + 0.3, 0, 0.1); w[ER] = 0.3; w[TX] = mixv(w[TX], PI - 0.5, ramp(t, 0, 0.2)); set(w, RL, 0.1, 0, 0.04); set(w, LL, 0.2, 0, -0.04); return; }
   }
-  if (kind === 'space' || kind === 'carry') { // fist locked on you, flying straight up, the other fist pulled back to pound you on the way
+  if (kind === 'space' || kind === 'carry' || kind === 'spacefight') {
+    if (stage === 'throw') { THROW_TO(w, t, T); return; }
+    const brawl = kind === 'spacefight' && stage !== 'grab'; // trading blows in space, both hands free
     const tp = kind === 'carry' ? Math.max(0, t - 0.35) : t; // the catch gets a beat before the pounding starts
-    launch(w, 1, 0); set(w, LA, -PI + 0.25, 0, -0.1); w[EL] = 0.2;
-    const beat = (tp * 2.6) % 1, hit = tp <= 0 ? 0 : beat < 0.3 ? ease(beat / 0.3) : 1 - ease((beat - 0.3) / 0.6);
-    set(w, RA, mixv(0.6, -2.6, hit), 0, -0.3); w[ER] = mixv(1.8, 0.2, hit);
+    // Rising with you: upright, a slow roll and sway so he never looks frozen, legs trailing and drifting.
+    launch(w, 1, 0); w[TZ] += Math.sin(T * 1.3) * 0.08; w[TY] += Math.sin(T * 0.9) * 0.1;
+    w[RL] += Math.sin(T * 2.1) * 0.1; w[LL] += Math.sin(T * 2.1 + 1.3) * 0.12; w[KR] += 0.25 + Math.sin(T * 1.7) * 0.15; w[KL] += 0.45 + Math.sin(T * 1.7 + 1) * 0.2;
+    set(w, RA, 0.3, 0, -0.35); w[ER] = 1.4; // the free fist cocked and ready
+    if (brawl) { set(w, LA, -1.2, 0, 0.2); w[EL] = 1.7; } // guard up
+    else { const sh = Math.sin(T * 11) * 0.05 + Math.sin(T * 17) * 0.03; set(w, LA, -1.6 + sh, 0, 0.12); w[EL] = 0.5 + sh; } // the grip, shaking as you struggle
+    pound(w, tp, brawl);
     if (kind === 'carry') { // the catch: snatched out of the air and yanked in close, then he turns skyward
       const g = 1 - ramp(t, 0.12, 0.35); set(w, LA, -1.65, 0, 0.1, g); w[EL] = mixv(w[EL], 0.6, g); w[TX] = mixv(w[TX], 1.0, g);
       set(w, RL, 0.25, 0, 0.05, g); set(w, LL, 0.35, 0, -0.05, g); bend(w, 0.3, 0.5, w[ER], w[EL], g);
@@ -388,6 +394,48 @@ function VILTRUM_SKY(w, st, c) {
   if (stage === 'hang') { const k = ramp(t, 0, 0.4); set(w, RA, -0.4, 0, -0.9, k); set(w, LA, -0.4, 0, 0.9, k); w[H] += 0.6 * k; w[TX] += 0.25 * k; bend(w, 0.3, 0.5, 0.4, 0.4, k); w[PY] += Math.sin(T * 2) * 0.03; return; }
   if (stage === 'down' || stage === 'go') { diveDown(w, ramp(t, 0, 0.15)); return; }
   heroLand(w, 1 - ramp(t, 0.35, 1.1)); // land / end
+}
+
+// A brawl in the air: a run of different blows (hooks, a headbutt, a knee, an uppercut, a hammer fist), each with a
+// wind-up, a snap and a follow-through that settles back to the ready pose, so one flows into the next.
+// Each blow is [wind deltas, hit deltas]; brawl mode (both hands free) alternates hands.
+const BLOWS = [
+  [{ RA: [0.4, 0, -0.55], ER: 0.3, TY: -0.3 }, { RA: [-1.8, 0, 0.7], ER: -1.0, TY: 0.4, TX: 0.1 }], // hook
+  [{ RA: [0.3, 0, 0.1], ER: 0.5, TX: 0.15 }, { RA: [-2.6, 0, 0.45], ER: -0.3, TX: -0.2, H: -0.3 }], // uppercut
+  [{ H: -0.5, TX: -0.3, EL: 0.4 }, { H: 0.45, TX: 0.35, EL: 0.9 }], // headbutt, yanking you in by the grip
+  [{ RL: 0.35, KR: -0.2, TX: -0.1 }, { RL: -1.5, KR: 1.6, TX: 0.2, EL: 0.8 }], // knee to the gut
+  [{ RA: [0.4, 0, -0.55], ER: 0.3, TY: -0.3 }, { RA: [-1.8, 0, 0.7], ER: -1.0, TY: 0.4, TX: 0.1 }], // hook again
+  [{ RA: [-3.1, 0, 0.1], ER: -0.2, TX: -0.25, H: -0.2 }, { RA: [-1.3, 0, 0.45], ER: -1.3, TX: 0.35, H: 0.2 }], // hammer fist
+];
+const CHI = { RA, LA, RL, LL, H, TX, TY, ER, EL, KR, KL };
+const MIR = { RA: 'LA', LA: 'RA', ER: 'EL', EL: 'ER', RL: 'LL', LL: 'RL', KR: 'KL', KL: 'KR' };
+function addBlow(w, d, k, mirror) {
+  for (const key in d) {
+    const v = d[key], i = CHI[mirror ? MIR[key] || key : key], m = mirror ? -1 : 1;
+    if (Array.isArray(v)) { w[i] += v[0] * k; w[i + 1] += v[1] * k * m; w[i + 2] += v[2] * k * m; } else w[i] += v * k * (key === 'TY' ? m : 1);
+  }
+}
+function pound(w, tp, brawl) {
+  if (tp <= 0) return;
+  const x = tp * (brawl ? 1.8 : 1.6), i = Math.floor(x), f = x - i;
+  const wind = ease(f / 0.4) * (1 - ease((f - 0.4) / 0.15)), hit = ease((f - 0.4) / 0.15) * (1 - ease((f - 0.6) / 0.4));
+  const idx = brawl ? [0, 1, 0, 3, 5, 1][i % 6] : i % BLOWS.length, b = BLOWS[idx];
+  const mirror = brawl && (i & 1) === 1 && idx !== 3;
+  addBlow(w, b[0], wind, mirror); addBlow(w, b[1], hit, mirror);
+}
+// Hurling you away (down to his planet): both hands haul you back over his head, then a full-body throw.
+function THROW_TO(w, t, T) {
+  const up = ramp(t, 0, 0.35), go = ramp(t, 0.4, 0.55), after = ramp(t, 0.6, 1.2);
+  launch(w, 1, 0);
+  arms(w, mixv(mixv(-1.6, -PI + 0.15, up), -0.9, go), 0.15, 1, mixv(mixv(0.5, 1.4, up), 0.1, go));
+  w[TX] += -0.45 * up * (1 - go) + 0.7 * go * (1 - after * 0.6); w[H] -= 0.3 * up * (1 - go);
+  w[KR] += 0.9 * up * (1 - go); w[KL] += 0.9 * up * (1 - go); w[RL] += 0.4 * go; w[LL] += 0.6 * go; tremble(w, T, 0.02 * up * (1 - go));
+}
+// Zero gravity (st.space): everything drifts a little, limbs float loose, the body turns slowly in the void.
+function zeroG(w, T, k) {
+  w[TX] += Math.sin(T * 0.7) * 0.12 * k; w[TZ] += Math.sin(T * 0.53 + 1) * 0.1 * k; w[PY] += Math.sin(T * 0.9) * 0.08 * k;
+  w[KR] += (0.35 + Math.sin(T * 1.1) * 0.15) * k; w[KL] += (0.5 + Math.sin(T * 1.1 + 2) * 0.2) * k;
+  w[RL] += Math.sin(T * 0.8) * 0.15 * k; w[LL] += Math.sin(T * 0.8 + 1.5) * 0.15 * k; w[H + 2] += Math.sin(T * 0.6) * 0.06 * k;
 }
 
 // Coiling for a leap or a flying dive: a deep crouch, arms swept back, then a tremble of building power.
@@ -421,7 +469,8 @@ export function animateBoss(pm, st) {
   const T = (pm.anim && pm.anim.t) || st.age || 0;
   s.walk += (clamp((st.speed || 0) / 2, 0, 1) - s.walk) * Math.min(1, dt * 6);
   const c = { T, t: st.t || 0, kind: kind || '', stage: stage || '', walk: s.walk, spd: st.speed || 0, ph: (pm.anim && pm.anim.limb) || 0, fly: !!st.flying, phase: st.phase || 1, n: st.n || 0 };
-  if (!off) { try { fn(w, st, c); } catch (e) { if (!s.warned) { s.warned = true; console.warn('bossanims', e); } } }
+  s.zg = (s.zg || 0) + ((st.space && !off ? 1 : 0) - (s.zg || 0)) * Math.min(1, dt * 2);
+  if (!off) { try { fn(w, st, c); if (s.zg > 0.01) zeroG(w, T, s.zg); } catch (e) { if (!s.warned) { s.warned = true; console.warn('bossanims', e); } } }
   // Cross-fade whenever the move, stage, flying or calm state changes. Hits come in fast, everything else eases.
   const key = off ? 'off' : `${c.kind}:${c.stage}:${c.fly ? 1 : 0}:${st.calm ? 1 : 0}`;
   if (key !== s.key) {
