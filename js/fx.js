@@ -317,19 +317,19 @@ export class FX {
       w.mat.opacity = w.t > ff ? 0.95 * (1 - (w.t - ff) / Math.max(0.05, w.dur - ff)) : 0.95;
       if (!w.static) this.layoutWeb(w);
     }
-    const world = this.getWorld();
+    const world = this.getWorld(), pdt = dt * (this.worldScale ?? 1); // particles hang in the world's time (a speedster's Flash Time slows them)
     for (const sys of [this.glow, this.solid]) {
       const pos = sys.geo.attributes.position.array, col = sys.geo.attributes.color.array;
       let n = 0;
       const L = sys.list;
       let live = 0; // dead particles are compacted out in one pass instead of spliced one by one
       for (let i = 0; i < L.length; i++) {
-        const p = L[i]; p.life -= dt;
+        const p = L[i]; p.life -= pdt;
         if (p.life <= 0) continue;
         L[live++] = p;
-        const dr = Math.max(0, 1 - p.drag * dt);
-        p.vx *= dr; p.vz *= dr; p.vy = p.vy * dr - p.grav * dt;
-        p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+        const dr = Math.max(0, 1 - p.drag * pdt);
+        p.vx *= dr; p.vz *= dr; p.vy = p.vy * dr - p.grav * pdt;
+        p.x += p.vx * pdt; p.y += p.vy * pdt; p.z += p.vz * pdt;
         if (!p.glow && world && world.isSolid(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z))) { p.y = Math.floor(p.y) + 1.02; p.vy = 0; p.vx *= 0.4; p.vz *= 0.4; }
       }
       L.length = live;

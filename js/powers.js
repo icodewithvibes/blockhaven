@@ -28,6 +28,7 @@ import { HERO_AB, HERO_KITS, HERO_SHAPES, HERO_ORIENT, HERO_SPIN, HERO_BEAMS, HE
 import { Clones } from './clones.js';
 import { installCanon, CANON_FLY_POSE } from './canon.js';
 import { installSurfer, SurfStreak, flyBoard } from './surfkit.js';
+import { installSpeedster } from './speedkit.js';
 import { ANIME_AB, ANIME_KITS, ANIME_SHAPES, ANIME_ORIENT, ANIME_SPIN, ANIME_TOGGLE, ANIME_HOLD_POSE, ANIME_FLY_POSE, animeTrail, animeAura, installAnime } from './anime.js';
 
 export const KEYS = ['F', 'G', 'C', 'X'];
@@ -38,7 +39,7 @@ const A = {
   // Speedster
   speedForce: { name: 'Speed Force', type: 'toggle', cd: 0.3, icon: '⚡', desc: 'Run at super-speed: lightning trail, run up walls, across water.' },
   phase: { name: 'Phase', type: 'hold', cd: 0.5, icon: '≋', desc: 'Vibrate your molecules and walk straight through walls.' },
-  timeSlow: { name: 'Time Slow', type: 'timed', dur: 8, cd: 20, icon: '◷', desc: 'Move so fast the world crawls in slow motion.' },
+  timeSlow: { name: 'Time Slow', type: 'timed', dur: 8, cd: 20, icon: '◷', desc: 'Flash Time: the world crawls. Every hit you land is stored and they all land at once when time comes back.' },
   lightningThrow: { name: 'Lightning Throw', type: 'tap', cd: 2.5, icon: '↯', desc: 'Spin up a bolt of Speed Force lightning and hurl it.' },
   // Spider
   webSwing: { name: 'Web Swing', type: 'hold', cd: 0.2, icon: '🕸', desc: 'Hold to swing from a web line. Let go to fly off with your momentum.' },
@@ -619,7 +620,7 @@ export class Powers {
   applyToPlayer() {
     const p = this.ctx.player(), k = this.id;
     p.runSpeed = null; p.flySpeed = null; p.waterWalk = false; p.canFly = false; p.autoStep = false; p.noFall = false; p.glide = false; p.swimBoost = false; p.climb = false;
-    if (this.isOn('speedForce')) { p.runSpeed = [10, 34]; p.waterWalk = true; p.autoStep = true; p.noFall = true; }
+    if (this.isOn('speedForce')) { p.runSpeed = [10, 34]; p.waterWalk = true; p.autoStep = true; p.noFall = true; p.climb = true; } // climb: run up walls (speedkit.js sets the speed)
     if (this.isOn('hellRide')) { p.runSpeed = [12, 22]; p.waterWalk = true; p.autoStep = true; p.noFall = true; }
     if (this.isOn('iceSlide')) { p.runSpeed = [8, 13]; p.noFall = true; }
     const flyAb = ['flight', 'windRide', 'jetFlight', 'hammerFlight', 'flameOn', 'binaryFlight', 'levitate', 'lanternFlight', 'surfBoard'].find(a => this.isOn(a));
@@ -822,6 +823,7 @@ export class Powers {
   update(dt, input) {
     const c = this.ctx, p = c.player();
     this.input = input;
+    this.speedTick(dt);
     for (let i = 0; i < 4; i++) {
       const was = this.cds[i];
       this.cds[i] = Math.max(0, this.cds[i] - dt);
@@ -1108,7 +1110,7 @@ export class Powers {
         else playSound('sand', 'dig');
         c.shake(0.2); break;
       case 'wallCrawl': c.toast('Wall crawl: ON — walk into a wall to climb'); playTone(600, 0.08, 'triangle', 0.05); break;
-      case 'timeSlow': c.timeScale(0.25); this.vis('shell', [q.x, q.y + 1, q.z, col, 25, 0.8, 0.2]); playTone(200, 0.8, 'sine', 0.1); playTone(100, 1.2, 'sine', 0.08); c.toast('Time slows to a crawl...'); c.overlay('timeslow', true); break;
+      case 'timeSlow': this.flashTimeOn(); break; // speedkit.js
       case 'xray': case 'detective': this.xrayScan(name === 'detective'); c.overlay(name, true); playTone(1200, 0.2, 'sine', 0.05); break;
       case 'rage': c.setModelScale(1.3); this.vis('shell', [q.x, q.y + 1, q.z, [0.4, 1, 0.3], 5, 0.4, 0.4]); this.vis('ring', [q.x, q.y + 0.1, q.z, [0.4, 1, 0.3], 7, 0.5]); c.shake(0.6); playTone(70, 0.8, 'sawtooth', 0.18); c.toast('HULK SMASH!'); break;
       case 'berserker': this.vis('burst', [q.x, q.y + 1, q.z, [1, 0.2, 0.15], 30, 4, { grav: 2 }]); playTone(110, 0.4, 'sawtooth', 0.12); c.toast('Berserker rage!'); break;
@@ -1134,7 +1136,7 @@ export class Powers {
       case 'speedForce': c.toast('Speed Force: off'); break;
       case 'flight': case 'windRide': case 'jetFlight': case 'hammerFlight': case 'binaryFlight': case 'levitate': case 'lanternFlight': case 'flameOn': case 'surfBoard': p.flying = false; break;
       case 'pantherStealth': this.stealthCrit = false; break;
-      case 'timeSlow': c.timeScale(1); c.overlay('timeslow', false); playTone(400, 0.4, 'sine', 0.06); break;
+      case 'timeSlow': this.flashTimeOff(); break;
       case 'xray': case 'detective': this.clearXray(); c.overlay(name, false); break;
       case 'rage': c.setModelScale(1); break;
       case 'thunderstorm': c.overlay('storm', false); break;
@@ -2059,5 +2061,6 @@ installAnime(Powers.prototype, { breakSphere, SOFT, CRACK, OPQ_SAFE, playTone, p
 // Canon techniques for every form, Haki, Luffy's rubber limbs, the Viltrumites and the Kryptonian upgrades (js/canon.js).
 installCanon(Powers.prototype, { breakSphere, SOFT, CRACK, OPQ_SAFE, KITS });
 installSurfer(Powers.prototype, { breakSphere, SOFT });
+installSpeedster(Powers.prototype);
 
 installHeroes(Powers);

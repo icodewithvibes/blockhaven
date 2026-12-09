@@ -2144,7 +2144,7 @@ function updateSky(dt = 0) {
   mats.shared.uUnder.value = under ? 1 : 0;
   scene.background.copy(fogCol); scene.fog.color.copy(fogCol); mats.shared.uFogColor.value.copy(fogCol);
   mats.shared.uDay.value = day;
-  skyT += dt;
+  skyT += dt * (G.timeScale || 1); // clouds and water drift on the world's clock
   skyTop.copy(topNight).lerp(topDay, day).lerp(topDusk, dusk * 0.8); if (alt > 0) skyTop.multiplyScalar(1 - alt);
   if (s > -0.05) sunCol.copy(sunWarm).lerp(sunDusk, Math.min(1, dusk * 2)); else sunCol.copy(moonCol);
   sunDirV.set(Math.cos(a), Math.sin(a), 0.25).normalize();
@@ -2401,7 +2401,7 @@ function frame(now, bg) {
 
   checkSize(); pad.update(dt); tc.update(dt); emotes.update(dt, G.player && (G.player.speed > 0.6 || !!G.player.flying && G.player.vel.lengthSq() > 1));
   if (G.state === 'playing' || G.state === 'dead') {
-    G.time = (G.time + dt / 900) % 1;
+    G.time = (G.time + dt * (G.timeScale || 1) / 900) % 1;
     const active = G.state === 'playing' && (document.pointerLockElement === canvas || G.testInput || pad.active || tc.active);
     const input = arena.filterInput(active && !combat.helpless() && !cutscene.active ? (G.testKeys || withPad(readInput())) : { fwd: 0, strafe: 0, jump: false, sneak: false, sprint: false });
     arena.update(dt);
@@ -2431,10 +2431,10 @@ function frame(now, bg) {
     updateRemotes(dt); friends.update(dt); minimap.update(dt);
     const dts = dt * (G.timeScale || 1) * combat.scale; // hit-stop and perfect-dodge slow motion slow the world, not you
     mobs.update(dts, camera.position); xenos.update(dts); pgun.lateUpdate(dts);
-    agents.update(dt);
-    bosses.update(dts); rift.update(dt); impact.update(dt); viltrumSky.update(dt);
+    agents.update(dts);
+    bosses.update(dts); rift.update(dt); impact.update(dts); viltrumSky.update(dt);
     watchers.update(dt, camera, dayAmount() < 0.2 && G.state === 'playing' && G.dim === 'earth');
-    nightLife.update(dt, camera, dayAmount(), G.state === 'playing' && G.dim === 'earth' && !G.player.headInWater);
+    nightLife.update(dts, camera, dayAmount(), G.state === 'playing' && G.dim === 'earth' && !G.player.headInWater);
     soundscape.update(dt);
     if (G.state === 'playing') { renderAbilities(dt); renderBossBar(); updateBiome(dt); }
     updateLead(dt);
@@ -2466,11 +2466,12 @@ function frame(now, bg) {
     if (fpBoard.visible) { b.updateWorldMatrix(true, false); fpBoard.matrix.copy(b.matrixWorld); fpBoard.matrixWorldNeedsUpdate = true; } }
   afterImages.update(dt, camera);
   thudT -= dt;
-  fx.update(dt * combat.scale); debris.update(dt * combat.scale);
+  fx.worldScale = G.timeScale || 1; // Flash Time: particles and debris crawl with the world
+  fx.update(dt * combat.scale); debris.update(dt * combat.scale * (G.timeScale || 1));
   powerCtx.remoteBeams.update(dt, camera.position);
   flash.style.opacity = Math.min(0.85, fx.flash);
   G.wantSwing = false;
-  updateParticles(dt);
+  updateParticles(dt * (G.timeScale || 1));
 
   // Shake: a smooth rumble (layered sine waves), not random per-frame jumps that read as glitching; softer in
   // first person. Adds to the dodge camera roll instead of overwriting it.

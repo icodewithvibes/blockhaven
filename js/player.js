@@ -127,7 +127,7 @@ export class Player {
       } else {
         v.y -= 28 * (this.gravMul ?? 1) * dt; if (v.y < -55) v.y = -55;
         if (input.jump && this.onGround) { v.y = 8.6 * Math.sqrt(Math.max(0.5, this.sizeMul)); this.onGround = false; }
-        if (this.onWall) { v.y = input.jump || input.fwd > 0 ? 5 : input.sneak ? -3 : 0; }
+        if (this.onWall) { v.y = input.jump || input.fwd > 0 ? (this.climbV || 5) : input.sneak ? -3 : 0; }
         // Ladders: forward or jump climbs, sneak holds on, otherwise slide down slowly.
         else if (this.onLadder) { v.y = input.jump || input.fwd > 0 ? 3.4 : input.sneak ? 0 : Math.max(v.y, -2.4); }
         if (this.glide && !this.onGround && input.jump && v.y < 0) { v.y = Math.max(v.y, -2.2); v.x += fx * 9 * dt; v.z += fz * 9 * dt; const hs = Math.hypot(v.x, v.z); if (hs > 14) { v.x *= 14 / hs; v.z *= 14 / hs; } }
