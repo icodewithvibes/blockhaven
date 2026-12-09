@@ -122,7 +122,7 @@ export function installSurfer(proto, { breakSphere, SOFT }) {
   // A silver lance that runs through everything in its line, then leaps from the first foe it hit to the ones
   // near it. On the board he throws it with both hands.
   proto.cosmicBlast = function () {
-    const c = this.ctx, p = c.player(), a = this.aim(90), o = c.eye(), riding = this.isOn('surfBoard') && p.flying;
+    const c = this.ctx, p = c.player(), a = this.aim(130), o = c.eye(), riding = this.isOn('surfBoard') && p.flying;
     const end = a.hit ? a.point : o.clone().addScaledVector(c.dir(), a.dist);
     const hands = riding ? [c.handPos(), c.handPos().addScaledVector(V3(Math.cos(p.yaw), 0, -Math.sin(p.yaw)), 0.7)] : [c.handPos()];
     for (const h of hands) {
@@ -135,22 +135,30 @@ export function installSurfer(proto, { breakSphere, SOFT }) {
     const hit = new Set();
     for (let s = 1; s < L; s += 1.2) {
       const q = o.clone().addScaledVector(d, s);
-      for (const m of c.mobsNear(q.x, q.y - 0.8, q.z, 1.6)) if (!hit.has(m) && !(m.info && m.info.npc)) { hit.add(m); c.hitMob(m, riding ? 11 : 9, 9, [o.x, o.y, o.z]); }
+      for (const m of c.mobsNear(q.x, q.y - 0.8, q.z, 1.6)) if (!hit.has(m) && !(m.info && m.info.npc)) { hit.add(m); c.hitMob(m, riding ? 17 : 14, 11, [o.x, o.y, o.z]); }
     }
+    // The Power Cosmic wound round the lance: two counter-turning spirals of light streaming out along it.
+    { const h0 = hands[0], D = end.clone().sub(h0), LL = D.length(), dn = D.clone().normalize(), u = Math.abs(dn.y) > 0.9 ? V3(1, 0, 0) : V3(0, 1, 0);
+      const e1 = u.clone().cross(dn).normalize(), e2 = dn.clone().cross(e1);
+      for (let s = 0.5; s < Math.min(LL, 60); s += 0.45) for (let w = 0; w < 2; w++) {
+        const an = s * 1.6 + w * Math.PI, rr = 0.28 + 0.1 * Math.sin(s * 0.7), q = h0.clone().addScaledVector(dn, s).addScaledVector(e1, Math.cos(an) * rr).addScaledVector(e2, Math.sin(an) * rr);
+        c.fx.emit({ x: q.x, y: q.y, z: q.z, vx: dn.x * 6 + e1.x * Math.cos(an) * 1.5, vy: dn.y * 6 + Math.sin(an) * 1.5, vz: dn.z * 6 + e1.z * Math.cos(an) * 1.5, life: 0.22 + Math.random() * 0.18, color: w ? WHITE : SILVER, grav: 0, drag: 2, glow: true });
+      }
+      for (const h of hands) for (let i = 0; i < 10; i++) c.fx.emit({ x: h.x, y: h.y, z: h.z, vx: rnd(4), vy: rnd(4), vz: rnd(4), life: 0.2, color: WHITE, grav: 0, drag: 5, glow: true }); }
     this.vis('burst', [end.x, end.y, end.z, [WHITE, SILVER], 18, 4, { grav: 0, drag: 2, life: 0.4 }]);
     if (a.hit) breakSphere(c, end.x, end.y, end.z, 0.9, plants);
     // The arc: from the first foe hit to up to three more close by.
     const first = [...hit][0];
     if (first) {
       let from = first; const chained = new Set(hit);
-      for (let n = 0; n < 3; n++) {
+      for (let n = 0; n < 5; n++) {
         const near = c.mobsNear(from.pos.x, from.pos.y + 1, from.pos.z, 9).filter(m => !chained.has(m) && !(m.info && m.info.npc) && m.deadT < 0);
         if (!near.length) break;
         const m = near[0], A = V3(from.pos.x, from.pos.y + (from.h || 1.6) * 0.6, from.pos.z), Bp = V3(m.pos.x, m.pos.y + (m.h || 1.6) * 0.6, m.pos.z);
         chained.add(m);
         c.fx.after(0.06 * (n + 1), () => {
           this.vis('bolt', [A.x, A.y, A.z, Bp.x, Bp.y, Bp.z, WHITE, 0.25, 0.5, 1, 0.06]);
-          if (m.deadT < 0) { c.hitMob(m, 6, 5, [A.x, A.y, A.z]); c.statusMob(m, 'stun', 0.6); }
+          if (m.deadT < 0) { c.hitMob(m, 9, 6, [A.x, A.y, A.z]); c.statusMob(m, 'stun', 0.6); }
           this.vis('burst', [Bp.x, Bp.y, Bp.z, [WHITE, SILVER], 12, 3, { grav: 0, life: 0.3 }]);
           playTone(2200 - n * 250, 0.07, 'sine', 0.04);
         });
@@ -185,16 +193,17 @@ export function installSurfer(proto, { breakSphere, SOFT }) {
   // after he's gone, and a sonic boom where he stops.
   proto.surfRam = function () {
     const c = this.ctx, p = c.player(), d = c.dir();
-    this.ramDir = d.clone().normalize(); this.ramT = 0.45; this.ramHit = new Set(); this.ramBreak = 0; this.ramPath = [];
+    this.ramDir = d.clone().normalize(); this.ramT = 0.5; this.ramRing = 0; this.ramHit = new Set(); this.ramBreak = 0; this.ramPath = [];
     c.fovKick(18); c.shake(0.3); this.vis('ring', [p.pos.x, p.pos.y + 0.5, p.pos.z, SILVER, 3, 0.3]); this.vis('ring', [p.pos.x, p.pos.y + 0.5, p.pos.z, WHITE, 1.6, 0.2]);
     playTone(220, 0.45, 'sawtooth', 0.07); playTone(1320, 0.3, 'sine', 0.04);
   };
   proto.ramTick = function (dt) {
     const c = this.ctx, p = c.player(), d = this.ramDir; this.ramT -= dt;
-    p.vel.copy(d).multiplyScalar(66);
+    p.vel.copy(d).multiplyScalar(100);
+    if ((this.ramRing -= dt) <= 0) { this.ramRing = 0.06; this.vis('ring', [p.pos.x - d.x, p.pos.y + 0.8 - d.y, p.pos.z - d.z, SILVER, 1.6, 0.18]); }
     if (this.ramPath) this.ramPath.push(p.pos.clone());
     for (const m of c.mobsNear(p.pos.x, p.pos.y + 0.8, p.pos.z, 2.6)) if (!this.ramHit.has(m)) {
-      this.ramHit.add(m); c.hitMob(m, 14, 26, [p.pos.x - d.x, p.pos.y, p.pos.z - d.z]); c.statusMob(m, 'stun', 1.5);
+      this.ramHit.add(m); c.hitMob(m, 20, 30, [p.pos.x - d.x, p.pos.y, p.pos.z - d.z]); c.statusMob(m, 'stun', 1.5);
       this.vis('burst', [m.pos.x, m.pos.y + 1, m.pos.z, [WHITE, SILVER], 24, 6, { grav: 0, life: 0.4 }]); c.shake(0.35);
     }
     this.ramBreak -= dt; if (this.ramBreak <= 0) { this.ramBreak = 0.07; breakSphere(c, p.pos.x + d.x * 1.5, p.pos.y + 0.8 + d.y * 1.5, p.pos.z + d.z * 1.5, 1.5, plants); }
@@ -204,7 +213,7 @@ export function installSurfer(proto, { breakSphere, SOFT }) {
       const q = p.pos;
       this.vis('boom', [q.x, q.y + 0.8, q.z, d.x, d.y, d.z]);
       this.vis('shell', [q.x, q.y + 0.8, q.z, WHITE, 5, 0.35, 0.3]);
-      this.aoe(q.x, q.y + 0.8, q.z, 5, 8, 18, 'stun', 1);
+      this.aoe(q.x, q.y + 0.8, q.z, 6, 12, 20, 'stun', 1.2);
       c.shake(0.5); c.fovKick(10);
       // The wake: the line he cut stays sharp for a second and a half.
       const path = this.ramPath || [], cut = new Set(this.ramHit); this.ramPath = null;
@@ -231,14 +240,15 @@ export function installSurfer(proto, { breakSphere, SOFT }) {
     this.vis('shell', [q.x, q.y + 1, q.z, SILVER, 5, 0.5, 0.45]);
     this.vis('beam', [q.x, q.y + 2, q.z, q.x, q.y + 60, q.z, WHITE, 0.35, 0.7]);
     playTone(90, 1.2, 'sine', 0.12); playTone(1800, 0.6, 'sine', 0.04); playTone(2700, 0.9, 'sine', 0.02);
-    const ms = c.mobsNear(q.x, q.y + 1, q.z, 24).filter(m => !(m.info && m.info.npc)).slice(0, 12);
+    const ms = c.mobsNear(q.x, q.y + 1, q.z, 32).filter(m => !(m.info && m.info.npc)).slice(0, 16);
     ms.forEach((m, i) => c.fx.after(0.45 + i * 0.08, () => {
       if (m.deadT >= 0) return;
       const t = V3(m.pos.x, m.pos.y + (m.h || 1.6) * 0.5, m.pos.z);
       this.vis('bolt', [t.x + rnd(2), t.y + 34, t.z + rnd(2), t.x, t.y, t.z, WHITE, 0.3, 0.8, 2, 0.12]);
       this.vis('beam', [t.x, t.y + 30, t.z, t.x, t.y, t.z, SILVER, 0.22, 0.35]);
       this.vis('burst', [t.x, t.y, t.z, [WHITE, SILVER], 36, 7, { grav: 0, life: 0.5 }]); this.vis('ring', [t.x, m.pos.y + 0.1, t.z, SILVER, 3, 0.35]);
-      c.hitMob(m, 14, 4, [t.x, t.y + 2, t.z]); c.statusMob(m, 'stun', 2.2); playTone(600 + i * 70, 0.12, 'sine', 0.05);
+      c.hitMob(m, 20, 4, [t.x, t.y + 2, t.z]);
+      for (let j = 0; j < 14; j++) { const an = j / 14 * Math.PI * 2; c.fx.emit({ x: t.x, y: m.pos.y + 0.1, z: t.z, vx: Math.cos(an) * 7, vy: 0.4, vz: Math.sin(an) * 7, life: 0.4, color: j % 2 ? WHITE : SILVER, grav: 0, drag: 3, glow: true }); } c.statusMob(m, 'stun', 2.2); playTone(600 + i * 70, 0.12, 'sine', 0.05);
       // Living silver: a shimmering shell holds it still while sparks crawl over it...
       let st = 0;
       c.fx.anim(dt => {
@@ -253,14 +263,14 @@ export function installSurfer(proto, { breakSphere, SOFT }) {
         const x = m.pos.x, y = y0 + hh * 0.5, z = m.pos.z;
         this.vis('burst', [x, y, z, [WHITE, SILVER, [0.6, 0.68, 0.8]], 60, 9, { grav: 9, drag: 0.5, life: 0.9, glow: false }]);
         this.vis('ring', [x, y, z, WHITE, 3.5, 0.3]);
-        if (m.deadT < 0) c.hitMob(m, 10, 14, [x, y - 1, z]);
+        if (m.deadT < 0) c.hitMob(m, 14, 14, [x, y - 1, z]);
         this.aoe(x, y, z, 3, 5, 8);
         playTone(2600, 0.1, 'square', 0.03); playTone(1300, 0.25, 'triangle', 0.05);
         return false;
       });
     }));
     if (!ms.length) for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2, x = q.x + Math.cos(a) * 8, z = q.z + Math.sin(a) * 8; c.fx.after(0.45 + i * 0.06, () => this.vis('bolt', [x, q.y + 34, z, x, q.y, z, WHITE, 0.3, 0.8, 2, 0.12])); }
-    c.fx.after(0.45, () => { c.fx.flash = 0.6; c.shake(0.6); c.fovKick(8); this.vis('ring', [q.x, q.y + 0.2, q.z, WHITE, 16, 0.6]); });
+    c.fx.after(0.45, () => { c.fx.flash = 0.35; c.shake(0.6); c.fovKick(8); this.vis('ring', [q.x, q.y + 0.2, q.z, WHITE, 16, 0.6]); });
     this.castT = 0.9;
   };
 }

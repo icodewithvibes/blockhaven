@@ -623,7 +623,7 @@ export class Powers {
     if (this.isOn('hellRide')) { p.runSpeed = [12, 22]; p.waterWalk = true; p.autoStep = true; p.noFall = true; }
     if (this.isOn('iceSlide')) { p.runSpeed = [8, 13]; p.noFall = true; }
     const flyAb = ['flight', 'windRide', 'jetFlight', 'hammerFlight', 'flameOn', 'binaryFlight', 'levitate', 'lanternFlight', 'surfBoard'].find(a => this.isOn(a));
-    if (flyAb) { p.canFly = true; p.noFall = true; p.flySpeed = flyAb === 'levitate' ? [8, 16] : flyAb === 'surfBoard' ? [20, 60] : flyAb === 'flight' && k === 'kryptonian' ? [16, 48] : flyAb === 'windRide' ? [15, 40] : [14, 34]; }
+    if (flyAb) { p.canFly = true; p.noFall = true; p.flySpeed = flyAb === 'levitate' ? [8, 16] : flyAb === 'surfBoard' ? [30, 85] : flyAb === 'flight' && k === 'kryptonian' ? [16, 48] : flyAb === 'windRide' ? [15, 40] : [14, 34]; }
     if (k === 'surfer') p.noFall = true;
     if (['kryptonian', 'amazon', 'armor', 'hulk', 'thunder', 'storm', 'pyro', 'cosmic', 'lantern', 'panther', 'spider', 'claws', 'mystic'].includes(k)) p.noFall = true;
     if (k === 'captain') p.runSpeed = this.isOn('speedForce') ? p.runSpeed : [5, 8];
