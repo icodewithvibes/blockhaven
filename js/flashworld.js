@@ -117,8 +117,26 @@ function wtree(put, x, z, k, y0 = G) { // a tree in world coordinates
   for (let dy = t - 2; dy <= t + 1; dy++) for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++)
     if (Math.abs(dx) + Math.abs(dz) + Math.max(0, dy - t) * 2 <= 3 && !(dx === 0 && dz === 0 && dy <= t)) put(x + dx, y0 + dy, z + dz, B.LEAVES);
 }
+// Voxel props (street furniture, fire escapes, sills, cornices...: models/flash_voxprops_blender.py, drawn by
+// flashprops.js). pr() records one while centralProps() walks the map; while chunks are built it does nothing.
+// (fx, fz): the way the model's street side faces.
+let PR = null;
+const pr = (name, x, y, z, fx = 0, fz = 1) => { if (PR) PR.push([name, x, y, z, Math.atan2(fx, fz)]); };
+export function centralProps(world) {
+  PR = []; const s = world.seed, nop = () => {};
+  for (let i = Math.floor(CITY.x0 / 48) - 1; i <= Math.ceil(CITY.x1 / 48) + 1; i++)
+    for (let j = Math.floor(CITY.z0 / 48) - 1; j <= Math.ceil(CITY.z1 / 48) + 1; j++) lot(nop, i, j, i * 48, j * 48, s);
+  const out = PR; PR = null; return out;
+}
 const box = (put, x0, y0, z0, x1, y1, z1, id) => { for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) put(x, y, z, id); };
-function lamp(put, x, z, y0 = G) { for (let y = 1; y <= 4; y++) put(x, y0 + y, z, B.FENCE); put(x, y0 + 5, z, B.LANTERN); }
+function lamp(put, x, z, y0 = G) { put(x, y0 + 1, z, B.CC_PROP); pr('lamp_park', x + 0.5, y0 + 1, z + 0.5); } // an iron lantern post
+// A street tree: a short trunk and a round crown, in an iron grate on the sidewalk.
+function streetTree(put, x, z, k) {
+  const t = 3 + (k > 0.5 ? 1 : 0); put(x, G, z, B.DIRT); pr('treegrate', x + 0.5, G + 1, z + 0.5);
+  for (let y = 1; y <= t; y++) put(x, G + y, z, B.LOG);
+  for (let dy = -1; dy <= 3; dy++) for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++)
+    if (Math.hypot(dx, dz, (dy - 1) * 1.25) <= 2.45 && !(dx === 0 && dz === 0 && dy <= 0)) put(x + dx, G + t + dy, z + dz, B.LEAVES);
+}
 
 // ---------------------------------------------------------------------------------------------------------
 // One lot of the grid.
@@ -156,29 +174,25 @@ function streetDetails(put, cx, cz, i, j, s, suburb) {
   const sides = [[0, -1], [0, 1], [-1, 0], [1, 0]];
   for (const [sx, sz] of sides) {
     for (let t = -16; t <= 16; t++) {
-      const x = sx ? cx + sx * 19 : cx + t, z = sz ? cz + sz * 19 : cz + t, h = hash3(x, 77, z, s);
-      if (t % 12 === 0) lamp2(put, x, z, sx, sz);
-      else if (!suburb && (t + 6) % 12 === 0) { put(x, G, z, B.DIRT); wtree(put, x, z, 0.1, G); }
-      else if (t === 3 && h < 0.5) put(x, G + 1, z, B.WOOL_RED);                        // a hydrant
-      else if (!suburb && t === -3 && h < 0.6) { put(x, G + 1, z, B.WOOL_GREEN); }       // a bin
-      else if (!suburb && t === 8 && h < 0.4) { put(x, G + 1, z, B.WOOL_BLUE); put(x, G + 2, z, B.LAB_SCREEN); } // a newspaper box
-      else if (suburb && t === 4) put(x, G + 1, z, B.FENCE), put(x, G + 2, z, B.WOOL_WHITE); // mailbox
+      const x = sx ? cx + sx * 19 : cx + t, z = sz ? cz + sz * 19 : cz + t, h = hash3(x, 77, z, s), X = x + 0.5, Z = z + 0.5;
+      const solid = () => put(x, G + 1, z, B.CC_PROP);
+      if (t % 12 === 0) { solid(); pr(suburb ? 'lamp_sub' : 'lamp', X, G + 1, Z, sx, sz); }
+      else if (!suburb && (t + 6) % 12 === 0) streetTree(put, x, z, h);
+      else if (t === 3 && h < 0.5) { solid(); pr('hydrant', X, G + 1, Z, sx, sz); }
+      else if (!suburb && t === -3 && h < 0.6) { solid(); pr('bin', X, G + 1, Z, sx, sz); }
+      else if (!suburb && t === 8 && h < 0.45) { solid(); pr(h < 0.15 ? 'newsbox_red' : 'newsbox', X, G + 1, Z, sx, sz); }
+      else if (!suburb && t === -9 && h < 0.5) pr('bench', X, G + 1, Z, -sx, -sz);
+      else if (!suburb && (t === -14 || t === 10 || t === 14) && h > 0.35) pr('meter', X, G + 1, Z, sx, sz);
+      else if (suburb && t === 4) { solid(); pr('mailbox', X, G + 1, Z, sx, sz); }
+      if (t === 15) pr('drain', sx ? cx + sx * 20 + 0.5 : X, G + 1, sz ? cz + sz * 20 + 0.5 : Z, sx, sz); // at the kerb
     }
   }
-  if (!suburb) { // traffic lights on two corners, and a bus shelter on every third block
-    for (const [dx, dz] of [[-19, -19], [19, 19]]) {
-      const x = cx + dx, z = cz + dz;
-      for (let y = 1; y <= 5; y++) put(x, G + y, z, B.FENCE);
-      put(x, G + 6, z, B.WOOL_BLACK); put(x + Math.sign(dx), G + 6, z, B.FENCE); put(x + 2 * Math.sign(dx), G + 6, z, B.WOOL_BLACK); put(x + 2 * Math.sign(dx), G + 5, z, B.GLOW);
-    }
-    if (((i * 7 + j * 3) % 3 + 3) % 3 === 0) { const z = cz + 18, x0 = cx + 5;
-      for (let x = x0; x <= x0 + 4; x++) { put(x, G + 4, z, B.STAR_STEEL); put(x, G + 4, z - 0, B.STAR_STEEL); put(x, G + 1, z, x === x0 + 2 ? B.PLANKS : 0); }
-      for (let y = 1; y <= 3; y++) { put(x0, G + y, z, B.GLASS); put(x0 + 4, G + y, z, B.GLASS); }
-      put(x0 + 4, G + 3, z, B.LAB_SCREEN); }
+  if (hash3(i, 78, j, s) < 0.6) pr('manhole', cx + 9.5, G + 1, cz + 24.5);
+  if (!suburb) { // traffic signals on two corners, their arms out over the road; a bus shelter on every third block
+    for (const [dx, dz, fx, fz] of [[-19, -19, -1, 0], [19, 19, 0, 1]]) { const x = cx + dx, z = cz + dz; put(x, G + 1, z, B.CC_PROP); pr('signal', x + 0.5, G + 1, z + 0.5, fx, fz); }
+    if (((i * 7 + j * 3) % 3 + 3) % 3 === 0) pr('shelter', cx + 7.5, G + 1, cz + 18.5, 0, 1);
   }
 }
-function lamp2(put, x, z, sx, sz) { for (let y = 1; y <= 5; y++) put(x, G + y, z, B.FENCE); put(x + sx, G + 6, z + sz, B.FENCE); put(x, G + 6, z, B.FENCE); put(x + sx, G + 5, z + sz, B.LANTERN); }
-
 // ---- A city block: a service alley down the middle, and a row of buildings either side of it, each one its own
 // kind (brick walk-up with a shop, concrete offices, a low shop, a parking deck), facing its street.
 function cityBlock(put, cx, cz, i, j, s) {
@@ -195,58 +209,92 @@ function cityBlock(put, cx, cz, i, j, s) {
     }
   }
   // the alley: dumpsters, bags, crates, a steam vent, a lamp over a back door
-  for (const [dx, id] of [[-12, B.WOOL_GREEN], [-11, B.WOOL_GREEN], [5, B.WOOL_BLUE], [6, B.WOOL_BLUE]]) put(cx + dx, G + 1, cz - 2, id);
+  for (const dx of [-11, 6]) { put(cx + dx - 1, G + 1, cz - 2, B.CC_PROP); put(cx + dx, G + 1, cz - 2, B.CC_PROP); pr('dumpster', cx + dx, G + 1, cz - 1.5, 0, 1); }
   for (const dx of [-6, 10, 14]) if (hash3(cx + dx, 9, cz, s) < 0.7) put(cx + dx, G + 1, cz + 2, B.WOOL_BLACK);
   put(cx + 1, G + 1, cz + 2, B.PLANKS); put(cx + 1, G + 2, cz + 2, B.PLANKS); put(cx + 2, G + 1, cz + 2, B.CHEST);
   put(cx - 2, G, cz, B.COBBLE); put(cx - 2, G + 4, cz - 3 + 0, B.LANTERN);
 }
 function building(put, x0, z0, x1, z1, side, kind, k, s) {
   const front = side < 0 ? z0 : z1, back = side < 0 ? z1 : z0, fd = side; // fd: the street is +side z
+  const fz = fd > 0 ? front + 1 : front, bz = fd > 0 ? back : back + 1;   // the planes of the front and back walls
   const floors = kind === 'walkup' ? 4 + Math.floor(k * 4) : kind === 'office' ? 6 + Math.floor(k * 6) : kind === 'shop' ? 2 : 3;
   const top = G + floors * 4, brickCol = [B.CITY_BRICK, B.BRICK, B.TERRA_BROWN, B.TERRA_WHITE][Math.floor(k * 4)];
   if (kind === 'deck') { // a parking deck: open floors on columns, a ramp line, cars are added by flash.js
     for (let f = 1; f <= 3; f++) { const y = G + f * 4; box(put, x0, y, z0, x1, y, z1, B.CONCRETE); for (let x = x0; x <= x1; x++) { put(x, y + 1, front, B.CONCRETE); put(x, y + 1, back, B.CONCRETE); } }
     for (let x = x0; x <= x1; x += 4) for (const z of [z0, z1]) for (let y = G + 1; y <= G + 12; y++) put(x, y, z, B.CONCRETE);
-    for (let f = 0; f <= 3; f++) for (let x = x0 + 1; x < x1; x += 3) put(x, G + f * 4 + (f ? 0 : 0), (z0 + z1) >> 1, B.SNOW_BLOCK);
+    for (let f = 0; f <= 3; f++) for (let x = x0 + 1; x < x1; x += 3) put(x, G + f * 4, (z0 + z1) >> 1, B.SNOW_BLOCK);
     return;
   }
-  for (let y = G + 1; y <= top; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
-    const ex = x === x0 || x === x1, ez = z === z0 || z === z1, fl = (y - G) % 4 === 0;
-    if (!ex && !ez) { if (fl && y < top) put(x, y, z, B.CONCRETE); continue; }
-    const f = (y - G - 1) % 4, ground = y <= G + 4, corner = ex && ez, onFront = z === front;
-    let id;
-    if (kind === 'office') {
-      id = corner || fl ? B.CONCRETE : (f === 1 || f === 2) ? (hash3(x, y >> 2, z, s) < 0.3 ? B.OFFICE_LIT : B.OFFICE_GLASS) : B.CONCRETE;
-      if (ground && onFront) id = corner ? B.CONCRETE : f === 3 ? B.STAR_STEEL : B.GLASS;
-    } else {
-      id = brickCol;
-      if (!corner && !fl && (f === 1 || f === 2) && ((ex ? z : x) % 3 !== 0)) id = hash3(x * 3, y >> 2, z, s) < 0.25 ? B.OFFICE_LIT : B.WINDOW;
-      if (ground && onFront && !corner) id = f === 3 ? B.WOOL_BLACK : (x % 4 === 0 ? brickCol : B.GLASS); // the shopfront and its sign band
+  // tall offices step back for their top three floors (a wedding-cake crown)
+  const step = kind === 'office' && floors >= 9 && x1 - x0 >= 9, setTop = step ? G + (floors - 3) * 4 : top;
+  const shell = (xa, za, xb, zb, ya, yb) => {
+    const fr = fd > 0 ? zb : za, bk = fd > 0 ? za : zb;
+    for (let y = ya; y <= yb; y++) for (let z = za; z <= zb; z++) for (let x = xa; x <= xb; x++) {
+      const ex = x === xa || x === xb, ez = z === za || z === zb, fl = (y - G) % 4 === 0;
+      if (!ex && !ez) { if (fl && y < yb) put(x, y, z, B.CONCRETE); continue; }
+      const f = (y - G - 1) % 4, ground = y <= G + 4, corner = ex && ez, onFront = z === fr;
+      let id;
+      if (kind === 'office') {
+        id = corner || fl ? B.CONCRETE : (f === 1 || f === 2) ? (hash3(x, y >> 2, z, s) < 0.3 ? B.OFFICE_LIT : B.OFFICE_GLASS) : B.CONCRETE;
+        if (!corner && !fl && (ex ? z : x) % 4 === 0) id = B.STAR_STEEL;                        // mullion fins
+        if (ground && onFront) id = corner ? B.CONCRETE : f === 3 ? B.STAR_STEEL : B.GLASS;
+      } else {
+        id = brickCol;
+        const win = !corner && !fl && (f === 1 || f === 2) && ((ex ? z : x) % 3 !== 0);
+        if (win) id = hash3(x * 3, y >> 2, z, s) < 0.25 ? B.OFFICE_LIT : B.WINDOW;
+        if (y === G + 1 && !onFront) id = B.STONE_BRICK;                                          // the stone base
+        if (onFront && y === G + 5 && !corner) id = B.STONE_BRICK;                                // a stone band over the shop
+        if (ground && onFront && !corner) id = f === 3 ? B.WOOL_BLACK : (x % 4 === 0 ? brickCol : B.GLASS); // the shopfront and its sign band
+        if (win && onFront && f === 1 && y > G + 4 && !ex) {                                      // a sill and lintel under every front window,
+          pr('sill', x + 0.5, y - 0.125, fz, 0, fd);                                              // and an air conditioner in a few
+          if (hash3(x, y, z, s + 5) < 0.09) pr('windowac', x + 0.5, y, fz, 0, fd);
+        }
+      }
+      if (onFront && x === ((xa + xb) >> 1) && y <= G + 3) id = 0;   // the front door
+      if (z === bk && x === xa + 2 && y <= G + 2) id = 0;            // the back door, on the alley
+      put(x, y, z, id);
     }
-    if (onFront && x === ((x0 + x1) >> 1) && y <= G + 3) id = 0;   // the front door
-    if (z === back && x === x0 + 2 && y <= G + 2) id = 0;           // the back door, on the alley
-    put(x, y, z, id);
+  };
+  shell(x0, z0, x1, z1, G + 1, setTop);
+  let rx0 = x0, rx1 = x1, rz0 = z0, rz1 = z1;
+  if (step) { // the lower roof, a parapet round it, then the stepped-back top
+    box(put, x0, setTop, z0, x1, setTop, z1, B.CONCRETE);
+    for (let x = x0; x <= x1; x++) { put(x, setTop + 1, z0, B.CONCRETE); put(x, setTop + 1, z1, B.CONCRETE); }
+    for (let z = z0; z <= z1; z++) { put(x0, setTop + 1, z, B.CONCRETE); put(x1, setTop + 1, z, B.CONCRETE); }
+    rx0 = x0 + 2; rx1 = x1 - 2; if (fd > 0) rz1 = z1 - 2; else rz0 = z0 + 2;
+    shell(rx0, rz0, rx1, rz1, setTop + 1, top);
   }
-  box(put, x0, top, z0, x1, top, z1, kind === 'office' ? B.CONCRETE : B.STONE_BRICK);
-  if (kind !== 'office') for (let x = x0; x <= x1; x++) put(x, top, front + fd, B.STONE_BRICK); // the cornice
-  // shop: an awning over the sidewalk, a counter and shelves inside, a lit sign
-  const aw = [B.WOOL_RED, B.WOOL_GREEN, B.WOOL_BLUE, B.TERRA_ORANGE, B.WOOL_YELLOW][Math.floor(k * 5)];
-  if (kind !== 'office') { for (let x = x0 + 1; x < x1; x++) { put(x, G + 4, front + fd, (x & 1) ? aw : B.WOOL_WHITE); } put(((x0 + x1) >> 1) + 1, G + 4, front, B.GLOW); }
+  box(put, rx0, top, rz0, rx1, top, rz1, kind === 'office' ? B.CONCRETE : B.STONE_BRICK);
+  // a parapet round the roof; on brick fronts a carved cornice under it
+  for (let x = rx0; x <= rx1; x++) { put(x, top + 1, rz0, kind === 'office' ? B.STAR_STEEL : brickCol); put(x, top + 1, rz1, kind === 'office' ? B.STAR_STEEL : brickCol); }
+  for (let z = rz0; z <= rz1; z++) { put(rx0, top + 1, z, kind === 'office' ? B.STAR_STEEL : brickCol); put(rx1, top + 1, z, kind === 'office' ? B.STAR_STEEL : brickCol); }
+  if (kind !== 'office') for (let x = x0; x <= x1; x++) pr('cornice', x + 0.5, top - 0.25, fz, 0, fd);
+  // shop: a striped awning over the sidewalk, a counter and shelves inside, a lit sign
+  if (kind !== 'office') {
+    const aw = ['awning_red', 'awning_green', 'awning_blue', 'awning_orange'][Math.floor(k * 4)];
+    for (let x = x0 + 1; x < x1; x++) pr(aw, x + 0.5, G + 3, fz, 0, fd);
+    put(((x0 + x1) >> 1) + 1, G + 4, front, B.GLOW);
+  }
   for (let x = x0 + 1; x < x1; x++) put(x, G + 1, back - fd * 2, x % 3 ? B.BOOKSHELF : B.CHEST);
   if (x1 - x0 > 4) for (let x = x0 + 2; x < x1 - 1; x++) put(x, G + 1, front - fd * 3, B.PLANKS);
   put(x0 + 1, G + 3, (z0 + z1) >> 1, B.GLOW);
-  // a fire escape on the alley side of brick buildings: a landing at every floor and a ladder down to the first
-  if (kind === 'walkup') {
-    const ax = Math.min(x1 - 1, x0 + 3);
-    for (let f = 1; f < floors; f++) { const y = G + f * 4 + 1; for (let x = ax - 1; x <= ax + 2; x++) { put(x, y, back - fd, B.FENCE); } put(ax + 2, y + 1, back - fd, B.FENCE); }
-    for (let y = G + 3; y <= G + (floors - 1) * 4 + 1; y++) put(ax + 3, y, back - fd, B.LADDER + (fd > 0 ? 3 : 2));
+  // a fire escape on the alley side of brick buildings: a grated landing at every floor (you can stand on them)
+  // and a stair down to the one below; the lowest stair comes down to the alley
+  if (kind === 'walkup' && x1 - x0 >= 5) {
+    const xc = Math.min(x1 - 1, x0 + 4);
+    for (let f = 1; f < floors; f++) {
+      pr('fireesc', xc, G + f * 4 + 1 - 1 / 16, bz, 0, -fd);
+      for (let x = xc - 2; x < xc + 2; x++) put(x, G + f * 4, back - fd, B.CC_PROP);
+    }
   }
-  // the roof: a water tower on old brick buildings, ac units and vents on the rest
-  if (kind === 'walkup' && k > 0.55) { const wx = (x0 + x1) >> 1, wz = (z0 + z1) >> 1;
-    for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) for (let y = 1; y <= 2; y++) put(wx + dx, top + y, wz + dz, B.FENCE);
-    for (let y = 3; y <= 6; y++) for (const [dx, dz] of [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1], [0, 0]]) put(wx + dx, top + y, wz + dz, y === 6 ? B.ROOF_SLATE : B.PLANKS);
-    put(wx, top + 7, wz, B.ROOF_SLATE);
-  } else { put(x0 + 2, top + 1, (z0 + z1) >> 1, B.STAR_STEEL); put(x0 + 3, top + 1, (z0 + z1) >> 1, B.STAR_STEEL); put(x1 - 2, top + 1, z0 + 2, B.FURNACE); }
+  // the roof: a wooden water tower on old brick buildings, AC units, vents and a dish on the rest
+  const wx = (rx0 + rx1) >> 1, wz = (rz0 + rz1) >> 1;
+  if (kind === 'walkup' && k > 0.55) pr('watertower', wx + 0.5, top + 1, wz + 0.5, 0, fd);
+  else {
+    if (rx1 - rx0 >= 5) pr('acunit', rx0 + 2.5, top + 1, wz + 0.5, 0, fd);
+    pr('vent', rx1 - 1.5, top + 1, rz0 + 2.5);
+    if (hash3(x0, 99, z0, s) < 0.35) pr('dish', rx1 - 2.5, top + 1, rz1 - 2.5, 1, 0);
+  }
 }
 
 // ---- Big Belly Burger: a chrome-and-red diner with a giant burger on the roof and booths inside.
@@ -560,7 +608,7 @@ function house(put, cx, cz, id, s, west) {
   put(cx - 1, y0 + 1, z1 - 2, B.WOOL_BLUE); put(cx, y0 + 1, z1 - 2, B.WOOL_BLUE); put(cx + 3, y0 + 1, z0 + 2, B.CRAFTING_TABLE); put(cx - 5, y0 + 1, z0 + 2, B.WOOL_RED); put(cx - 5, y0 + 1, z0 + 3, B.WOOL_WHITE);
   put(cx - 4, y0 + 4, cz + 2, B.GLOW); put(cx + 4, y0 + 4, cz + 2, B.GLOW);
   for (const [dx, dz] of [[-12, 12], [12, -12]]) wtree(put, cx + dx, cz + dz, hash3(cx + dx, 1, cz + dz, s));
-  if (west) { put(cx + 3, y0 + 1, z1 + 3, B.FENCE); put(cx + 3, y0 + 2, z1 + 3, B.WOOL_BLUE); }
+  if (west) { put(cx + 3, y0 + 1, z1 + 3, B.CC_PROP); pr('mailbox', cx + 3.5, y0 + 1, z1 + 3.5, 0, 1); }
 }
 
 // ---- The Allen house: two storeys of white siding, a porch, the living room with the fireplace (the night of the

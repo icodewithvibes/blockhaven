@@ -56,6 +56,7 @@ export const B = {
   // Central City (the Flash world): 240-254.
   ASPHALT: 240, ROAD_LINE: 241, SIDEWALK: 242, CITY_BRICK: 243, OFFICE_GLASS: 244, OFFICE_LIT: 245, CONCRETE: 246, STAR_STEEL: 247,
   STAR_GLASS: 248, LAB_FLOOR: 249, LAB_SCREEN: 250, PIPE_CELL: 251, TREADMILL: 252, CAFE_SIGN: 253, ACCEL_RING: 254,
+  CC_PROP: 239, // invisible and solid: the footprint of a street prop (the prop itself is a voxel model, flash.js)
   // New York (the Spider-Man world): 222-229, 231-238 and 192-197 (218-221 are the gate's states, 230 is an item).
   BROWNSTONE: 222, TOWER_GLASS: 223, TOWER_LIT: 224, LIMESTONE: 225, LIME_WINDOW: 226, TAR_ROOF: 227, WATER_TANK: 228, GIRDER: 229,
   NY_ROAD: 231, NY_LINE: 232, NY_WALK: 233, CROSSWALK: 234, BILLBOARD: 235, OSCORP_GLASS: 236, BUGLE_SIGN: 237, FIRE_ESCAPE: 238,
@@ -236,6 +237,8 @@ for (let id = B.DOOR; id < B.DOOR + 8; id++) {
     { solid: !open, drop: B.DOOR, variant: id !== B.DOOR, icon: ['door_hi', 'door_lo'] });
 }
 shaped(B.LAMP_POST, 'Lamp Post', 'lamp_iron', [[6.5, 0, 6.5, 9.5, 16, 9.5], [5.5, 0, 5.5, 10.5, 1.5, 10.5]], { hardness: 3, sound: 'metal' }); // New York street lamps
+// Central City: the invisible, solid footprint under a street prop (the prop is drawn by flash.js).
+shaped(B.CC_PROP, 'Street Prop', 'concrete', [], { hardness: Infinity, drop: 0, variant: true, sound: 'metal' });
 shaped(B.TRAPDOOR, 'Trapdoor', 'trapdoor', [[0, 13, 0, 16, 16, 16]], { icon: ['trapdoor'] });
 shaped(B.TRAPDOOR_OPEN, 'Trapdoor', 'trapdoor', [[0, 0, 0, 16, 16, 3]], { solid: false, drop: B.TRAPDOOR, variant: true });
 // Ladders hug the wall they were put against: -x, +x, -z, +z side of the cell.

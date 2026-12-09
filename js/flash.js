@@ -8,7 +8,8 @@ import { PlayerModel, PX } from './skin.js';
 import { SpeedForce } from './speedforce.js';
 import { sfx } from './audio.js';
 import { LOOKS, civilian, portrait } from './flashskins.js';
-import { SPOTS, G as GY } from './flashworld.js';
+import { SPOTS, G as GY, centralProps } from './flashworld.js';
+import { VoxProps } from './flashprops.js';
 import { STORY, CAST } from './flashstory.js';
 
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -24,7 +25,7 @@ export class Flash {
     this.actors = new Map(); this.foes = []; this.clues = []; this.gates = []; this.fxList = [];
     this.skins = new Map(); this.portraits = new Map(); this.props = null; this.propsReq = null; this.cine = null;
     this.tipText = ''; this.dlg = null; this.wasHere = false; this.skinKey = null; this.fovOverride = 0; this.showMe = false;
-    this.story = new STORY(this);
+    this.story = new STORY(this); this.vox = new VoxProps(this.root);
     this.buildUI();
     window.addEventListener('keydown', e => this.onKey(e), true);
     window.addEventListener('mousedown', e => this.onMouse(e), true);
@@ -468,11 +469,13 @@ export class Flash {
   }
   enter() {
     this.loadProps().then(() => this.placeProps()); this.loadCine();
+    this.vox.load().then(() => { if (this.here() && this.ctx.world()) this.vox.setList(centralProps(this.ctx.world())); });
     this.story.enter();
   }
   leave() {
     this.dropAll(); this.clearFoes(); this.clearClues(); this.setGates([]); this.setObjective(null); this.drawCase(null);
     if (this.placed) { this.root.remove(this.placed); this.placed = null; }
+    this.vox.clear();
     this.story.leave();
   }
   update(dt, camPos) {
@@ -480,6 +483,7 @@ export class Flash {
     if (!here) return;
     this.ui.classList.toggle('cine', this.ctx.cine()); this.ui.classList.toggle('talk', !!this.dlg);
     this.updateDialogue(dt); this.updateActors(dt); this.updateFoes(dt);
+    { const p = this.ctx.player(); this.vox.update(dt, p.pos.x, p.pos.z); }
     if (this.halo) this.halo.rotation.y += dt * 0.05;
     const t = performance.now() / 1000;
     for (const c of this.clues) { if (this.state.clues[c.id]) { c.gem.visible = c.ring.visible = false; continue; } c.gem.rotation.y = t * 2; c.gem.position.y = 0.55 + Math.sin(t * 3) * 0.08; c.ring.material.opacity = 0.35 + 0.3 * Math.sin(t * 4); }

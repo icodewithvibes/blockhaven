@@ -12,6 +12,7 @@ follows the show's broad arc in our own words, and nothing is copied (no show li
 | Terrain | `js/flashworld.js` | dim `central`: the city grid, river, suburbs, STAR Labs, every landmark |
 | Characters | `js/flashskins.js` | 64×64 skins painted in code for everyone in the story, worn by the game's own animated `PlayerModel` |
 | Props | `models/flash_props_blender.py` → `models/flash_props.json` | Blender-modelled set pieces (bevelled, smooth-shaded) |
+| Street furniture and building details | `models/flash_voxprops_blender.py` → `models/flash_voxprops.json`, drawn by `js/flashprops.js` | voxel models (1/16 block), greedy-meshed, ambient occlusion baked in Cycles into vertex colours |
 | Cutscene camera and actor tracks | `models/flash_cine_blender.py` → `models/flash_cine.json` | shots built in Blender, baked at 30 fps |
 | Runtime | `js/flash.js` | actors, the dialogue box, clues, objective HUD and beacon, villains and their AI, Blender shot player, props |
 | Story | `js/flashstory.js` | the cast list, chapters, every conversation and cutscene script, kid / pre-powers rules, the unlock |
@@ -64,6 +65,19 @@ and a row of buildings each side, each its own kind: brick walk-ups with shops, 
 side, rooftop water towers; concrete offices; low shops; parking decks. Street furniture on every block: lamps, street
 trees in grates, hydrants, bins, newspaper boxes, traffic lights on corners, bus shelters, mailboxes in the suburbs.
 Parked cars and police cruisers are Blender models placed by `flash.js`.
+
+Street furniture and building details are voxel models from Blender (`flash_voxprops_blender.py`), placed by the map
+itself: the generator calls `pr(name, x, y, z, fx, fz)` next to its blocks, and `centralProps(world)` walks every lot
+once to collect them. `flashprops.js` draws one InstancedMesh per model, only near the player (small props closer in).
+Where a prop should be solid, the map puts an invisible solid block (`CC_PROP`, id 239) under it.
+- Sidewalks: street lights with a curved arm over the road and a red Central City banner (wooden ones in the suburbs),
+  traffic signals on mast arms, hydrants, litter bins, news boxes, benches, parking meters, tree grates, mailboxes.
+- Roads: storm drains at the kerb, manhole covers. Bus shelters with a lit ad panel.
+- Brick buildings: stone sills and lintels on every front window, a few window air conditioners, a carved cornice and
+  a parapet, striped awnings, fire escapes on the alley side (grated landings you can stand on, stairs between floors),
+  a wooden water tower or AC units, vents and dishes on the roof. Tall offices step back for their top three floors.
+- Alleys: dumpsters. Parks and plazas: iron lantern posts.
+Re-bake: `blender -b -P models/flash_voxprops_blender.py -- models/flash_voxprops.json models/flash_voxprops.blend`.
 
 ## Chapters (`flags.fl.stage`)
 
@@ -126,7 +140,7 @@ Each track is local to an anchor (position + yaw) that the game places in the wo
 | `swirl` (actor tracks `blurY`, `blurR`) | the night of the storm | two speedster paths spiralling round the room's centre |
 
 ## Notes for other sessions
-- Block ids 240–254 are this world's. The Spider-Man world uses 222–229 and 231–238 (218–221 are the gate's states). Still free: 192–199 and 239.
+- Block ids 240–254 and 239 (`CC_PROP`) are this world's. The Spider-Man world uses 222–229, 231–238 and 192–197 (218–221 are the gate's states). Still free: 198, 199.
 - `flash.js` adds its foes to `powerCtx` (`m.flFoe`), like the pirate foes. In main.js the instance is `cityFlash` (a global `flash` is the screen-flash element).
 - Speedster foes dodge most hits unless stunned (after a missed strike) or you hit them at 22 m/s or more.
 - Not done yet: the treadmill isn't interactive (the 40 m/s test is anywhere), Heat Wave's fire ring, Zoom's claw combo, day/night for the night scene.
