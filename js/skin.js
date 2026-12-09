@@ -2,6 +2,7 @@
 // (classic 4px arms and slim 3px arms, with all overlay layers).
 import * as THREE from '../vendor/three.module.min.js';
 import { makeBoard, chromeSkin } from './surfer.js';
+import { buildCape } from './capes.js';
 
 export const PX = 0.9375 / 16; // one skin pixel in world units
 
@@ -197,6 +198,21 @@ export class PlayerModel {
     for (const p of Object.values(this.parts)) { this.inner.remove(p); p.traverse(o => o.geometry && o.geometry.dispose()); }
     const defs = partDefs(slim);
     for (const [k, def] of Object.entries(defs)) { this.parts[k] = buildPart(def, this.mats, /Arm|Leg/.test(k)); this.inner.add(this.parts[k]); }
+    if (this.capeKind) { const k = this.capeKind; this.capeKind = null; this.setCape(k); } // the body was rebuilt
+  }
+  // A cape worn on the body ('battlebeast': Thragg's Battle Beast hide, mane collar, gold clasp and the lion's
+  // head on his left shoulder). this.cape is the cape group, pivoting at the top of the back: rotation.x > 0
+  // flares it back; this.cape.userData.lower is the lower panel, which can swing on its own. null takes it off.
+  setCape(kind) {
+    kind = kind || null;
+    if (kind === this.capeKind) return;
+    if (this.capeParts) for (const o of this.capeParts) { o.parent && o.parent.remove(o); o.traverse(x => { if (x.isMesh) { x.geometry.dispose(); for (const m of [].concat(x.material)) { if (m.map) m.map.dispose(); m.dispose(); } } }); }
+    this.capeParts = null; this.cape = null; this.capeKind = kind;
+    const b = kind && buildCape(kind);
+    if (!b) { this.capeKind = null; return; }
+    this.cape = b.cape; this.capeParts = [b.cape, ...b.extras];
+    for (const o of this.capeParts) this.parts.body.add(o);
+    if (this.chromeOn) { this.chromeOn = false; this.setChrome(true); }
   }
   setSkin(canvas, slim) {
     this.tex.dispose();
