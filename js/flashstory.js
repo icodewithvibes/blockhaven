@@ -68,12 +68,19 @@ export class STORY {
     if (this.stage === 0 && !this.st.seen.intro) setTimeout(() => { if (this.stage === 0 && this.F.here()) this.intro(); }, 600);
     this.refresh();
   }
-  leave() { const c = this.F.ctx; c.setScale(1); c.player().runSpeed = null; if (this.skinned) { c.restoreSkin(); this.skinned = null; } if (this.gated) { c.restorePower(); this.gated = false; } }
+  leave() {
+    const c = this.F.ctx; c.setScale(1);
+    if (this.slowed) { c.player().runSpeed = null; this.slowed = false; } // (only our own slow walk: never a power's speed)
+    if (this.skinned) { c.restoreSkin(); this.skinned = null; } if (this.gated) { c.restorePower(); this.gated = false; }
+  }
   // Who you are: an eleven-year-old (small and slow), a grown man with no powers, then the Flash.
   applyBody(force) {
     const c = this.F.ctx, p = c.player(), kid = this.kid();
     c.setScale(kid ? 0.68 : 1);
-    p.runSpeed = kid ? [2.4, 3.6] : this.stage < 8 ? [4.0, 5.4] : null;
+    // before the strike you walk like a kid, then like a man; after it the Speed Force sets your speed (powers.js),
+    // so hand it back once and never touch it again
+    if (this.stage < 8) { p.runSpeed = kid ? [2.4, 3.6] : [4.0, 5.4]; this.slowed = true; }
+    else if (this.slowed) { p.runSpeed = null; this.slowed = false; if (c.powerId() !== 'none') c.setPower(c.powerId()); }
     const want = this.stage < 8 ? (kid ? 'barry_kid' : 'barry') : null;
     if (want && (this.skinned !== want || force)) { c.setSkin(this.F.skin(want)); this.skinned = want; }
     if (!want && this.skinned) { c.restoreSkin(); this.skinned = null; }
