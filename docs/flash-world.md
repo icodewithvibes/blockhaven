@@ -126,7 +126,7 @@ Each track is local to an anchor (position + yaw) that the game places in the wo
 | `swirl` (actor tracks `blurY`, `blurR`) | the night of the storm | two speedster paths spiralling round the room's centre |
 
 ## Notes for other sessions
-- Block ids 240–254 are this world's (219–235 are the Spider-Man world's).
+- Block ids 240–254 are this world's. The Spider-Man world uses 222–229 and 231–238 (218–221 are the gate's states). Still free: 192–199 and 239.
 - `flash.js` adds its foes to `powerCtx` (`m.flFoe`), like the pirate foes. In main.js the instance is `cityFlash` (a global `flash` is the screen-flash element).
 - Speedster foes dodge most hits unless stunned (after a missed strike) or you hit them at 22 m/s or more.
 - Not done yet: the treadmill isn't interactive (the 40 m/s test is anywhere), Heat Wave's fire ring, Zoom's claw combo, day/night for the night scene.
