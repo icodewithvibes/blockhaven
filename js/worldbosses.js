@@ -17,6 +17,9 @@ import { sfx, playTone } from './audio.js';
 import { B, SOLID, BLOCKS, TYPE, LIQUID, IS_LEAVES } from './blocks.js';
 import { SEA } from './world.js';
 import { structuresIn } from './structures.js';
+// The character animations (js/bossanims.js, the animation session's file) load on their own, so a missing file never breaks the bosses.
+let animateBoss = () => { };
+import('./bossanims.js').then(m => { if (m.animateBoss) animateBoss = m.animateBoss; }).catch(() => { });
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const rnd = (a = 1) => (Math.random() - 0.5) * 2 * a;
@@ -31,22 +34,25 @@ const RESPAWN = 10 * 60 * 1000, ARENA = 24, LEASH = 62, SEE = 125, DROP = 165;
 const ROSTER = {
   thragg: {
     name: 'THRAGG', title: 'Grand Regent of Viltrum', skin: 'thragg-24084761.png', hp: 1500, scale: 1.3, walk: 1.25, run: 6.5, armor: 0.7,
-    gait: 'regal', heavy: 0.5, col: [0.85, 0.08, 0.12], eyes: '#ff2a2a', pref: 2.6, idle: ['stare'], hazard: 'quake',
+    gait: 'regal', heavy: 0.5, col: [0.85, 0.08, 0.12], eyes: '#ff2a2a', pref: 2.6, idle: ['stare'], hazard: 'quake', fly: true, hay: 'FALL.',
     moves: [
-      { k: 'combo', w: 3, d: [0, 4.2], poses: ['hook', 'upper', 'superpunch'], dmg: 3 },
-      { k: 'dash', w: 3, d: [5, 30], n: "Regent's Blow", wind: 0.95, dmg: 8, chain: 3 },
-      { k: 'wave', w: 2, d: [0, 13], n: 'Kneel Before Viltrum', wind: 1.1, pose: 'stare', dmg: 6, r: 16 },
+      { k: 'combo', w: 3, d: [0, 4.2], poses: ['jab', 'hook', 'superpunch'], dmg: 3 },
+      { k: 'dash', w: 3, d: [5, 30], n: "Regent's Blow", word: 'FALL.', wind: 0.95, dmg: 8, chain: 3 },
+      { k: 'wave', w: 2, d: [0, 13], n: 'KNEEL.', wind: 1.1, pose: 'stare', dmg: 6, r: 16, kneel: true },
       { k: 'dive', w: 2, ph: 2, d: [4, 40], n: 'Planet Breaker', dmg: 11 },
+      // His signature: he grabs you and flies you up through the sky, out into space, all the way to Viltrum.
+      { k: 'carry', w: 5, ph: 2, d: [0, 26], n: 'You will see Viltrum.', mode: 'space', once: true, wind: 0.9, dmg: 4 },
     ],
     lines: { intro: 'THRAGG: "You walk on Viltrumite land. Kneel... or be broken."', ph2: 'THRAGG: "Enough. Now you see a Viltrumite fight."', ph3: 'THRAGG: "I will not be humiliated by THIS!"', down: 'THRAGG falls to one knee... "This changes nothing." He is gone, for now.', lose: 'Thragg turns away. "Not even worth the effort."' },
   },
   omniman: {
     name: 'OMNI-MAN', title: 'Viltrumite Warlord', skin: 'omni-man-24270988.png', hp: 1300, scale: 1.25, walk: 1.4, run: 7, armor: 0.75,
-    gait: 'hips', heavy: 0.4, col: [0.95, 0.16, 0.16], eyes: '#ff4040', pref: 2.6, idle: ['stare', 'powerup'], hazard: 'boom',
+    gait: 'hips', heavy: 0.4, col: [0.95, 0.16, 0.16], eyes: '#ff4040', pref: 2.6, idle: ['stare', 'powerup'], hazard: 'boom', fly: true, hay: 'PATHETIC.',
     moves: [
       { k: 'combo', w: 3, d: [0, 4.2], poses: ['jab', 'cross', 'hook', 'superpunch'], dmg: 2.6 },
-      { k: 'dash', w: 3, d: [5, 30], n: 'Viltrumite Haymaker', wind: 0.85, dmg: 8, chain: 2 },
-      { k: 'grab', w: 2, d: [0, 5], n: 'Think, Mark!', dmg: 10, say: 'THINK, MARK!' },
+      { k: 'dash', w: 3, d: [5, 30], n: 'Viltrumite Haymaker', word: 'WHAM!', wind: 0.85, dmg: 8, chain: 2 },
+      { k: 'carry', w: 3, d: [0, 22], n: 'THINK, MARK!', mode: 'slam', wind: 0.75, dmg: 12, say: 'THINK, MARK!' },
+      { k: 'grab', w: 1, d: [0, 5], n: 'Grab and Pummel', dmg: 10, say: 'GOT YOU.' },
       { k: 'cone', w: 2, d: [0, 12], n: 'Sonic Clap', pose: 'clap', wind: 0.85, dmg: 7, r: 14 },
       { k: 'dive', w: 2, ph: 2, d: [4, 40], n: 'Sky Fall', dmg: 10 },
     ],
@@ -102,7 +108,7 @@ const ROSTER = {
     lines: { intro: 'THOR: "Who dares disturb the Son of Odin? Have at thee!"', ph2: 'THOR: "Now you face the storm itself!"', ph3: 'THOR: "BRING ME THANOS... no. Bring me YOU!"', down: 'THOR laughs and lowers Mjolnir. "Well fought! Another mug of ale!" He is gone in a flash of lightning.', lose: 'THOR: "Flee then, coward!"' },
   },
   goku: {
-    name: 'GOKU', title: 'Super Saiyan', skin: 'goku-22411448.png', hp: 1300, scale: 1.2, walk: 1.6, run: 8, armor: 0.8,
+    name: 'GOKU', title: 'Super Saiyan', skin: 'goku-ssj-24320964.png', hp: 1300, scale: 1.2, walk: 1.6, run: 8, armor: 0.8,
     gait: 'float', heavy: 0, col: [1, 0.85, 0.2], eyes: '#5ad8ff', pref: 6, idle: ['hover_ki', 'powerup'], hazard: 'ki',
     moves: [
       { k: 'combo', w: 2, d: [0, 4.2], poses: ['jab', 'kick', 'jab', 'spinkick'], dmg: 2.5 },
@@ -122,6 +128,11 @@ const POSES = ['', 'stare', 'powerup', 'clap', 'whip', 'raise', 'stormcall', 'ho
   'kick', 'spinkick', 'lift', 'throw', 'hellfire', 'penance', 'godblast', 'kame', 'palms', 'spiritbomb', 'fingers', 'webzip', 'webshot', 'hammerthrow', 'fly_viltrum',
   'hover_viltrum', 'fly_dive', 'land_smash', 'stagger', 'downed', 'ko', 'leap', 'dash', 'grapple', 'fly_ki', 'getup', 'block'];
 const PC = p => Math.max(0, POSES.indexOf(p || ''));
+// What it's doing, for js/bossanims.js: packed into netAnim above the pose bits (pose & 63, move >> 6) so clients get it too.
+const MOVES = ['', 'combo', 'dash', 'wave', 'cone', 'volley', 'rain', 'grab', 'beam', 'dive', 'teleport', 'bomb', 'roar', 'open', 'intro', 'carry'];
+const STAGES = ['', 'wind', 'go', 'end', 'up', 'hang', 'down', 'land', 'catch', 'hold', 'throw', 'miss'];
+const setMv = (b, k, st = '') => { b.mvCode = (Math.max(0, MOVES.indexOf(k)) << 4) | Math.max(0, STAGES.indexOf(st)); };
+const mvName = c => { const k = MOVES[c >> 4] || '', s = STAGES[c & 15] || ''; return k ? (s ? k + ':' + s : k) : ''; };
 
 // Each boss is its own type in BOSS_INFO (appended, so older snapshot type numbers stay the same).
 for (const [k, d] of Object.entries(ROSTER)) BOSS_INFO['wb_' + k] = { name: d.name + ' — ' + d.title, hp: d.hp, w: 0.75 * d.scale, h: 1.85 * d.scale, speed: d.run, boss: true, hero: true, wb: k };
@@ -154,6 +165,8 @@ export function wbTerritories(world) {
       if (!best) { const a = (i / EARTH.length) * Math.PI * 2; best = { x: Math.round(Math.cos(a) * 340), z: Math.round(Math.sin(a) * 340) }; }
       out.push({ id: 'wb_earth_' + k, k, x: best.x + 0.5, z: best.z + 0.5 });
     });
+  } else if (world.dim === 'viltrum') { // Thragg's throne world: he holds the arena in the middle
+    const a = VILTRUM_AT(); out.push({ id: 'wb_viltrum_thragg', k: 'thragg', x: a.x, z: a.z });
   } else if (world.dim === 'cronen' || /^x/.test(world.dim)) {
     const h = hash(s, world.dim.length * 31 + world.dim.charCodeAt(world.dim.length - 1)), k = world.dim === 'cronen' ? 'venom' : AWAY[Math.floor(h * AWAY.length)];
     const a = h * Math.PI * 2, r = world.dim === 'cronen' ? 0 : 70;
@@ -168,6 +181,7 @@ function groundAt(world, x, z, near) {
   for (let y = Math.min(78, Math.floor(h) + 12); y > Math.max(1, Math.floor(h) - 14); y--) { const id = world.getBlock(fx, y, fz); if (IS_LEAVES(id) || (BLOCKS[id] && /log|wood/i.test(BLOCKS[id].name || ''))) continue; if (SOLID[id] && !SOLID[world.getBlock(fx, y + 1, fz)] && !SOLID[world.getBlock(fx, y + 2, fz)]) return y + 1; }
   return null;
 }
+let VILTRUM_AT = () => ({ x: 0.5, z: 0.5 });
 const DOWN_KEY = s => 'bh_wbdown_' + s;
 function downMap(world) { try { return JSON.parse(localStorage.getItem(DOWN_KEY(world.seed)) || '{}'); } catch { return {}; } }
 function setDown(world, id) { const m = downMap(world); m[id] = Date.now() + RESPAWN; try { localStorage.setItem(DOWN_KEY(world.seed), JSON.stringify(m)); } catch { } }
@@ -176,7 +190,46 @@ const isDown = (world, id) => (downMap(world)[id] || 0) > Date.now();
 // ---------- install ----------
 export function installWorldBosses(M, minimap, opt = {}) {
   const toast = opt.toast || (() => {});
-  const W = { M, warned: new Set(), pillars: new Map(), scanT: 0 };
+  const W = { M, warned: new Set(), pillars: new Map(), scanT: 0, gone: new Map(), carry: null, arrive: null, homeT: 0 };
+  if (opt.viltrumAt) VILTRUM_AT = opt.viltrumAt;
+  // Being carried off (Thragg to Viltrum, Omni-Man's "Think, Mark!"): this player's own game flies them; the lead
+  // only sends the message. m: { mode: 'space' | 'slam', k, hpK, ph, dmg, x, y, z }
+  W.onNet = m => {
+    if (W.carry) return;
+    W.carry = { mode: m.mode === 'space' ? 'space' : 'slam', k: ROSTER[m.k] ? m.k : 'thragg', t: 0, hpK: clamp(+m.hpK || 1, 0.05, 1), ph: +m.ph || 2, dmg: +m.dmg || 8, down: false };
+    const p = opt.player && opt.player(); if (!p) { W.carry = null; return; }
+    vis('boom', [p.pos.x, p.pos.y + 1, p.pos.z, 0, 1, 0]); M.ctx.shake(0.8); sfx('pw_whoosh', { pitch: 0.5 });
+    if (W.carry.mode === 'space') toast(`${ROSTER[W.carry.k].name} has you by the throat...`);
+  };
+  function carryTick(dt) {
+    const C = W.carry, p = opt.player && opt.player(); if (!C) return; if (!p) { W.carry = null; return; }
+    C.t += dt; p.maxFallY = null;
+    const boomFx = () => { for (let i = 0; i < 3; i++) M.fx.emit({ x: p.pos.x + rnd(0.6), y: p.pos.y - 0.4, z: p.pos.z + rnd(0.6), vx: rnd(1), vy: C.down ? 25 : -25, vz: rnd(1), life: 0.35, color: i ? [1, 1, 1] : ROSTER[C.k].col, grav: 0, drag: 0.5, glow: true }); };
+    if (C.mode === 'space') {
+      // Straight up, faster and faster, sonic booms on the way, until the sky goes black... then Viltrum.
+      p.vel.set(0, Math.min(46, 18 + C.t * 22), 0); boomFx();
+      if (Math.floor(C.t / 0.45) !== C.n) { C.n = Math.floor(C.t / 0.45); vis('ring', [p.pos.x, p.pos.y, p.pos.z, [1, 1, 1], 5 + C.n * 2, 0.4]); M.ctx.shake(0.4); }
+      if (C.t > 2.4 || p.pos.y > 128) {
+        W.carry = null;
+        const a = VILTRUM_AT();
+        if (opt.hasDim && opt.hasDim('viltrum') && opt.goDim && opt.goDim('viltrum', V3(a.x + 4, 70, a.z + 4), { ground: true, msg: 'Thragg drags you through the sky... out into space... to VILTRUM.' })) {
+          W.arrive = { k: C.k, hpK: C.hpK, ph: C.ph, t: 0 };
+          setTimeout(() => toast('Viltrum. The dead of a whole empire drift overhead. Beat Thragg to get home.'), 2600);
+        } else { p.vel.set(0, -40, 0); toast('Thragg hurls you back down to Earth!'); } // no Viltrum in this build: thrown straight back down
+      }
+      return;
+    }
+    // "Think, Mark!": up, a moment at the top, then slammed into the ground.
+    if (!C.down) { p.vel.set(0, C.t < 0.9 ? 30 : 0, 0); if (C.t > 1.15) { C.down = true; C.t = 0; vis('boom', [p.pos.x, p.pos.y, p.pos.z, 0, -1, 0]); M.ctx.shake(0.4); } }
+    else {
+      p.vel.set(0, -70, 0); boomFx();
+      if (p.onGround || p.inWater || C.t > 2.5) {
+        W.carry = null; p.vel.set(0, 6, 0);
+        const at = p.pos.clone(); vis('slam', [at.x, at.y, at.z, 1.4]); vis('ring', [at.x, at.y + 0.2, at.z, ROSTER[C.k].col, 9, 0.6]); vis('boom', [at.x, at.y + 1, at.z, 0, 1, 0]);
+        M.ctx.shake(1.2); sfx('boss_slam', { at }); if (opt.hurt) opt.hurt(C.dmg, V3(at.x, at.y + 3, at.z), 0);
+      }
+    }
+  }
   const fx = () => M.fx;
   const vis = (k, a) => M.vis(k, a);
   const local = () => M.ctx.localPos();
@@ -196,17 +249,33 @@ export function installWorldBosses(M, minimap, opt = {}) {
   // ---------- spawning, despawning, markers (every frame) ----------
   BOSS_HOOKS.tick = (Mg, dt, world, players) => {
     W.scanT -= dt;
+    carryTick(dt);
     const me = local(), T = wbTerritories(world);
+    if (world.dim === 'viltrum' && me) {
+      // Beat him and you're thrown home; or fly straight up out of the arena to run.
+      const vb = Mg.list.get('wb_viltrum_thragg');
+      if (isDown(world, 'wb_viltrum_thragg') && !(vb && vb.deadT < 0)) { W.homeT += dt; if (W.homeT > 7 && opt.returnEarth) { W.homeT = 0; toast('You fall back home through the atmosphere...'); opt.returnEarth(); } }
+      else W.homeT = 0;
+      if (me.y > 140 && opt.returnEarth) { toast('You escape Viltrum and fall back to Earth.'); opt.returnEarth(); }
+    }
     markers(world, T, me, dt);
     if (!Mg.authority || W.scanT > 0) return;
     W.scanT = 0.5;
     for (const t of T) {
       let b = Mg.list.get(t.id);
       const near = players.some(p => Math.hypot(p.pos.x - t.x, p.pos.z - t.z) < SEE);
-      if (!b && near && !isDown(world, t.id)) {
+      if (!b && near && !isDown(world, t.id) && !((W.gone.get(t.id) || 0) > Date.now())) {
         const at = patrolPoint(t, Date.now() / 1000), y = groundAt(world, at.x, at.z);
         if (y == null) continue; // not loaded yet
         b = Mg.spawn('wb_' + t.k, at.x, y + 0.05, at.z, t.id); b.home = V3(t.x, y, t.z); b.terr = t; b.calm = true; b.state = 'roam'; b.yaw = Math.random() * 6.28;
+        // Carried here by him: he lands right in front of you and the fight carries on where it left off.
+        const A = W.arrive;
+        if (A && world.dim === 'viltrum' && A.k === t.k && me) {
+          W.arrive = null; startFight(Mg, b, true);
+          b.pos.set(me.x + 5, (groundAt(world, me.x + 5, me.z) ?? me.y) + 14, me.z); b.target.copy(b.pos);
+          b.hp = Math.max(1, b.maxHp * A.hpK); b.phase = b.hp > b.maxHp * 0.66 ? 1 : b.hp > b.maxHp * 0.33 ? 2 : 3; b.used = new Set(b.def.moves.filter(m => m.once));
+          Mg.say(`${b.def.name}: "Look up. Those are the bodies of my people. You will join them."`);
+        }
       }
       if (b && b.deadT < 0 && !players.some(p => p.pos.distanceTo(b.pos) < DROP)) Mg.remove(b);
     }
@@ -246,7 +315,7 @@ export function installWorldBosses(M, minimap, opt = {}) {
   };
 
   // ---------- AI (the lead only) ----------
-  BOSS_HOOKS.think = (Mg, b, dt, world, players) => {
+  function think(Mg, b, dt, world, players) {
     const d = b.def, home = b.home || (b.home = b.pos.clone());
     b.openT = Math.max(0, (b.openT || 0) - dt);
     if (b.pos.y < home.y - 40 || b.pos.y < -10) { b.pos.set(home.x, home.y + 2, home.z); b.vel.set(0, 0, 0); if (b.hp <= 0) b.hp = b.maxHp; } // fell out of the loaded world
@@ -274,18 +343,35 @@ export function installWorldBosses(M, minimap, opt = {}) {
     // Moving: keep to its favourite range, circle a little, always facing you.
     const pref = d.pref, run = d.run * (b.phase >= 3 ? 1.2 : 1) * (b.berserk ? 1.25 : 1);
     if (b.openT > 0) { stop(b); b.netAnim = PC('stagger'); face(b, tp, dt, 2); return; }
-    b.netAnim = d.gait === 'float' ? PC('hover_ki') : 0;
+    if (d.fly && (dist > pref + 6 || b.flying || tp.y > b.pos.y + 3)) {
+      // Viltrumites don't walk to you. They fly: low and fast, with a sonic boom as they kick off.
+      if (!b.flying) { b.flying = true; b.vel.y = 9; vis('boom', [b.pos.x, b.pos.y + 1, b.pos.z, Math.sin(b.yaw), 0.3, Math.cos(b.yaw)]); sfx('pw_whoosh', { at: b.pos, pitch: 0.6 }); }
+      face(b, tp, dt, 6);
+      const fd = V3(tp.x - b.pos.x, 0, tp.z - b.pos.z), l = fd.length(), sp = l > pref + 0.5 ? Math.min(run * 2.6, l * 3) : 0;
+      fd.normalize(); b.netAnim = PC(sp > 9 ? 'fly_viltrum' : 'hover_viltrum');
+      b.vel.x += (fd.x * sp - b.vel.x) * Math.min(1, dt * 5); b.vel.z += (fd.z * sp - b.vel.z) * Math.min(1, dt * 5); b.vel.y += ((tp.y + 0.4 - b.pos.y) * 4 - b.vel.y) * Math.min(1, dt * 5);
+      if (sp > 15 && Math.random() < dt * 40) M.fx.emit({ x: b.pos.x + rnd(0.3), y: b.pos.y + b.h * 0.5, z: b.pos.z + rnd(0.3), vx: -b.vel.x * 0.1, vy: 0, vz: -b.vel.z * 0.1, life: 0.5, color: WHITE, grav: 0, drag: 1, glow: true, size: 0.25 });
+      if (l < pref + 1.5 && Math.abs(tp.y - b.pos.y) < 1.6 && grounded(world, { pos: tp })) b.flying = false; // touch down and trade blows
+      b.cd -= dt; if (b.cd > 0) return;
+    }
+    if (!b.flying || !d.fly) b.netAnim = d.gait === 'float' ? PC('hover_ki') : 0;
     face(b, tp, dt, 5);
-    if (dist > pref + 0.8) walk(b, run, dt);
+    if (b.flying && d.fly) { /* still airborne: no walking */ }
+    else if (dist > pref + 0.8) walk(b, run, dt);
     else if (dist < pref - 2 && pref > 4) walk(b, -run * 0.6, dt);
     else { const s = Math.sin(b.age * 0.5) > 0 ? 1 : -1; b.vel.x += (Math.cos(b.yaw) * s * 2 - b.vel.x) * Math.min(1, dt * 4); b.vel.z += (-Math.sin(b.yaw) * s * 2 - b.vel.z) * Math.min(1, dt * 4); }
     if (d.gait === 'float') hoverAt(b, tp.y + 1.5, dt);
     unstick(Mg, b, dt, world, dist > pref + 0.8, true);
     b.cd -= dt;
     if (b.cd <= 0) {
-      const ok = d.moves.filter(m => (m.ph || 1) <= b.phase && dist >= m.d[0] && dist <= m.d[1] && m !== b.lastMv);
+      const ok = d.moves.filter(m => (m.ph || 1) <= b.phase && dist >= m.d[0] && dist <= m.d[1] && m !== b.lastMv && !(m.once && b.used && b.used.has(m)) && !(m.mode === 'space' && world.dim === 'viltrum'));
       if (ok.length) { let r = Math.random() * ok.reduce((s, m) => s + m.w, 0), mv = ok[0]; for (const m of ok) { r -= m.w; if (r <= 0) { mv = m; break; } } begin(Mg, b, mv, tg, world); }
     }
+  }
+  BOSS_HOOKS.think = (Mg, b, dt, world, players) => {
+    think(Mg, b, dt, world, players);
+    const c = b.calm ? 0 : b.state === 'intro' ? MOVES.indexOf('intro') << 4 : b.act ? (b.mvCode || 0) : b.openT > 0 ? MOVES.indexOf('open') << 4 : 0;
+    b.netAnim = (b.netAnim & 63) | (c << 6);
   };
   const nearest = (b, list) => { let best = null, bd = 1e9; for (const p of list) { const dd = p.pos.distanceTo(b.pos); if (dd < bd) { bd = dd; best = p; } } return best; };
   const face = (b, to, dt, k = 4) => { b.yaw += wrap(Math.atan2(to.x - b.pos.x, to.z - b.pos.z) - b.yaw) * Math.min(1, dt * k); };
@@ -339,10 +425,10 @@ export function installWorldBosses(M, minimap, opt = {}) {
     if (unstick(Mg, b, dt, world, true, false)) { b.wp = null; b.wpT = 25; }
     if (d.gait === 'float') hoverAt(b, home.y + 2.5, dt);
   }
-  function startFight(Mg, b) {
+  function startFight(Mg, b, quiet) {
     const d = b.def;
-    b.calm = false; b.state = 'intro'; b.t = 2.2; b.phase = 1; b.act = null; b.fightT = 0; b.berserk = false; b.lostT = 0; b.lastMv = null;
-    Mg.say(d.lines.intro);
+    b.calm = false; b.state = 'intro'; b.t = 2.2; b.phase = 1; b.act = null; b.fightT = 0; b.berserk = false; b.lostT = 0; b.lastMv = null; b.used = new Set();
+    if (!quiet) Mg.say(d.lines.intro);
     const q = b.pos; vis('shell', [q.x, q.y + b.h / 2, q.z, d.col, 10, 1.0, 0.45]); vis('ring', [q.x, q.y + 0.2, q.z, d.col, 14, 0.9]);
     vis('word', [q.x, q.y + b.h + 1.2, q.z, d.name, d.col, 2.2]);
     sfx('roar', { at: q, pitch: d.gait === 'stomp' ? 0.75 : 1 }); sfx('boss_spawn', { at: q, delay: 0.2 }); Mg.ctx.shake(0.7);
@@ -353,7 +439,7 @@ export function installWorldBosses(M, minimap, opt = {}) {
   }
   function phaseUp(Mg, b, players) {
     const d = b.def, q = b.pos.clone();
-    b.act = { k: 'roar', t: 0, end: 1.5 }; b.netAnim = PC('powerup'); stop(b);
+    b.act = { k: 'roar', t: 0, end: 1.5 }; b.netAnim = PC('powerup'); stop(b); setMv(b, 'roar');
     Mg.say(b.phase === 2 ? d.lines.ph2 : d.lines.ph3);
     vis('shell', [q.x, q.y + b.h / 2, q.z, d.col, 12, 0.9, 0.5]); vis('ring', [q.x, q.y + 0.2, q.z, d.col, 14, 0.8]);
     vis('word', [q.x, q.y + b.h + 1, q.z, b.phase === 3 ? 'ENRAGED!' : 'PHASE 2', b.phase === 3 ? RED : d.col, 2.2]);
@@ -389,7 +475,8 @@ export function installWorldBosses(M, minimap, opt = {}) {
   // ----- attacks -----
   function begin(Mg, b, mv, tg, world) {
     const d = b.def, q = b.pos, wind = (mv.wind || 0.6) * wmul(b);
-    b.lastMv = mv; b.act = { mv, k: mv.k, t: 0, wind, tg, stage: 0, hit: new Set(), n: 0 };
+    b.lastMv = mv; b.act = { mv, k: mv.k, t: 0, wind, tg, stage: 0, hit: new Set(), n: 0 }; setMv(b, mv.k, 'wind'); if (mv.once) (b.used ||= new Set()).add(mv);
+    if (d.fly && b.flying && !['carry', 'dash', 'dive', 'combo'].includes(mv.k)) b.flying = false; // lands for the ground moves
     const A = b.act, tp = tg.pos;
     A.dir = V3(tp.x - q.x, 0, tp.z - q.z).normalize(); b.yaw = Math.atan2(A.dir.x, A.dir.z);
     stop(b);
@@ -416,6 +503,7 @@ export function installWorldBosses(M, minimap, opt = {}) {
       case 'beam': b.netAnim = PC(mv.pose); A.aim = V3(tp.x, tp.y + 1, tp.z); sfx('boss_beam', { at: q, pitch: 0.8 }); break;
       case 'dive': b.netAnim = PC('charge'); A.wind = 0.55 * wmul(b); vis('burst', [q.x, q.y + 0.3, q.z, [[0.55, 0.5, 0.45], [0.4, 0.36, 0.3]], 16, 4, { glow: false, grav: 9 }]); break;
       case 'teleport': b.netAnim = PC('fingers'); A.wind = 0.4 * wmul(b); vis('shell', [q.x, q.y + 1.2, q.z, d.col, 2.5, 0.4, 0.5]); break;
+      case 'carry': b.netAnim = PC('charge'); A.from = q.clone(); lineTel(world, q, A.dir, Math.min(26, q.distanceTo(tp) + 2), wind, RED); sfx('boss_charge', { at: q, pitch: 0.7 }); break;
       case 'bomb': b.netAnim = PC('spiritbomb'); A.wind = 3.2 * wmul(b); A.sky = V3(q.x, q.y + 16, q.z); vis('shell', [q.x, q.y + 16, q.z, [0.6, 0.85, 1], 6, A.wind, 0.6]); Mg.say(`${d.name}: "Everyone... lend me your energy!"`); break;
     }
   }
@@ -426,6 +514,7 @@ export function installWorldBosses(M, minimap, opt = {}) {
     const A = b.act, d = b.def, mv = A.mv, q = b.pos; A.t += dt;
     const done = (open = 0.6) => { b.act = null; b.netAnim = 0; b.flying = d.gait === 'float'; b.cd = [0, 1.5, 1.1, 0.8][b.phase] * (b.berserk ? 0.6 : 1) + Math.random() * 0.5; if (open > 0.9) { b.openT = open; vis('word', [q.x, q.y + b.h + 0.6, q.z, 'OPEN!', [1, 0.95, 0.3], 1.1]); } else b.openT = 0; };
     if (A.k === 'roar') { stop(b); if (A.t > A.end) done(0); return; }
+    if ((b.mvCode >> 4) === MOVES.indexOf(A.k)) setMv(b, A.k, A.k === 'dive' ? ['wind', 'up', 'hang', 'down', 'land'][A.stage] : A.k === 'carry' ? ['wind', 'go', 'catch', 'down'][A.stage] : (A.stage > 0 || A.t >= A.wind) ? 'go' : 'wind');
     const tg = A.tg, tp = tg.pos;
     switch (A.k) {
       case 'combo': {
@@ -440,6 +529,7 @@ export function installWorldBosses(M, minimap, opt = {}) {
             const fw = V3(Math.sin(b.yaw), 0, Math.cos(b.yaw)), last = i === mv.poses.length - 1, reach = 2.4 + b.w;
             sfx('pw_punch', { at: q, pitch: d.gait === 'stomp' ? 0.6 : 0.9 });
             for (const p of players) { const v = p.pos.clone().sub(q); v.y = 0; const l = v.length(); if (l < reach && v.normalize().dot(fw) > 0.2 && Math.abs(p.pos.y - q.y) < b.h) { hurtP(Mg, b, p, mv.dmg * (last ? 1.6 : 1), q, last ? 20 : 8); vis('burst', [p.pos.x, p.pos.y + 1, p.pos.z, [d.col, WHITE], 10, 4, { grav: 2, life: 0.3 }]); if (last) Mg.ctx.shake(0.4); } }
+            if (last && d.hay) { vis('word', [q.x + fw.x * 2, q.y + b.h + 0.4, q.z + fw.z * 2, d.hay, d.col, 1.4]); vis('boom', [q.x + fw.x, q.y + 1.2, q.z + fw.z, fw.x, 0, fw.z]); sfx('boss_slam', { at: q, pitch: 0.8 }); }
           }
         }
         return;
@@ -449,7 +539,7 @@ export function installWorldBosses(M, minimap, opt = {}) {
         if (A.stage === 1) {
           const spd = mv.ground ? 30 : 48; b.vel.set(A.dir.x * spd, b.flying ? (A.from.y + 0.6 - q.y) * 6 : b.vel.y, A.dir.z * spd); b.yaw = Math.atan2(A.dir.x, A.dir.z);
           if (Math.random() < dt * 30) vis('burst', [q.x, q.y + 0.3, q.z, [[0.55, 0.5, 0.45], d.col], 3, 3, { glow: false, grav: 8 }]);
-          for (const p of players) if (!A.hit.has(p.id) && p.pos.distanceTo(V3(q.x, q.y + b.h * 0.4, q.z)) < b.w + 1.6) { A.hit.add(p.id); hurtP(Mg, b, p, mv.dmg, q.clone().addScaledVector(A.dir, -2), 30); vis('word', [p.pos.x, p.pos.y + 2, p.pos.z, 'WHAM!', d.col, 1.3]); Mg.ctx.shake(0.6); }
+          for (const p of players) if (!A.hit.has(p.id) && p.pos.distanceTo(V3(q.x, q.y + b.h * 0.4, q.z)) < b.w + 1.6) { A.hit.add(p.id); hurtP(Mg, b, p, mv.dmg, q.clone().addScaledVector(A.dir, -2), 30); vis('word', [p.pos.x, p.pos.y + 2, p.pos.z, mv.word || 'WHAM!', d.col, 1.3]); if (!mv.ground) vis('boom', [p.pos.x, p.pos.y + 1, p.pos.z, A.dir.x, 0, A.dir.z]); Mg.ctx.shake(0.6); }
           if (q.distanceTo(A.from) > A.len || A.t > 1.0) {
             stop(b); b.vel.y = 0; b.flying = false;
             // Phase 3: it turns and comes again (each one telegraphed, shorter).
@@ -465,7 +555,7 @@ export function installWorldBosses(M, minimap, opt = {}) {
         if (A.stage === 0) { if (A.t < A.wind) return; A.stage = 1; A.t = 0; b.netAnim = PC('land_smash'); vis('slam', [q.x, q.y, q.z, 1.2]); Mg.ctx.shake(1); sfx('boss_slam', { at: q }); }
         const r = 2 + A.t * 18;
         if (Math.floor(A.t / 0.09) !== A.n) { A.n = Math.floor(A.t / 0.09); vis('ring', [q.x, q.y + 0.25, q.z, [1, 0.5, 0.25], r + 0.5, 0.12]); }
-        for (const p of players) { if (A.hit.has(p.id)) continue; const dd = Math.hypot(p.pos.x - q.x, p.pos.z - q.z); if (Math.abs(dd - r) < 1.6 && grounded(world, p) && Math.abs(p.pos.y - q.y) < 2.5) { A.hit.add(p.id); hurtP(Mg, b, p, mv.dmg, V3(q.x, q.y - 2, q.z), 14); } }
+        for (const p of players) { if (A.hit.has(p.id)) continue; const dd = Math.hypot(p.pos.x - q.x, p.pos.z - q.z); if (Math.abs(dd - r) < 1.6 && grounded(world, p) && Math.abs(p.pos.y - q.y) < 2.5) { A.hit.add(p.id); if (mv.kneel) { hurtP(Mg, b, p, mv.dmg, V3(p.pos.x, p.pos.y + 5, p.pos.z), 4); vis('ring', [p.pos.x, p.pos.y + 0.1, p.pos.z, [0.6, 0.55, 0.5], 2.5, 0.4]); vis('burst', [p.pos.x, p.pos.y + 0.2, p.pos.z, [[0.5, 0.42, 0.3], [0.35, 0.3, 0.22]], 16, 3, { glow: false, grav: 8, life: 0.7 }]); } else hurtP(Mg, b, p, mv.dmg, V3(q.x, q.y - 2, q.z), 14); } }
         if (r > mv.r) done(1.1);
         return;
       }
@@ -562,6 +652,43 @@ export function installWorldBosses(M, minimap, opt = {}) {
         stop(b); if (A.t > 0.2) done(1.6); // stuck in the crater for a moment
         return;
       }
+      case 'carry': {
+        if (A.stage === 0) { stop(b); face(b, tp, dt, 6); if (A.t < A.wind) return; A.stage = 1; A.t = 0; b.flying = true; b.netAnim = PC('fly_viltrum'); vis('boom', [q.x, q.y + 1, q.z, A.dir.x, 0.2, A.dir.z]); sfx('pw_whoosh', { at: q, pitch: 0.6 }); }
+        if (A.stage === 1) { // straight at you
+          const to = V3(tp.x, tp.y + 0.6, tp.z), dv = to.clone().sub(q), l = dv.length();
+          b.vel.copy(dv.normalize().multiplyScalar(clamp(l * 6, 22, 54))); b.yaw = Math.atan2(dv.x, dv.z);
+          if (l < b.w + 1.5) {
+            A.stage = 2; A.t = 0; b.netAnim = PC('grapple');
+            vis('word', [tp.x, tp.y + 2.6, tp.z, mv.n.toUpperCase(), d.col, 1.5]); vis('boom', [tp.x, tp.y + 1, tp.z, 0, 1, 0]); Mg.ctx.shake(0.7); sfx('boss_slam', { at: q });
+            if (mv.say) Mg.say(`${d.name}: "${mv.say}"`); else if (mv.mode === 'space') Mg.say(`${d.name}: "Come. I will show you what Viltrum did to the last world that defied it."`);
+            hurtP(Mg, b, tg, mv.dmg * (mv.mode === 'space' ? 1 : 0.3), q, 0);
+            const msg = { mode: mv.mode, k: b.info.wb, hpK: b.hp / b.maxHp, ph: b.phase, dmg: mv.dmg * dmul(b) };
+            if (tg.id === 'me') W.onNet(msg); else if (opt.send) opt.send({ t: 'wbcarry', to: tg.id, ...msg });
+          } else if (A.t > 1.1) { b.flying = false; b.vel.set(0, 0, 0); if (b.used) b.used.delete(mv); done(1.8); } // missed: wide open, and he'll try again later
+          return;
+        }
+        if (A.stage === 2) { // holding you, going up
+          const up = mv.mode === 'space' || A.t < 1.15;
+          b.netAnim = PC(up ? 'fly_viltrum' : 'fly_dive'); b.vel.set(0, 0, 0);
+          q.set(tp.x - Math.sin(b.yaw) * 0.9, tp.y - 0.3, tp.z - Math.cos(b.yaw) * 0.9); b.target.copy(q);
+          if (Math.random() < dt * 30) M.fx.emit({ x: q.x + rnd(0.4), y: q.y, z: q.z + rnd(0.4), vx: 0, vy: up ? -20 : 20, vz: 0, life: 0.35, color: WHITE, grav: 0, drag: 0, glow: true });
+          if (mv.mode === 'space') {
+            if (A.t > 2.3) {
+              if (opt.hasDim && opt.hasDim('viltrum')) { Mg.say(`${d.name} vanished into the sky with his prey... bound for Viltrum.`); W.gone.set(b.id, Date.now() + 3 * 60 * 1000); Mg.remove(b); return; }
+              b.flying = false; done(1.5);
+            }
+            return;
+          }
+          if (A.t > 1.15) { A.stage = 3; A.t = 0; }
+          return;
+        }
+        // "Think, Mark!": straight down with you, into the ground
+        const g = gy(world, tp.x, tp.y + 1, tp.z), to = V3(tp.x, g, tp.z); b.netAnim = PC('fly_dive');
+        const dv = to.clone().sub(q), l = dv.length();
+        if (l < 1.4 || A.t > 2.4) { q.copy(to); b.vel.set(0, 0, 0); b.flying = false; b.netAnim = PC('land_smash'); vis('slam', [to.x, to.y, to.z, 1.6]); vis('ring', [to.x, to.y + 0.2, to.z, d.col, 10, 0.7]); Mg.ctx.shake(1); sfx('boss_slam', { at: to }); done(1.4); }
+        else b.vel.copy(dv.normalize().multiplyScalar(Math.max(40, l * 8)));
+        return;
+      }
       case 'teleport': {
         stop(b);
         if (A.t < A.wind) return;
@@ -624,10 +751,11 @@ export function installWorldBosses(M, minimap, opt = {}) {
     Mg.ctx.bossDefeated(b.type);
   };
   BOSS_HOOKS.dying = (Mg, b, dt) => {
-    if (!b.markedDown) { b.markedDown = true; const w = Mg.ctx.world(); if (w && b.id.startsWith('wb_')) setDown(w, b.id); }
+    if (!b.markedDown) { b.markedDown = true; const w = Mg.ctx.world(); if (w && b.id.startsWith('wb_')) { setDown(w, b.id); if (w.dim === 'viltrum') setDown(w, 'wb_earth_' + b.info.wb); } }
     b.root.position.copy(b.pos);
     const pm = b.pm, d = b.def;
     pm.animate(dt, { yaw: b.yaw + Math.PI, pitch: 0, speed: 0, moveYaw: b.yaw + Math.PI, pose: b.deadT < 1.2 ? 'downed' : 'ko' });
+    try { animateBoss(pm, { hero: b.info.wb, move: 'dying', pose: b.deadT < 1.2 ? 'downed' : 'ko', t: b.deadT, dt, speed: 0, calm: false, phase: 3, flying: false, holding: false, age: b.age }); } catch (e) { }
     if (Math.random() < dt * 14) Mg.fx.burst(b.pos.x + rnd(1), b.pos.y + Math.random() * b.h * 0.5, b.pos.z + rnd(1), [d.col, WHITE], 5, 3, { grav: -1, life: 0.6 });
     if (b.deadT > 2.6 && !b.gone) { b.gone = true; Mg.fx.burst(b.pos.x, b.pos.y + 1, b.pos.z, [d.col, WHITE], 60, 9, { grav: 0, life: 0.9 }); b.root.visible = false; }
   };
@@ -641,7 +769,7 @@ export function installWorldBosses(M, minimap, opt = {}) {
     const lp = b.lastP || (b.lastP = b.pos.clone()), mvx = (b.pos.x - lp.x) / Math.max(dt, 1e-3), mvz = (b.pos.z - lp.z) / Math.max(dt, 1e-3); lp.copy(b.pos);
     b.spd = (b.spd || 0) + (clamp(Math.hypot(mvx, mvz), 0, 60) - (b.spd || 0)) * Math.min(1, dt * 8);
     if (b.spd > 0.3) b.mvYaw = Math.atan2(mvx, mvz);
-    const pose = POSES[b.netAnim] || (d.gait === 'float' ? (b.spd > 3 ? 'fly_ki' : 'hover_ki') : '');
+    const pose = POSES[b.netAnim & 63] || (d.gait === 'float' ? (b.spd > 3 ? 'fly_ki' : 'hover_ki') : '');
     const me = Mg.ctx.localPos(), fighting = !b.calm;
     const lookYaw = fighting && me ? Math.atan2(me.x - b.pos.x, me.z - b.pos.z) : b.yaw;
     // The slow ones walk slow on purpose: a calmer stride (lower speed fed to the rig) for a heavier, deliberate gait.
@@ -657,6 +785,8 @@ export function installWorldBosses(M, minimap, opt = {}) {
       if (d.gait === 'prowl') { P.rightArm.rotation.x -= 0.5; P.leftArm.rotation.x -= 0.5; P.rightArm.rotation.z += 0.25; P.leftArm.rotation.z -= 0.25; }
       if (d.gait === 'storm') { P.rightArm.rotation.x = 0.25 + Math.sin(pm.anim.limb) * 0.2; }
     }
+    const mc = b.netAnim >> 6, mvs = mvName(mc); if (mc !== b.amc) { b.amc = mc; b.amT = 0; } else b.amT = (b.amT || 0) + dt;
+    try { animateBoss(pm, { hero: b.info.wb, move: mvs, pose, t: b.amT, dt, speed: b.spd, calm: b.calm, phase: b.phase || 1, flying: /fly|hover/.test(pose), holding: mvs === 'carry:catch', age: b.age }); } catch (e) { if (!W.animErr) { W.animErr = true; console.warn('bossanims', e); } }
     // Heavy footfalls: the ground shakes, dust kicks up, a deep thud (louder the bigger they are).
     if (d.heavy && !pose && b.spd > 0.4 && d.gait !== 'float') {
       const step = Math.floor(pm.anim.limb / Math.PI);

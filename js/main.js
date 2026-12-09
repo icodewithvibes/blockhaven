@@ -24,6 +24,7 @@ import { Sky } from './sky.js';
 import { SunShadow, Post } from './post.js';
 import { BossManager, BOSS_INFO } from './bosses.js';
 import { installWorldBosses } from './worldbosses.js';
+import { installViltrum } from './viltrum.js';
 import { DomainRift } from './domain.js';
 import { FlightSmash } from './smash.js';
 import { Watchers } from './watchers.js';
@@ -578,6 +579,7 @@ function onCustom(m, from) {
     case 'phurt': if (net.online && m.to === net.myId) { if (here) hurtLocal(+m.n || 1, Array.isArray(m.f) ? new THREE.Vector3(...m.f) : null, +m.k || 0); return false; } return true;
     case 'say': if (here && typeof m.text === 'string') bossSay(m.text.slice(0, 200)); return true;
     case 'bossdown': onBossDown(m.type); return true;
+    case 'wbcarry': if (net.online && m.to === net.myId) { if (here) worldBosses.onNet(m); return false; } return true; // a world boss carrying you off (worldbosses.js)
     // Rick & Morty in multiplayer: the host runs them; everyone else talks to them through the host.
     // Rick & Morty in multiplayer: whoever runs the world they're in runs them (see agents.runs); everyone else
     // sends talk and punches to everyone, and gets their speech, effects and orders back. All of it is passed on.
@@ -2429,7 +2431,7 @@ function frame(now, bg) {
     const dts = dt * (G.timeScale || 1) * combat.scale; // hit-stop and perfect-dodge slow motion slow the world, not you
     mobs.update(dts, camera.position); xenos.update(dts); pgun.lateUpdate(dts);
     agents.update(dt);
-    bosses.update(dts); rift.update(dt); impact.update(dt);
+    bosses.update(dts); rift.update(dt); impact.update(dt); viltrumSky.update(dt);
     watchers.update(dt, camera, dayAmount() < 0.2 && G.state === 'playing' && G.dim === 'earth');
     nightLife.update(dt, camera, dayAmount(), G.state === 'playing' && G.dim === 'earth' && !G.player.headInWater);
     soundscape.update(dt);
@@ -2695,7 +2697,11 @@ window.__friends = friends;
 const minimap = new Minimap({ world: () => G.world, player: () => G.player, remotes: () => G.remotes, playing: () => G.state === 'playing' && !!G.world, dim: () => G.dim, color: id => friends.color(id) });
 window.__minimap = minimap;
 // Roaming world bosses: real heroes who own a territory each (js/worldbosses.js).
-const worldBosses = installWorldBosses(bosses, minimap, { toast: m => toast(m) }); window.__bh.worldBosses = worldBosses;
+const worldBosses = installWorldBosses(bosses, minimap, {
+  toast: m => toast(m), player: () => (G.state === 'playing' ? G.player : null), hurt: (n, from, knock) => hurtLocal(n, from, knock),
+  send: m => leadSend(m), hasDim: id => !!DIM_NAMES[id], goDim: (d, pos, o) => switchDim(d, pos, o), returnEarth: () => returnEarth(),
+}); window.__bh.worldBosses = worldBosses;
+const viltrumSky = installViltrum(scene, () => G.dim); // Viltrum's broken moon and its dead, drifting overhead (viltrum.js)
 function talkTo(m) { if (talk.open || G.state !== 'playing') return; if (m.rm) { G.mouseL = G.mouseR = false; agents.openChat(m.rm); return; } G.mouseL = G.mouseR = false; talk.talk(m); }
 function npcHurt(m) {
   if (m.rm) { agents.hurt(m); return; }
