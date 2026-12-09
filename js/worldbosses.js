@@ -34,7 +34,7 @@ const RESPAWN = 10 * 60 * 1000, ARENA = 24, LEASH = 62, SEE = 125, DROP = 165;
 const ROSTER = {
   thragg: {
     name: 'THRAGG', title: 'Grand Regent of Viltrum', skin: 'thragg-24084761.png', hp: 1500, scale: 1.3, walk: 1.25, run: 6.5, armor: 0.7,
-    gait: 'regal', heavy: 0.5, col: [0.85, 0.08, 0.12], eyes: '#ff2a2a', pref: 2.6, idle: ['stare'], hazard: 'quake', fly: true, hay: 'FALL.',
+    gait: 'regal', heavy: 0.5, col: [0.85, 0.08, 0.12], eyes: '#ff2a2a', pref: 2.6, idle: ['stare'], hazard: 'quake', fly: true, hay: 'FALL.', cape: 'battlebeast',
     moves: [
       { k: 'combo', w: 3, d: [0, 4.2], poses: ['jab', 'hook', 'superpunch'], dmg: 3 },
       { k: 'dash', w: 3, d: [5, 30], n: "Regent's Blow", word: 'FALL.', wind: 0.95, dmg: 8, chain: 3 },
@@ -241,6 +241,7 @@ export function installWorldBosses(M, minimap, opt = {}) {
     const cv = sk ? sk.canvas : document.createElement('canvas'); if (!sk) { cv.width = cv.height = 64; const g = cv.getContext('2d'); g.fillStyle = '#333'; g.fillRect(0, 0, 64, 64); }
     const pm = new PlayerModel(cv, sk ? sk.slim : false, '☠ ' + d.name); pm.root.scale.setScalar(d.scale); inner.add(pm.root);
     if (pm.tag) { pm.tag.position.y = 2.25; pm.tag.material.color.setRGB(1, 0.55, 0.5); }
+    if (d.cape && pm.setCape) pm.setCape(d.cape); // Thragg wears the Battle Beast's hide (capes.js)
     b.pm = pm; b.skinReady = !!sk; b.def = d; b.calm = true; b.state = 'roam';
     return { root, inner, P: {}, mat: new THREE.MeshLambertMaterial(), glow: new THREE.MeshBasicMaterial() };
   };
