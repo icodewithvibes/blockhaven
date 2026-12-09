@@ -6,6 +6,7 @@ import { hash3 } from './noise.js';
 import { generatePirate, pirateHeight } from './pirateworld.js';
 import { generateViltrum, viltrumHeight } from './viltrum.js';
 import { generateCentral, centralHeight } from './flashworld.js';
+import { generateSpider, spiderHeight } from './spiderworld.js';
 
 const CS = 16, H = 80, G0 = 34;             // ground level
 const ROAD = [10, 16], WALK = [[8, 9], [17, 18]]; // the street runs east-west through the landing spot (0.5, 13.5)
@@ -24,6 +25,9 @@ export const DIMS = {
   // Central City (flashworld.js / flash.js): the Flash's home town, STAR Labs, and a story from Barry's childhood on.
   central: { name: 'Central City', sky: 0x8ab8e6, sun: [1.04, 1.0, 0.96], g: 1, gen: generateCentral, height: centralHeight,
     hello: 'Central City. Home of STAR Labs... and, one day, of the fastest man alive.' },
+  // New York (spiderworld.js / spider.js): towers to swing through, Queens across the river, and Spider-Man's story.
+  spider: { name: 'New York', sky: 0x9cc8f0, sun: [1.06, 1.0, 0.94], g: 1, gen: generateSpider, height: spiderHeight,
+    hello: 'New York. Tall towers, long avenues... and a kid in Queens who is about to have a very strange week.' },
 };
 
 export function dimHeight(world, x, z) {

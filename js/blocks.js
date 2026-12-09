@@ -1,5 +1,6 @@
 // Block registry. Add new blocks here (and a painter in textures.js for any new tile).
 import { FLASH_TILES } from './flashtex.js';
+import { SPIDER_TILES } from './spidertex.js';
 export const TILES = [
   'grass_top', 'grass_side', 'dirt', 'stone', 'cobble', 'sand', 'log_side', 'log_top', 'leaves', 'planks',
   'glass', 'water', 'bedrock', 'brick', 'snow', 'snow_side', 'gravel', 'coal_ore', 'iron_ore',
@@ -27,6 +28,8 @@ export const TILES = [
   'door_lo', 'door_hi', 'trapdoor', 'ladder', 'bed_head', 'bed_foot', 'bed_side', 'bed_foot_blue', 'bed_side_blue', 'gate',
   // Central City, the Flash world (flashtex.js)
   ...FLASH_TILES,
+  // New York, the Spider-Man world (spidertex.js)
+  ...SPIDER_TILES,
 ];
 const T = Object.fromEntries(TILES.map((n, i) => [n, i]));
 
@@ -53,6 +56,10 @@ export const B = {
   // Central City (the Flash world): 240-254.
   ASPHALT: 240, ROAD_LINE: 241, SIDEWALK: 242, CITY_BRICK: 243, OFFICE_GLASS: 244, OFFICE_LIT: 245, CONCRETE: 246, STAR_STEEL: 247,
   STAR_GLASS: 248, LAB_FLOOR: 249, LAB_SCREEN: 250, PIPE_CELL: 251, TREADMILL: 252, CAFE_SIGN: 253, ACCEL_RING: 254,
+  // New York (the Spider-Man world): 222-229, 231-238 and 192-197 (218-221 are the gate's states, 230 is an item).
+  BROWNSTONE: 222, TOWER_GLASS: 223, TOWER_LIT: 224, LIMESTONE: 225, LIME_WINDOW: 226, TAR_ROOF: 227, WATER_TANK: 228, GIRDER: 229,
+  NY_ROAD: 231, NY_LINE: 232, NY_WALK: 233, CROSSWALK: 234, BILLBOARD: 235, OSCORP_GLASS: 236, BUGLE_SIGN: 237, FIRE_ESCAPE: 238,
+  SASH_WINDOW: 192, SASH_BLIND: 193, NY_BRICK: 194, GLASS_BAND: 195, CORNICE: 196, LAMP_POST: 197,
 };
 
 export const BLOCKS = [];
@@ -193,6 +200,29 @@ def(B.TREADMILL, 'Speed Lab Treadmill', ['treadmill', 'star_steel', 'star_steel'
 def(B.CAFE_SIGN, 'Cafe Sign', 'cafe_sign', { hardness: 1, emissive: true, sound: 'wood' });
 def(B.ACCEL_RING, 'Accelerator Ring', 'accel_ring', { hardness: 8, emissive: true });
 
+// New York (spiderworld.js): towers, rooftops and streets to swing through.
+def(B.BROWNSTONE, 'Brownstone', 'brownstone', { hardness: 3 });
+def(B.TOWER_GLASS, 'Tower Glass', 'tower_glass', { hardness: 1.2, sound: 'glass' });
+def(B.TOWER_LIT, 'Lit Tower Window', 'tower_lit', { hardness: 1.2, emissive: true, sound: 'glass' });
+def(B.LIMESTONE, 'Limestone', 'limestone', { hardness: 3 });
+def(B.LIME_WINDOW, 'Limestone Window', ['limestone', 'limestone', 'lime_window'], { hardness: 2 });
+def(B.TAR_ROOF, 'Roof Tar', 'tar_roof', { hardness: 1.5 });
+def(B.WATER_TANK, 'Water Tower', ['tank_top', 'tank_top', 'tank_wood'], { hardness: 2, sound: 'wood' });
+def(B.GIRDER, 'Steel Girder', 'girder', { type: CUTOUT, hardness: 6 });
+def(B.NY_ROAD, 'City Road', 'ny_road', { hardness: 2 });
+def(B.NY_LINE, 'Lane Line', ['ny_line', 'ny_road', 'ny_road'], { hardness: 2 });
+def(B.NY_WALK, 'City Sidewalk', ['ny_walk', 'ny_walk', 'limestone'], { hardness: 2.2 });
+def(B.CROSSWALK, 'Crosswalk', ['crosswalk', 'ny_road', 'ny_road'], { hardness: 2 });
+def(B.BILLBOARD, 'Billboard', 'billboard', { hardness: 1, emissive: true });
+def(B.OSCORP_GLASS, 'Oscorp Glass', 'oscorp_glass', { hardness: 1.5, sound: 'glass' });
+def(B.BUGLE_SIGN, 'Bugle Globe Sign', 'bugle_sign', { hardness: 1, emissive: true });
+def(B.FIRE_ESCAPE, 'Fire Escape', ['fire_escape', 'fire_escape', 'fire_rail'], { type: CUTOUT, hardness: 3 });
+def(B.SASH_WINDOW, 'Sash Window', ['cornice_top', 'cornice_top', 'sash_window'], { hardness: 1, sound: 'glass' });
+def(B.SASH_BLIND, 'Sash Window (Blind)', ['cornice_top', 'cornice_top', 'sash_blind'], { hardness: 1, sound: 'glass' });
+def(B.NY_BRICK, 'City Brick', 'ny_brick', { hardness: 3 });
+def(B.GLASS_BAND, 'Spandrel Glass', 'glass_band', { hardness: 1.2, sound: 'glass' });
+def(B.CORNICE, 'Cornice', ['cornice_top', 'cornice_top', 'cornice'], { hardness: 3 });
+
 // ----- Working blocks: doors, trapdoors, ladders, beds and gates -----
 // Each is drawn as a few boxes, given in 16ths of a block: [x0, y0, z0, x1, y1, z1]. Ids that only differ by state
 // (open, facing, which half) are 'variants': they drop and show in the block index as their base block.
@@ -205,6 +235,7 @@ for (let id = B.DOOR; id < B.DOOR + 8; id++) {
   shaped(id, 'Door', ['planks', 'planks', upper ? 'door_hi' : 'door_lo'], axis ? swapXZ(box) : box,
     { solid: !open, drop: B.DOOR, variant: id !== B.DOOR, icon: ['door_hi', 'door_lo'] });
 }
+shaped(B.LAMP_POST, 'Lamp Post', 'lamp_iron', [[6.5, 0, 6.5, 9.5, 16, 9.5], [5.5, 0, 5.5, 10.5, 1.5, 10.5]], { hardness: 3, sound: 'metal' }); // New York street lamps
 shaped(B.TRAPDOOR, 'Trapdoor', 'trapdoor', [[0, 13, 0, 16, 16, 16]], { icon: ['trapdoor'] });
 shaped(B.TRAPDOOR_OPEN, 'Trapdoor', 'trapdoor', [[0, 0, 0, 16, 16, 3]], { solid: false, drop: B.TRAPDOOR, variant: true });
 // Ladders hug the wall they were put against: -x, +x, -z, +z side of the cell.
@@ -247,7 +278,7 @@ export const CREATIVE_LIST = BLOCKS.filter(b => b && b.id !== 0 && !NOT_IN_CREAT
 for (const [mat, ids] of Object.entries({
   dirt: [B.DIRT, B.FARMLAND, B.PATH, B.MOON_DUST],
   sand: [B.MARS_SAND],
-  gravel: [B.GRAVEL],
+  gravel: [B.GRAVEL, B.TAR_ROOF],
   snow: [B.SNOW, B.SNOW_BLOCK],
-  metal: [B.GOLD_BLOCK, B.DIAMOND_BLOCK, B.DOOM_STEEL, B.DOOM_TRIM, B.ALIEN_METAL, B.LANTERN, B.STAR_STEEL, B.ACCEL_RING, B.TREADMILL],
+  metal: [B.GOLD_BLOCK, B.DIAMOND_BLOCK, B.DOOM_STEEL, B.DOOM_TRIM, B.ALIEN_METAL, B.LANTERN, B.STAR_STEEL, B.ACCEL_RING, B.TREADMILL, B.GIRDER, B.FIRE_ESCAPE, B.LAMP_POST],
 })) for (const id of ids) if (id !== undefined && BLOCKS[id]) BLOCKS[id].sound = mat;

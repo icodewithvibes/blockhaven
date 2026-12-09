@@ -119,6 +119,15 @@ export function makeBlockMaterials(tex) {
       float alpha = uAlphaMode < 0.5 ? 1.0 : c.a;
       if (vFlag > 4.5 && vFlag < 5.5) {
         col = c.rgb * mix(1.15, 1.7, 1.0 - uDay);   // glowing blocks shine brighter in the dark (and bloom)
+        // A lit window (glazed texels in a glowing block): by day the glass mostly mirrors the sky and the room
+        // behind it is only a faint warm hint; at dusk the reflection fades and the light inside takes over.
+        if (uAlphaMode < 0.5 && abs(texelFetch(uTex, ivec3(clamp(ivec2(f * 16.0), 0, 15), int(vLayer + 0.5)), 0).a * 255.0 - 178.0) < 3.5) {
+          vec3 V = normalize(cameraPosition - vWorld), R = reflect(-V, n);
+          vec3 env = reflSky(vec3(R.x, max(R.y, 0.0) * 0.8 + 0.03, R.z)) / (0.25 + 0.75 * uDay);
+          env = mix(env, env * vec3(0.28, 0.3, 0.34), smoothstep(0.22, -0.08, R.y));
+          float day = smoothstep(0.25, 0.75, uDay);
+          col = mix(col, mix(c.rgb * 0.32, env, 0.7), day * 0.9);
+        }
       } else {
         float plant = (vFlag > 1.5 && vFlag < 3.5) ? 1.0 : 0.0;
         float up = mix(n.y, 0.55, plant);
@@ -157,6 +166,16 @@ export function makeBlockMaterials(tex) {
             float spec = pow(max(dot(reflect(-uSunDir, n), normalize(cameraPosition - vWorld)), 0.0), 5.0);
             col += uSunCol * spec * (0.55 + 0.45 * sin(uTime * 2.6 + sp * 90.0)) * 0.9 * sh * uDay * dot(c.rgb, vec3(0.4));
           }
+        }
+        // Glazing: window glass painted into solid blocks (texel alpha 178, see spidertex.js) mirrors the sky with a
+        // fresnel falloff, goes dark where it would reflect the street and the towers opposite, and catches the sun.
+        if (uAlphaMode < 0.5 && vFlag < 0.5 && abs(texelFetch(uTex, ivec3(clamp(ivec2(f * 16.0), 0, 15), int(vLayer + 0.5)), 0).a * 255.0 - 178.0) < 3.5) {
+          vec3 V = normalize(cameraPosition - vWorld), R = reflect(-V, n);
+          float fres = 0.12 + 0.88 * pow(1.0 - max(dot(V, n), 0.0), 3.0);
+          vec3 env = reflSky(vec3(R.x, max(R.y, 0.0) * 0.8 + 0.03, R.z)) / (0.25 + 0.75 * uDay);
+          env = mix(env, env * vec3(0.28, 0.3, 0.34), smoothstep(0.22, -0.08, R.y));   // the city below the horizon line
+          col = mix(col * 0.8, env * mix(0.08, 1.0, uDay), clamp(fres, 0.0, 0.85));
+          col += uSunCol * pow(max(dot(R, uSunDir), 0.0), 140.0) * 2.4 * sh * uDay;
         }
         if (vFlag > 6.5) col *= 1.0 + 0.06 * sin(vWorld.x * 0.7 + vWorld.z * 0.5 + uTime * 1.3) * uWind;  // wind ripples over grass
         // Wet sand and stone right at the waterline.

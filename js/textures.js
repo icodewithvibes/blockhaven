@@ -4,6 +4,7 @@
 import { TILES, BLOCKS, TYPE, PLANT } from './blocks.js';
 import { mulberry32 } from './noise.js';
 import { FLASH_PAINT } from './flashtex.js';
+import { SPIDER_PAINT } from './spidertex.js';
 
 const S = 16;
 
@@ -596,6 +597,8 @@ for (const [n, c] of Object.entries(WOOL)) {
 }
 
 Object.assign(PAINT, FLASH_PAINT); // Central City (the Flash world)
+Object.assign(PAINT, SPIDER_PAINT); // New York (the Spider-Man world)
+
 let cache = null;
 export function buildTiles() {
   if (cache) return cache;

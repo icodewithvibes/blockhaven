@@ -171,7 +171,7 @@ export class PortalGun {
     this.menu.innerHTML = `<div class="box"><h3>PORTAL GUN · WHERE TO?</h3><div class="hint">Click a place (or use the arrow keys and Enter). R or Esc closes.</div><div class="grid">${DESTS.map((d, i) => `<button data-d="${esc(d)}"><span class="c">${esc(CODE[d] || d.slice(1, 7).toUpperCase())}</span><span class="n">${esc(this.destName(d))}</span><span class="a">${esc(ABOUT[d] || '')}</span></button>`).join('')}</div></div>`;
   }
   // A dimension Rick and Morty just made up: it goes on the gun's list too.
-  addDest(id, about) { if (!DESTS.includes(id)) DESTS.push(id); ABOUT[id] = String(about || '').slice(0, 60); CODE[id] = id.slice(1, 7).toUpperCase(); const saved = localStorage.getItem('blockhaven_pgun_mode'); if (saved === id) this.mode = DESTS.indexOf(id); if (this.menuOn) { this.fillMenu(); this.markPick(); } }
+  addDest(id, about, code) { if (!DESTS.includes(id)) DESTS.push(id); ABOUT[id] = String(about || '').slice(0, 60); CODE[id] = code || id.slice(1, 7).toUpperCase(); const saved = localStorage.getItem('blockhaven_pgun_mode'); if (saved === id) this.mode = DESTS.indexOf(id); if (this.menuOn) { this.fillMenu(); this.markPick(); } }
   openMenu() {
     this.fillMenu(); this.menuOn = true; this.pick = this.mode; this.markPick(); this.menu.classList.add('on');
     if (document.pointerLockElement) document.exitPointerLock();

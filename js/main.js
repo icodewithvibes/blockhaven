@@ -55,6 +55,7 @@ import { Voyage } from './voyage.js';
 import { Xenos, SPECIES } from './xeno.js';
 import { Pirate } from './pirate.js';
 import { Flash } from './flash.js';
+import { Spider } from './spider.js';
 
 THREE.ColorManagement.enabled = false;
 const $ = id => document.getElementById(id);
@@ -2458,7 +2459,7 @@ function frame(now, bg) {
   camera.rotation.z += combat.roll + (powers.camRoll || 0); combat.draw(dt); // camRoll: the web line's lean (spiderkit.js)
   updateSky(dt);
   spaceView.update(dt, camera, G.dim, { alt: G.dim === 'earth' ? G.alt || 0 : 0 });
-  ufos.update(dt, camera, { alt: G.dim === 'earth' ? G.alt || 0 : 0, night: dayAmount() < 0.25 }); junk.update(dt); pirate.update(dt, camera.position); cityFlash.update(dt, camera.position);
+  ufos.update(dt, camera, { alt: G.dim === 'earth' ? G.alt || 0 : 0, night: dayAmount() < 0.25 }); junk.update(dt); pirate.update(dt, camera.position); cityFlash.update(dt, camera.position); spider.update(dt, camera);
   updateSpaceHud();
   // Local model (visible in 3rd person, always animated so it's ready).
   localModel.root.visible = (G.camMode !== 0 || cutscene.active || !!(pirate.at && pirate.at.piloting) || cityFlash.showMe) && !cityFlash.hideMe;
@@ -2932,6 +2933,21 @@ const cityFlash = new Flash(scene, {
   unlock: () => { settings.heroSkin = 'the-flash.png'; settings.power = 'speedster'; saveSettings(); powers.setPower('speedster'); refreshPowerUI(); loadImage('skins/the-flash.png').then(processSkin).then(r => setMySkin(r.canvas, r.slim, true)).catch(() => { }); },
 });
 window.__bh.flash = cityFlash;
+// New York (spider.js): Peter Parker's story from the school trip to the friendly neighbourhood hero, with crimes, backpacks and villains.
+const spider = new Spider(scene, {
+  dim: () => G.dim, world: () => G.world, player: () => G.player, playing: () => G.state === 'playing', cine: () => cutscene.active,
+  flags: () => talk.state.flags, save: () => saveSoon(), fx, toast, tone: playTone, questSound, nameOf, cutscene, switchDim: (d, pos, o) => switchDim(d, pos, o),
+  hurt: (n, from, knock) => hurtLocal(n, from, knock), give: (id, n) => giveOrDrop({ id, count: n }), drop: (id, n, x, y, z) => mobs.dropItem(id, n, x, y, z, true),
+  shake: a => powerCtx.shake(a), flash: a => { fx.flash = Math.max(fx.flash || 0, a); },
+  hold: on => { agents.hold = on; $('hud').classList.toggle('cine', on); G.mouseL = G.mouseR = false; },
+  kit: () => settings.power || 'none', setPowerTemp: id => { powers.setPower(id); refreshPowerUI(); }, restorePower: () => { powers.setPower(settings.power || 'none'); refreshPowerUI(); },
+  giveKit: kit => { settings.power = kit; saveSettings(); powers.setPower(kit); refreshPowerUI(); },
+  tempSkin: c => setMySkin(c, false, false),
+  restoreSkin: () => { const s = JSON.parse(localStorage.getItem('bh_skin') || 'null'); if (s && s.data) loadImage(s.data).then(img => setMySkin(processSkin(img).canvas, !!s.slim, false)).catch(() => { }); else setMySkin(defaultSkinCanvas(), false, false); },
+  heroSkin: file => loadImage('skins/' + file).then(processSkin).then(r => { settings.heroSkin = file; saveSettings(); setMySkin(r.canvas, r.slim, true); }).catch(() => { }),
+});
+spider.hookPowers(powerCtx); pgun.addDest('spider', 'Towers, Queens and a web-slinger\'s story', 'NYC');
+window.__bh.spider = spider;
 // Rick's workshop (workshop.js): when nobody's giving them orders, Rick and Morty get on with their work.
 let wsFxT = 0;
 const workshop = new Workshop({
