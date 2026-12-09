@@ -425,7 +425,7 @@ export function animateBoss(pm, st) {
 // turns, settles when he stops and ripples in the wind. Collision keeps it behind the back and the legs.
 const _v = new THREE.Vector3(), _a = new THREE.Vector3(), _q = new THREE.Quaternion(), _m = new THREE.Matrix4(), _s = new THREE.Vector3();
 function cloth(pm, s, dt, T) {
-  const cape = pm.cape, segs = (cape.userData.segs && cape.userData.segs.length) ? cape.userData.segs : [cape];
+  const cape = pm.cape, segs = (cape.userData.segs && cape.userData.segs.length) ? cape.userData.segs : cape.userData.lower ? [cape, cape.userData.lower] : [cape];
   const n = segs.length, body = pm.parts.body;
   pm.root.updateMatrixWorld(true);
   cape.getWorldScale(_s); const wsc = _s.y;
@@ -433,13 +433,13 @@ function cloth(pm, s, dt, T) {
   let C = s.cloth;
   if (!C || C.n !== n) {
     const len = []; const H = cape.userData.height || 20;
-    for (let i = 0; i < n; i++) { const nx = segs[i + 1]; len.push(nx ? Math.max(0.5, Math.abs(nx.position.y)) : (H / n)); }
+    for (let i = 0; i < n; i++) { const nx = segs[i + 1]; len.push(nx ? Math.max(0.5, Math.abs(nx.position.y)) : i ? len[i - 1] : H); }
     C = s.cloth = { n, len, p: [], o: [], init: false };
     for (let i = 0; i <= n; i++) { C.p.push(new THREE.Vector3()); C.o.push(new THREE.Vector3()); }
   }
   for (const sg of segs) sg.rotation.set(0, 0, 0);
   cape.updateMatrixWorld(true);
-  const anchor = (segs[0] === cape ? cape : segs[0]).getWorldPosition(_a);
+  const anchor = segs[0].getWorldPosition(_a);
   const L = C.len.map(l => l * wsc);
   if (!C.init || C.p[0].distanceTo(anchor) > 4) { // first frame or a teleport: hang straight down
     let y = 0; for (let i = 0; i <= n; i++) { C.p[i].set(anchor.x, anchor.y - y, anchor.z); C.o[i].copy(C.p[i]); y += L[i] || 0; }
@@ -465,7 +465,7 @@ function cloth(pm, s, dt, T) {
       }
       for (let i = 2; i <= n; i++) { // a little bending stiffness: heavy hide, not silk
         const p0 = C.p[i - 2], p1 = C.p[i - 1], p = C.p[i]; _v.subVectors(p1, p0).normalize().multiplyScalar(L[i - 1]).add(p1);
-        p.lerp(_v, 0.12);
+        p.lerp(_v, 0.3);
       }
       for (let i = 1; i <= n; i++) { // stay behind the back and behind the legs (in body space, pixels)
         _v.copy(C.p[i]).applyMatrix4(_m);
