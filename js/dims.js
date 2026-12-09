@@ -4,6 +4,7 @@
 import { B, BLOCKS, SOLID } from './blocks.js';
 import { hash3 } from './noise.js';
 import { generatePirate, pirateHeight } from './pirateworld.js';
+import { generateViltrum, viltrumHeight } from './viltrum.js';
 
 const CS = 16, H = 80, G0 = 34;             // ground level
 const ROAD = [10, 16], WALK = [[8, 9], [17, 18]]; // the street runs east-west through the landing spot (0.5, 13.5)
@@ -16,6 +17,9 @@ export const DIMS = {
   // The Grand Line (pirateworld.js / pirate.js): open sea, islands, and the Straw Hat Pirates.
   grand: { name: 'the Grand Line', sky: 0x7cc4f4, sun: [1.08, 1.02, 0.94], g: 1, gen: generatePirate, height: pirateHeight,
     hello: 'The Grand Line! Open sea and islands. Someone in a straw hat is waving at you from the harbor.' },
+  // Viltrum (viltrum.js): the ruined Viltrumite capital. Only the Thragg fight takes you there.
+  viltrum: { name: 'Viltrum', sky: 0xc0583a, sun: [1.2, 0.78, 0.6], g: 1.3, day: 0.85, gen: generateViltrum, height: viltrumHeight,
+    hello: 'Viltrum. The heart of the old empire, in ruins. Something is watching from the arena.' },
 };
 
 export function dimHeight(world, x, z) {
