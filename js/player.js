@@ -1,6 +1,7 @@
 // Local player: movement, collision, swimming, flying, sneaking, fall damage.
 import * as THREE from '../vendor/three.module.min.js';
 import { B, SOLID, IS_LADDER } from './blocks.js';
+import { speedsterMove } from './speedforce.js';
 
 const HALF = 0.3, EPS = 1e-4;
 
@@ -115,7 +116,8 @@ export class Player {
       const under = world.getBlock(Math.floor(p.x), Math.floor(p.y - 0.1), Math.floor(p.z));
       const acc = this.onGround ? (under === B.ICE ? 1.6 : this.runSpeed ? 9 : 14) : this.inWater ? 6 : this.runSpeed ? 5 : 2.5;
       const k = Math.min(1, acc * dt);
-      v.x += (wx * speed - v.x) * k; v.z += (wz * speed - v.z) * k;
+      if (this.speedster && !this.inWater && !this.onWall) speedsterMove(this, dt, wx, wz, speed); // momentum, grip-limited turns, braking slides
+      else { v.x += (wx * speed - v.x) * k; v.z += (wz * speed - v.z) * k; this.skid = 0; }
       if (this.inWater) {
         // Nearly weightless under the surface; swim up/down the way you look (handy on a stick or touch), jump rises, sneak dives.
         v.y -= (this.headInWater && !input.sneak ? 2.5 : 9) * dt; v.y *= Math.max(0, 1 - dt * 2.5);
@@ -156,6 +158,10 @@ export class Player {
       if (edge && !this.supported(world, p.x, p.z)) { p.z = oz; v.z = 0; }
       const vy = v.y * sdt;
       if (this.moveAxis(world, 'y', vy)) { if (vy < 0) landed = true; v.y = 0; }
+    }
+    // Speedsters hug the ground at speed: down a one-block dip the feet follow the terrain instead of launching off it.
+    if (this.speedster && wasGround && !landed && !input.jump && v.y <= 0 && !this.flying && !this.inWater && !this.collides(world, p.x, p.y - 0.02, p.z) && this.collides(world, p.x, p.y - 1.1, p.z)) {
+      const oy = p.y; if (this.moveAxis(world, 'y', -1.1)) { landed = true; v.y = 0; } else p.y = oy;
     }
     this.onGround = landed || (v.y <= 0 && this.collides(world, p.x, p.y - 0.02, p.z));
     if (this.onGround && this.flying) this.flying = false;

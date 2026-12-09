@@ -29,6 +29,7 @@ import { Clones } from './clones.js';
 import { installCanon, CANON_FLY_POSE } from './canon.js';
 import { installSurfer, SurfStreak, flyBoard } from './surfkit.js';
 import { installSpeedster } from './speedkit.js';
+import { SpeedForce } from './speedforce.js';
 import { ANIME_AB, ANIME_KITS, ANIME_SHAPES, ANIME_ORIENT, ANIME_SPIN, ANIME_TOGGLE, ANIME_HOLD_POSE, ANIME_FLY_POSE, animeTrail, animeAura, installAnime } from './anime.js';
 
 export const KEYS = ['F', 'G', 'C', 'X'];
@@ -262,7 +263,7 @@ export class PowerTrail {
     }
     if (stage < (this.surfStage || 0) && s < [0, 30, 120, 500][this.surfStage]) this.surfStage = stage; else this.surfStage = Math.max(stage, this.surfStage || 0);
   }
-  dispose() { if (this.streak) this.streak.dispose(); this.scene.remove(this.ribbon); this.ribbon.geometry.dispose(); this.ribbon.material.dispose(); if (this.flight) this.flight.dispose(); }
+  dispose() { if (this.sf) this.sf.dispose(); if (this.streak) this.streak.dispose(); this.scene.remove(this.ribbon); this.ribbon.geometry.dispose(); this.ribbon.material.dispose(); if (this.flight) this.flight.dispose(); }
 
   update(dt, kind, pos, speed, color, model, height = 1.8) {
     // Flight at speed: Goku's ki ('ki#rrggbb'), Superman's sound barrier ('super'), everyone else's air wake.
@@ -274,7 +275,11 @@ export class PowerTrail {
     else if (kind === 'flight' || kind === 'jet') fstyle = 'air';
     if (fstyle && !this.flight) this.flight = new FlightFx(this.scene, this.fx, this.after, this.opts);
     if (this.flight) this.flight.update(dt, fstyle, color, pos, model, this.fx.getWorld && this.fx.getWorld());
-    const minSpeed = kind === 'speed' ? 7 : kind === 'hell' ? 8 : 11;
+    // Speedsters: lightning, trail, after-images and smear all live in js/speedforce.js (kind 'speed' or 'speed:<hero>').
+    const spd = !!kind && kind.startsWith('speed');
+    if (spd || this.sf) { if (!this.sf) this.sf = new SpeedForce(this.scene, this.fx, this.after, this.opts); this.sf.update(dt, spd ? kind : null, pos, speed, color, model, height); }
+    if (spd) { this.ribbon.visible = false; this.hist.length = 0; return; }
+    const minSpeed = kind === 'hell' ? 8 : 11;
     const fast = kind && speed > minSpeed;
     const now = performance.now() / 1000;
     if (fast) this.hist.push({ x: pos.x, y: pos.y, z: pos.z, t: now });
@@ -621,6 +626,7 @@ export class Powers {
     const p = this.ctx.player(), k = this.id;
     p.runSpeed = null; p.flySpeed = null; p.waterWalk = false; p.canFly = false; p.autoStep = false; p.noFall = false; p.glide = false; p.swimBoost = false; p.climb = false;
     if (this.isOn('speedForce')) { p.runSpeed = [10, 34]; p.waterWalk = true; p.autoStep = true; p.noFall = true; p.climb = true; } // climb: run up walls (speedkit.js sets the speed)
+    p.speedster = this.isOn('speedForce'); // momentum physics (speedforce.js speedsterMove)
     if (this.isOn('hellRide')) { p.runSpeed = [12, 22]; p.waterWalk = true; p.autoStep = true; p.noFall = true; }
     if (this.isOn('iceSlide')) { p.runSpeed = [8, 13]; p.noFall = true; }
     const flyAb = ['flight', 'windRide', 'jetFlight', 'hammerFlight', 'flameOn', 'binaryFlight', 'levitate', 'lanternFlight', 'surfBoard'].find(a => this.isOn(a));
@@ -1004,6 +1010,7 @@ export class Powers {
     if (this.castT > 0) return this.castPose || 'cast';
     if (this.rope) return 'swing';
     if (this.flipT > 0) return 'flip';
+    if (this.isOn('speedForce') && p.onGround && p.skid > 0.3 && p.speed > 5 && !p.onWall) return 'skid';
     if (this.isOn('speedForce') && p.onGround && p.speed > 7) return 'run';
     if (this.isOn('hellRide') && p.onGround && p.speed > 7) return 'run';
     if (p.flying && p.canFly) return this.takeoffT > 0 ? this.takeoffName : this.flyPose(p);
@@ -1059,7 +1066,7 @@ export class Powers {
   }
   trailKind(p) {
     if (this.id === 'surfer') return this.isOn('surfBoard') && p.flying ? 'surf' : 'cosmic';
-    if (this.isOn('speedForce')) return 'speed';
+    if (this.isOn('speedForce')) return this.hero === 'speedster' ? 'speed' : 'speed:' + this.hero; // speedforce.js picks the look per hero
     if (this.isOn('hellRide')) return 'hell';
     if (this.isOn('flameOn')) return 'fire';
     if (this.isOn('iceSlide')) return 'ice';

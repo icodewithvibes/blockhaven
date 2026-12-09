@@ -651,13 +651,37 @@ export class PlayerModel {
     // Landing crouch: drop fast, hold, then rise back up over the second half.
     const landCurve = (k, dur) => k < 0.07 ? ease(k / 0.07) : 1 - ease((k - dur * 0.5) / (dur * 0.45));
     switch (pose) {
-      case 'run':
-        // Speedster sprint: deep forward lean, big knife-hand arm pumps, long strides.
-        P.body.rotation.x = 0.45; P.head.rotation.x -= 0.5; P.head.position.z = 1.2;
-        P.rightArm.rotation.x = Math.cos(s + PI) * 1.7 * m + 0.25; P.leftArm.rotation.x = Math.cos(s) * 1.7 * m + 0.25;
-        P.rightArm.rotation.z = -0.12; P.leftArm.rotation.z = 0.12; P.rightArm.position.z = P.leftArm.position.z = 1.5;
-        P.rightLeg.rotation.x = Math.cos(s) * 1.7 * m; P.leftLeg.rotation.x = Math.cos(s + PI) * 1.7 * m;
-        P.rightLeg.position.z = P.leftLeg.position.z = -2; break;
+      case 'run': {
+        // Speedster sprint (docs/speedsters.md): the whole body leans from the hips, more the faster you go and the
+        // harder you accelerate; it banks into turns like a bike (lean = atan(v*w/g), scaled down); stride rate
+        // climbs with speed (2.4 + 0.17 v cycles/s, capped at 8) so the legs blur; high knee drive, heel to seat on
+        // the recovery, elbows locked near 90 degrees, knife hands pumping cheek to hip opposite the legs.
+        const sp = st.speed || 0, kk = Math.max(0, Math.min(1, (sp - 7) / 23));
+        a.sfPh = (a.sfPh || 0) + dt * 2 * PI * Math.min(8, 2.4 + sp * 0.17);
+        const my = st.moveYaw || 0, om = a.sfMy === undefined ? 0 : Math.atan2(Math.sin(my - a.sfMy), Math.cos(my - a.sfMy)) / Math.max(dt, 1e-3); a.sfMy = my;
+        const bankT = Math.max(-0.55, Math.min(0.55, Math.atan(om * Math.min(sp, 34) / 28) * 0.45));
+        a.sfBank = (a.sfBank || 0) + (bankT - (a.sfBank || 0)) * Math.min(1, dt * 8);
+        a.sfSp = a.sfSp ?? sp; const accl = (sp - a.sfSp) / Math.max(dt, 1e-3); a.sfSp = sp;
+        a.sfAcc = (a.sfAcc || 0) + (Math.max(-30, Math.min(60, accl)) - (a.sfAcc || 0)) * Math.min(1, dt * 5);
+        const lean = 0.2 + 0.3 * kk + Math.max(0, a.sfAcc) * 0.004;
+        this.tilt.rotation.x += lean; this.tilt.rotation.z += a.sfBank;
+        const q = a.sfPh, cq = Math.cos(q), sq = Math.sin(q), cl = Math.cos(q + PI), sl = Math.sin(q + PI);
+        this.tilt.position.y += Math.abs(Math.sin(q)) * 0.05 - 0.05; // a bounce each footfall, hips a little low
+        P.body.rotation.x = 0.1; P.head.rotation.x = -(lean + 0.1) - (st.pitch || 0) * 0.3 + 0.05; // eyes on where you're going
+        P.rightLeg.rotation.set(-0.45 + 1.05 * cq, 0, 0.03); P.leftLeg.rotation.set(-0.45 + 1.05 * cl, 0, -0.03);
+        P.rightArm.rotation.set(-0.3 - 1.1 * cq, 0, -0.14); P.leftArm.rotation.set(-0.3 - 1.1 * cl, 0, 0.14);
+        // Knees fold on the forward swing; elbows bend most as the hand comes up.
+        const kR = 0.25 + 1.9 * Math.pow(Math.max(0, sq), 0.8), kL = 0.25 + 1.9 * Math.pow(Math.max(0, sl), 0.8);
+        a.poseBend = [kR, kL, 1.35 + 0.3 * Math.max(0, cq), 1.35 + 0.3 * Math.max(0, cl)]; break; }
+      case 'skid': {
+        // Slide to a stop: leaning back against the momentum, front leg braced out ahead, back knee dropped low,
+        // arms thrown out for balance, the body shuddering as the feet plough.
+        const j = Math.sin(t * 47) * 0.03;
+        this.tilt.rotation.x += -0.42 + j; this.tilt.position.y -= 0.16;
+        P.body.rotation.x = 0.2; P.head.rotation.x = 0.25;
+        P.rightLeg.rotation.set(-0.95 + j, 0, 0.06); P.leftLeg.rotation.set(0.55, 0, -0.1);
+        P.rightArm.rotation.set(-0.9 + j, 0, -0.85); P.leftArm.rotation.set(-0.4, 0, 1.0 - j);
+        a.poseBend = [0.25, 1.5, 0.5, 0.7]; break; }
       // ---------- flight ----------
       case 'fly': // classic: one fist punched forward, the other swept back
         lookFwd(); R.rotation.set(-PI + 0.1, 0, -0.1 * sg); L.rotation.set(0.25, 0, 0.15 * sg); legsTrail(); break;
